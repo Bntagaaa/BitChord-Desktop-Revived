@@ -432,7 +432,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(DesktopCard)
+                    .background(DesktopCardFill)
                     .border(1.dp, DesktopCardEdge, RoundedCornerShape(14.dp))
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
