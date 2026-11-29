@@ -428,8 +428,15 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
             }
 
             // Discovered / paired phones that Laptop can play to
-            DesktopCardSurface {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DesktopCard)
+                    .border(1.dp, DesktopCardEdge, RoundedCornerShape(14.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                     Text(
                         "Play on Phone",
                         style = MaterialTheme.typography.titleMedium,
@@ -502,7 +509,6 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                             }
                         }
                     }
-                }
             }
         }
 

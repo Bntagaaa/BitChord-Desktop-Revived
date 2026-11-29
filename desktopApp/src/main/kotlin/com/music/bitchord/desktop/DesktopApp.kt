@@ -2259,10 +2259,10 @@ internal fun BitChordDesktopApp(
     }
     LaunchedEffect(phoneRemote.active, phoneRemote.isPlaying, phoneRemote.positionMs, phoneRemote.anchorMs, phoneRemote.durationMs) {
         if (!phoneRemote.active) return@LaunchedEffect
-        playerPosition.update(phoneRemote.estimatedPositionMs(), phoneRemote.durationMs)
+        playerPosition.report(phoneRemote.estimatedPositionMs(), isPlaying = phoneRemote.isPlaying)
         while (phoneRemote.active && phoneRemote.isPlaying) {
             delay(250L)
-            playerPosition.update(phoneRemote.estimatedPositionMs(), phoneRemote.durationMs)
+            playerPosition.report(phoneRemote.estimatedPositionMs(), isPlaying = phoneRemote.isPlaying)
         }
     }
 
