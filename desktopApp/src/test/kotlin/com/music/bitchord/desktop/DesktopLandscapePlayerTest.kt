@@ -74,7 +74,10 @@ class DesktopLandscapePlayerTest {
         val index = mutableStateOf(0)
         val bestPartSeeks = mutableListOf<Long>()
         val playhead = PlaybackPosition().apply { report(28_000) }
+        val previousOpenConnect = DesktopPlayerHost.onOpenConnect
+        var openedConnect = 0
         try {
+            if (verifyOutputMenu) DesktopPlayerHost.onOpenConnect = { openedConnect++ }
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(density, 1f)) {
                     if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
@@ -146,7 +149,7 @@ class DesktopLandscapePlayerTest {
                     hasText(DesktopStrings["d_system_default", "System default"]) and
                         SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected),
                 )
-                val pipeline = onNodeWithText("Audio pipeline", ignoreCase = true)
+                val crossControl = onNodeWithText(DesktopSettingsPage.CONNECT.title)
                 val triggers = listOf(
                     "expanded" to onNodeWithContentDescription(title),
                     "expanded-caption" to onNodeWithTag("player-output-caption"),
@@ -158,13 +161,21 @@ class DesktopLandscapePlayerTest {
                     val bounds = menu.getUnclippedBoundsInRoot()
                     assertTrue(bounds.bottom < anchor.top, "Expanded output menu should open above its trigger: $bounds vs $anchor")
                     defaultOutput.assertIsDisplayed()
-                    pipeline.assertExists()
+                    crossControl.assertIsDisplayed()
                     assertEquals(1, onAllNodes(isRoot()).fetchSemanticsNodes().size, "The menu must stay in the player window")
                     saveLandscapePlayerScreenshot(onRoot().captureToImage(), "audio-output-$variant.png")
                     menu.performKeyInput { pressKey(Key.Escape) }
                     mainClock.advanceTimeBy(240)
                     menu.assertDoesNotExist()
                 }
+                // Cross Control replaces the old diagnostics row in the compact route picker.
+                // Its shortcut must dismiss the portal and invoke the settings action.
+                triggers.first().second.performMouseInput { click(center) }
+                mainClock.advanceTimeBy(320)
+                crossControl.assertIsDisplayed().performClick()
+                mainClock.advanceTimeBy(240)
+                menu.assertDoesNotExist()
+                runOnIdle { assertEquals(1, openedConnect) }
                 return@runDesktopComposeUiTest
             }
             val artwork = onNodeWithTag("landscape-artwork").getUnclippedBoundsInRoot()
@@ -333,6 +344,7 @@ class DesktopLandscapePlayerTest {
             runOnIdle { mounted.value = false; DesktopWindowMode.exit() }
             waitForIdle()
             PlayerPlatform.install(DesktopPlayerHost)
+            if (verifyOutputMenu) DesktopPlayerHost.onOpenConnect = previousOpenConnect
             previewArtwork?.delete()
         }
     }
