@@ -232,26 +232,38 @@ internal class PlatformCrossControlDiagnostics(
             if ($activeProfile -notin @('Domain','Private','Public')) { $activeProfile = 'Private' }
             $fwProfile = Get-NetFirewallProfile -Name $activeProfile
             $enabled = [bool]$fwProfile.Enabled
-            $defaultInbound = if ($fwProfile.DefaultInboundAction) { $fwProfile.DefaultInboundAction.ToString() } else { 'Block' }
-            $rules = Get-NetFirewallRule -Enabled True -Direction Inbound | Where-Object {
-                $_.Profile -eq 'Any' -or $_.Profile.ToString() -match $activeProfile
-            }
+            $defaultInbound = if ($fwProfile.DefaultInboundAction) { $fwProfile.DefaultInboundAction.ToString() } else { 'NotConfigured' }
             $hasAllow = $false
             $hasBlock = $false
+            $hasDisabledAllow = $false
             $matched = @()
             $exe = '$$exePath'
-            foreach ($r in $rules) {
-                $pf = $r | Get-NetFirewallPortFilter
-                $af = $r | Get-NetFirewallApplicationFilter
-                $portMatch = ($pf.LocalPort -contains '$$tcpPort') -or ($pf.LocalPort -contains '$$udpDiscoveryPort') -or ($pf.LocalPort -contains 'Any')
-                $appMatch = $exe -and $af.Program -and ($af.Program -ieq $exe)
-                $nameMatch = $r.DisplayName -like '*BitChord*'
-                if ($appMatch -or ($portMatch -and ($nameMatch -or -not $af.Program -or $af.Program -eq 'Any'))) {
+
+            $candidateRules = @()
+            $candidateRules += Get-NetFirewallRule -DisplayName '*BitChord*' -Direction Inbound
+            if ($exe) {
+                $candidateRules += Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' }
+            }
+            $candidateRules += Get-NetFirewallPortFilter | Where-Object {
+                $_.LocalPort -contains '$$tcpPort' -or $_.LocalPort -contains '$$udpDiscoveryPort'
+            } | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' }
+
+            $seenIds = @{}
+            foreach ($r in $candidateRules) {
+                if (-not $r -or $seenIds.ContainsKey($r.Name)) { continue }
+                $seenIds[$r.Name] = $true
+                $profStr = $r.Profile.ToString()
+                $profileMatches = ($profStr -eq 'Any') -or ($profStr -match $activeProfile)
+                if ($r.Enabled -eq 'True' -and $profileMatches) {
                     $matched += "$($r.DisplayName) [$($r.Action)]"
                     if ($r.Action -eq 'Block') { $hasBlock = $true }
-                    if ($r.Action -eq 'Allow' -and ($appMatch -or ($pf.LocalPort -contains '$$tcpPort'))) { $hasAllow = $true }
+                    if ($r.Action -eq 'Allow') { $hasAllow = $true }
+                } elseif ($r.Action -eq 'Allow' -and ($r.DisplayName -like '*BitChord*' -or ($exe -and $r.DisplayName -like "*$([System.IO.Path]::GetFileNameWithoutExtension($exe))*"))) {
+                    $hasDisabledAllow = $true
+                    $matched += "$($r.DisplayName) [Disabled/$($r.Profile)]"
                 }
             }
+            if ($hasDisabledAllow -and -not $hasAllow) { $hasBlock = $true }
             [PSCustomObject]@{
                 profileName = $activeProfile
                 firewallEnabled = $enabled
@@ -264,7 +276,7 @@ internal class PlatformCrossControlDiagnostics(
 
         val result = runner.run(
             listOf("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script),
-            timeoutMs = 8_000L,
+            timeoutMs = 15_000L,
         )
         if (result.timedOut || result.exitCode != 0 || result.stdout.isBlank()) {
             return FirewallDiagnosticResult(
@@ -317,6 +329,12 @@ internal class PlatformCrossControlDiagnostics(
     }
 
     internal suspend fun repairWindowsFirewall(tcpPort: Int, udpDiscoveryPort: Int): FirewallRepairResult {
+        val currentDiag = inspectWindowsFirewall(tcpPort, udpDiscoveryPort)
+        val profiles = if (currentDiag.activeProfileOrZone.equals("Public", ignoreCase = true)) {
+            "Private,Public"
+        } else {
+            "Private"
+        }
         val exePath = executablePathProvider()?.takeIf {
             it.endsWith(".exe", ignoreCase = true) && !it.endsWith("java.exe", ignoreCase = true) && !it.endsWith("javaw.exe", ignoreCase = true)
         }
@@ -329,8 +347,8 @@ internal class PlatformCrossControlDiagnostics(
             append("\$ErrorActionPreference = 'Stop'; ")
             append("Remove-NetFirewallRule -DisplayName 'BitChord Cross Control TCP' -ErrorAction SilentlyContinue; ")
             append("Remove-NetFirewallRule -DisplayName 'BitChord Cross Control UDP' -ErrorAction SilentlyContinue; ")
-            append("New-NetFirewallRule -DisplayName 'BitChord Cross Control TCP' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $tcpPort -Profile Private -RemoteAddress LocalSubnet $programClause | Out-Null; ")
-            append("New-NetFirewallRule -DisplayName 'BitChord Cross Control UDP' -Direction Inbound -Action Allow -Protocol UDP -LocalPort $udpDiscoveryPort -Profile Private -RemoteAddress LocalSubnet $programClause | Out-Null")
+            append("New-NetFirewallRule -DisplayName 'BitChord Cross Control TCP' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $tcpPort -Profile $profiles -RemoteAddress LocalSubnet $programClause | Out-Null; ")
+            append("New-NetFirewallRule -DisplayName 'BitChord Cross Control UDP' -Direction Inbound -Action Allow -Protocol UDP -LocalPort $udpDiscoveryPort -Profile $profiles -RemoteAddress LocalSubnet $programClause | Out-Null")
         }
         val elevatedLauncher = "Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',\"${innerCmd.replace("\"", "`\"")}\")"
         val res = runner.run(

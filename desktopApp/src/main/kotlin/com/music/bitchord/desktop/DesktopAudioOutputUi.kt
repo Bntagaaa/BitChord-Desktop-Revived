@@ -104,12 +104,18 @@ internal fun DesktopAudioOutputMenu(
     if (LocalDesktopMenuPortal.current == null) return
 
     val phoneConnect by PhoneConnectController.state.collectAsState()
+    val hostState by DesktopConnectHost.state.collectAsState()
+    val diagResult by CrossControlDiagnosticsManager.result.collectAsState()
     val openConnect = DesktopPlayerHost.onOpenConnect
     val pairedPhones = phoneConnect.devices.filter { it.paired }
 
     DisposableEffect(Unit) {
         val stop = PhoneConnectController.discover()
         onDispose(stop)
+    }
+
+    LaunchedEffect(Unit) {
+        CrossControlDiagnosticsManager.runDiagnostics(force = false)
     }
 
     DesktopMenuSurface(onDismiss = onDismiss, anchor = anchor, maxHeight = 460.dp) {
@@ -137,6 +143,22 @@ internal fun DesktopAudioOutputMenu(
             }
         }
         if (openConnect != null) {
+            val fw = diagResult?.firewall
+            val showFwTroubleshoot = fw != null &&
+                (fw.outcome == FirewallOutcome.BLOCKED || fw.outcome == FirewallOutcome.POTENTIALLY_BLOCKED) &&
+                hostState.connectedClients.isEmpty() &&
+                !phoneConnect.connected
+            if (showFwTroubleshoot && fw != null) {
+                AudioOutputMenuRow(
+                    name = if (fw.outcome == FirewallOutcome.BLOCKED) "Firewall is blocking Cross Control" else "Firewall may be blocking Cross Control",
+                    description = "Tap to troubleshoot or allow BitChord",
+                    icon = DesktopIcons.Status.Error,
+                    arrow = true,
+                ) {
+                    onDismiss()
+                    openConnect()
+                }
+            }
             AudioOutputMenuRow(
                 name = DesktopSettingsPage.CONNECT.title,
                 icon = DesktopIcons.Audio.Phone,
