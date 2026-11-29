@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.connect.ConnectApiError
 import com.music.bitchord.data.connect.ConnectClientFrame
+import com.music.bitchord.data.connect.ConnectDiscoveryPacket
 import com.music.bitchord.data.connect.ConnectHostInfo
 import com.music.bitchord.data.connect.ConnectPairLink
 import com.music.bitchord.data.connect.ConnectPairRequest
@@ -35,6 +36,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,12 +51,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.net.BindException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -63,7 +69,9 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.jmdns.JmDNS
+import javax.jmdns.ServiceEvent
 import javax.jmdns.ServiceInfo
+import javax.jmdns.ServiceListener
 import kotlin.time.Duration.Companion.seconds
 
 @Serializable
@@ -81,6 +89,23 @@ internal data class ConnectConnectedClient(
     val clientName: String,
     val remoteAddress: String,
     val connectedAtMs: Long,
+)
+
+internal data class ConnectPendingPairRequest(
+    val requestId: String,
+    val clientId: String,
+    val clientName: String,
+    val platform: String,
+    val remoteAddress: String,
+    val requestedAtMs: Long = System.currentTimeMillis(),
+)
+
+internal data class ConnectDiscoveredPeer(
+    val deviceId: String,
+    val deviceName: String,
+    val platform: String,
+    val host: String,
+    val port: Int,
 )
 
 /** Bridge from incoming LAN remote commands to the desktop playback engine/service. */
@@ -121,6 +146,8 @@ internal class DesktopConnectServer(
     private val onPinChanged: (String) -> Unit = {},
     initialPairedClients: List<ConnectPairedClient> = emptyList(),
     private val onPairedClientsChanged: (List<ConnectPairedClient>) -> Unit = {},
+    private val onPeerDiscovered: (ConnectDiscoveredPeer) -> Unit = {},
+    private val onPeerLost: (String) -> Unit = {},
     private val delegate: ConnectPlaybackDelegate,
 ) {
     data class Snapshot(
@@ -168,6 +195,7 @@ internal class DesktopConnectServer(
     }
     private val sessions = ConcurrentHashMap<String, ActiveSession>()
     private val failedAttempts = ConcurrentHashMap<String, MutableList<Long>>()
+    private val pendingApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val stateSeq = AtomicLong(0L)
     private val queueSeq = AtomicLong(0L)
 
@@ -176,7 +204,13 @@ internal class DesktopConnectServer(
     @Volatile private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     @Volatile private var boundPort: Int = preferredPort
     private val mdnsInstances = mutableListOf<JmDNS>()
+    @Volatile private var mdnsDiscoveryListener: ServiceListener? = null
+    @Volatile private var udpSocket: DatagramSocket? = null
+    private var udpJob: Job? = null
     private var heartbeatJob: Job? = null
+
+    private val _pendingPairRequest = MutableStateFlow<ConnectPendingPairRequest?>(null)
+    val pendingPairRequest: StateFlow<ConnectPendingPairRequest?> = _pendingPairRequest.asStateFlow()
 
     private val _snapshot = MutableStateFlow(
         Snapshot(
@@ -197,6 +231,7 @@ internal class DesktopConnectServer(
         server = started.first
         boundPort = started.second
         val mdnsOk = if (enableMdns) startMdns(boundPort) else false
+        if (enableMdns) startUdpListener()
         _snapshot.update {
             it.copy(
                 running = true,
@@ -215,7 +250,12 @@ internal class DesktopConnectServer(
     fun stop() {
         heartbeatJob?.cancel()
         heartbeatJob = null
+        stopPeerDiscovery()
+        stopUdpListener()
         stopMdns()
+        pendingApprovals.values.forEach { it.complete(false) }
+        pendingApprovals.clear()
+        _pendingPairRequest.value = null
         val active = sessions.values.toList()
         sessions.clear()
         active.forEach { entry ->
@@ -397,15 +437,52 @@ internal class DesktopConnectServer(
                         )
                         return@post
                     }
-                    val submittedPin = request.pin.filter(Char::isDigit)
-                    if (!constantTimeEquals(submittedPin, currentPin)) {
-                        recordFailedAttempt(remoteHost)
-                        call.respondText(
-                            json.encodeToString(ConnectApiError("invalid_pin", "Incorrect pairing PIN.")),
-                            ContentType.Application.Json,
-                            HttpStatusCode.Unauthorized,
+                    if (request.mode.equals(ConnectProtocol.PAIR_MODE_PROMPT, ignoreCase = true)) {
+                        val reqId = UUID.randomUUID().toString()
+                        val deferred = CompletableDeferred<Boolean>()
+                        pendingApprovals[reqId] = deferred
+                        _pendingPairRequest.value = ConnectPendingPairRequest(
+                            requestId = reqId,
+                            clientId = request.clientId.trim().take(128),
+                            clientName = request.clientName.trim().take(80),
+                            platform = request.platform.trim().take(32).ifBlank { "android" },
+                            remoteAddress = remoteHost,
                         )
-                        return@post
+                        val approved = try {
+                            withTimeoutOrNull(PAIR_PROMPT_TIMEOUT_MS) { deferred.await() }
+                        } finally {
+                            pendingApprovals.remove(reqId)
+                            if (_pendingPairRequest.value?.requestId == reqId) {
+                                _pendingPairRequest.value = null
+                            }
+                        }
+                        if (approved == null) {
+                            call.respondText(
+                                json.encodeToString(ConnectApiError("pair_timeout", "Pairing request timed out.")),
+                                ContentType.Application.Json,
+                                HttpStatusCode.RequestTimeout,
+                            )
+                            return@post
+                        }
+                        if (!approved) {
+                            call.respondText(
+                                json.encodeToString(ConnectApiError("pair_declined", "Pairing request was declined on PC.")),
+                                ContentType.Application.Json,
+                                HttpStatusCode.Forbidden,
+                            )
+                            return@post
+                        }
+                    } else {
+                        val submittedPin = request.pin.filter(Char::isDigit)
+                        if (!constantTimeEquals(submittedPin, currentPin)) {
+                            recordFailedAttempt(remoteHost)
+                            call.respondText(
+                                json.encodeToString(ConnectApiError("invalid_pin", "Incorrect pairing PIN.")),
+                                ContentType.Application.Json,
+                                HttpStatusCode.Unauthorized,
+                            )
+                            return@post
+                        }
                     }
                     val token = generateToken()
                     val entry = ConnectPairedClient(
@@ -675,8 +752,167 @@ internal class DesktopConnectServer(
         return registeredAny
     }
 
+    fun respondToPairRequest(requestId: String, allow: Boolean) {
+        pendingApprovals.remove(requestId)?.complete(allow)
+        if (_pendingPairRequest.value?.requestId == requestId) {
+            _pendingPairRequest.value = null
+        }
+    }
+
+    fun startPeerDiscovery() {
+        val listener = object : ServiceListener {
+            override fun serviceAdded(event: ServiceEvent) {
+                event.dns.requestServiceInfo(event.type, event.name, 1_500)
+            }
+
+            override fun serviceRemoved(event: ServiceEvent) {
+                val id = event.info?.getPropertyString("id")?.trim()
+                if (!id.isNullOrEmpty() && id != deviceId) {
+                    onPeerLost(id)
+                }
+            }
+
+            override fun serviceResolved(event: ServiceEvent) {
+                val info = event.info ?: return
+                val id = info.getPropertyString("id")?.trim().orEmpty()
+                val platform = info.getPropertyString("platform")?.trim().orEmpty()
+                if (id.isEmpty() || id == deviceId) return
+                if (platform.isNotEmpty() && !platform.equals("android", ignoreCase = true)) return
+                val host = info.inet4Addresses.firstOrNull()?.hostAddress
+                    ?: info.hostAddresses.firstOrNull { '.' in it && !it.startsWith("127.") }
+                    ?: return
+                val port = info.port.takeIf { it in 1..65535 } ?: return
+                val name = info.getPropertyString("name")?.trim()?.takeIf { it.isNotEmpty() } ?: event.name
+                onPeerDiscovered(
+                    ConnectDiscoveredPeer(
+                        deviceId = id,
+                        deviceName = name,
+                        platform = platform.ifBlank { "android" },
+                        host = host,
+                        port = port,
+                    ),
+                )
+            }
+        }
+        synchronized(mdnsInstances) {
+            stopPeerDiscoveryLocked()
+            mdnsDiscoveryListener = listener
+            mdnsInstances.forEach { jmdns ->
+                runCatching { jmdns.addServiceListener(ConnectProtocol.MDNS_SERVICE_TYPE_LOCAL, listener) }
+            }
+        }
+        scope.launch {
+            sendUdpProbe()
+        }
+    }
+
+    fun stopPeerDiscovery() {
+        synchronized(mdnsInstances) {
+            stopPeerDiscoveryLocked()
+        }
+    }
+
+    private fun stopPeerDiscoveryLocked() {
+        val existing = mdnsDiscoveryListener ?: return
+        mdnsDiscoveryListener = null
+        mdnsInstances.forEach { jmdns ->
+            runCatching { jmdns.removeServiceListener(ConnectProtocol.MDNS_SERVICE_TYPE_LOCAL, existing) }
+        }
+    }
+
+    private fun startUdpListener() {
+        if (udpSocket != null) return
+        val socket = runCatching {
+            DatagramSocket(null).apply {
+                reuseAddress = true
+                broadcast = true
+                bind(InetSocketAddress(ConnectProtocol.DISCOVERY_PORT))
+            }
+        }.onFailure {
+            DesktopTrackLog.log("connect: UDP discovery bind failed on :${ConnectProtocol.DISCOVERY_PORT}: ${it.message}")
+        }.getOrNull() ?: return
+        udpSocket = socket
+        udpJob = scope.launch {
+            val buf = ByteArray(2048)
+            while (isActive && !socket.isClosed) {
+                val packet = DatagramPacket(buf, buf.size)
+                val received = runCatching { socket.receive(packet) }.isSuccess
+                if (!received) break
+                val text = String(packet.data, packet.offset, packet.length, StandardCharsets.UTF_8)
+                val msg = runCatching { json.decodeFromString<ConnectDiscoveryPacket>(text) }.getOrNull() ?: continue
+                if (msg.deviceId == deviceId) continue
+                val senderIp = packet.address?.hostAddress ?: continue
+                when (msg.kind) {
+                    ConnectProtocol.DISCOVERY_PROBE -> {
+                        if (msg.platform.equals("android", ignoreCase = true) && msg.port in 1..65535) {
+                            onPeerDiscovered(
+                                ConnectDiscoveredPeer(
+                                    deviceId = msg.deviceId,
+                                    deviceName = msg.deviceName.ifBlank { senderIp },
+                                    platform = msg.platform,
+                                    host = senderIp,
+                                    port = msg.port,
+                                ),
+                            )
+                        }
+                        val reply = ConnectDiscoveryPacket(
+                            kind = ConnectProtocol.DISCOVERY_ANNOUNCE,
+                            deviceId = deviceId,
+                            deviceName = deviceName,
+                            platform = "pc",
+                            port = boundPort,
+                        )
+                        val bytes = json.encodeToString(reply).toByteArray(StandardCharsets.UTF_8)
+                        runCatching {
+                            socket.send(DatagramPacket(bytes, bytes.size, packet.address, packet.port))
+                        }
+                    }
+                    ConnectProtocol.DISCOVERY_ANNOUNCE -> {
+                        if (msg.platform.equals("android", ignoreCase = true) && msg.port in 1..65535) {
+                            onPeerDiscovered(
+                                ConnectDiscoveredPeer(
+                                    deviceId = msg.deviceId,
+                                    deviceName = msg.deviceName.ifBlank { senderIp },
+                                    platform = msg.platform,
+                                    host = senderIp,
+                                    port = msg.port,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopUdpListener() {
+        udpJob?.cancel()
+        udpJob = null
+        runCatching { udpSocket?.close() }
+        udpSocket = null
+    }
+
+    private fun sendUdpProbe() {
+        val socket = udpSocket ?: return
+        val probe = ConnectDiscoveryPacket(
+            kind = ConnectProtocol.DISCOVERY_PROBE,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            platform = "pc",
+            port = boundPort,
+        )
+        val bytes = json.encodeToString(probe).toByteArray(StandardCharsets.UTF_8)
+        val targets = discoverBroadcastAddresses()
+        for (addr in targets) {
+            runCatching {
+                socket.send(DatagramPacket(bytes, bytes.size, addr, ConnectProtocol.DISCOVERY_PORT))
+            }
+        }
+    }
+
     private fun stopMdns() {
         synchronized(mdnsInstances) {
+            stopPeerDiscoveryLocked()
             mdnsInstances.forEach { jmdns ->
                 runCatching { jmdns.unregisterAllServices() }
                 runCatching { jmdns.close() }
@@ -701,6 +937,7 @@ internal class DesktopConnectServer(
 
     companion object {
         private const val HEARTBEAT_MS = 3_000L
+        private const val PAIR_PROMPT_TIMEOUT_MS = 30_000L
         private const val MAX_HTTP_BODY_BYTES = 16_384
         private const val MAX_WS_FRAME_BYTES = 262_144L
         private const val RATE_LIMIT_WINDOW_MS = 60_000L
@@ -731,12 +968,31 @@ internal class DesktopConnectServer(
                 .distinct()
                 .sortedWith(compareBy(::addressPriority, { it }))
 
+        private fun discoverBroadcastAddresses(): List<InetAddress> = runCatching {
+            val result = linkedSetOf<InetAddress>()
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback || isVirtualOrBridgeInterface(iface)) continue
+                for (ifa in iface.interfaceAddresses) {
+                    val bcast = ifa.broadcast
+                    if (bcast is Inet4Address && !bcast.isLoopbackAddress) {
+                        result += bcast
+                    }
+                }
+            }
+            result += InetAddress.getByName("255.255.255.255")
+            result.toList()
+        }.getOrDefault(listOf(InetAddress.getByName("255.255.255.255")))
+
         private fun discoverNetworkIpv4Addresses(): List<Inet4Address> = runCatching {
             val result = mutableListOf<Inet4Address>()
             val ifaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
             while (ifaces.hasMoreElements()) {
                 val iface = ifaces.nextElement()
-                if (!iface.isUp || iface.isLoopback || iface.isPointToPoint && !isTailscaleInterface(iface)) continue
+                if (!iface.isUp || iface.isLoopback) continue
+                if (isVirtualOrBridgeInterface(iface) && !isTailscaleInterface(iface)) continue
+                if (iface.isPointToPoint && !isTailscaleInterface(iface)) continue
                 val addrs = iface.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
@@ -747,6 +1003,19 @@ internal class DesktopConnectServer(
             }
             result
         }.getOrDefault(emptyList())
+
+        private fun isVirtualOrBridgeInterface(iface: NetworkInterface): Boolean {
+            val n = "${iface.name} ${iface.displayName}".lowercase()
+            return n.startsWith("docker") ||
+                n.startsWith("br-") ||
+                n.startsWith("veth") ||
+                n.startsWith("virbr") ||
+                n.startsWith("vboxnet") ||
+                n.startsWith("vmnet") ||
+                n.startsWith("cni") ||
+                n.startsWith("flannel") ||
+                n.startsWith("kube")
+        }
 
         private fun isTailscaleInterface(iface: NetworkInterface): Boolean {
             val n = "${iface.name} ${iface.displayName}".lowercase()
@@ -797,13 +1066,18 @@ internal object DesktopConnectHost {
     )
     val state: StateFlow<DesktopConnectServer.Snapshot> = _state.asStateFlow()
 
+    private val _pendingPairRequest = MutableStateFlow<ConnectPendingPairRequest?>(null)
+    val pendingPairRequest: StateFlow<ConnectPendingPairRequest?> = _pendingPairRequest.asStateFlow()
+
     private var server: DesktopConnectServer? = null
     private var snapshotForwardJob: Job? = null
+    private var pairForwardJob: Job? = null
     private var attachedService: DesktopPlaybackService? = null
 
     @Synchronized
     fun attach(service: DesktopPlaybackService) {
         attachedService = service
+        PhoneConnectController.attachService(service)
         if (_enabled.value) {
             startInternal(service)
         }
@@ -879,6 +1153,18 @@ internal object DesktopConnectHost {
         server?.notifyQueueChanged()
     }
 
+    fun respondToPairRequest(requestId: String, allow: Boolean) {
+        server?.respondToPairRequest(requestId, allow)
+    }
+
+    fun startPeerDiscovery() {
+        server?.startPeerDiscovery()
+    }
+
+    fun stopPeerDiscovery() {
+        server?.stopPeerDiscovery()
+    }
+
     private fun startInternal(service: DesktopPlaybackService) {
         if (server != null) return
         val deviceId = loadOrCreateDeviceId()
@@ -894,12 +1180,18 @@ internal object DesktopConnectHost {
             onPinChanged = ::savePin,
             initialPairedClients = paired,
             onPairedClientsChanged = ::savePairedClients,
+            onPeerDiscovered = PhoneConnectController::onPeerDiscovered,
+            onPeerLost = PhoneConnectController::onPeerLost,
             delegate = ServiceDelegate(service),
         )
         server = instance
         snapshotForwardJob?.cancel()
         snapshotForwardJob = scope.launch {
             instance.snapshot.collect { _state.value = it }
+        }
+        pairForwardJob?.cancel()
+        pairForwardJob = scope.launch {
+            instance.pendingPairRequest.collect { _pendingPairRequest.value = it }
         }
         scope.launch {
             runCatching { instance.start() }.onFailure { error ->
@@ -917,6 +1209,9 @@ internal object DesktopConnectHost {
     private fun stopInternal() {
         snapshotForwardJob?.cancel()
         snapshotForwardJob = null
+        pairForwardJob?.cancel()
+        pairForwardJob = null
+        _pendingPairRequest.value = null
         val running = server
         server = null
         running?.stop()
@@ -1014,9 +1309,15 @@ internal object DesktopConnectHost {
             )
         }
 
-        override fun play() = service.play()
+        override fun play() {
+            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
+            service.play()
+        }
         override fun pause() = service.pause()
-        override fun togglePlayPause() = service.togglePlayPause()
+        override fun togglePlayPause() {
+            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
+            service.togglePlayPause()
+        }
         override fun seek(positionMs: Long) = service.seek(positionMs)
         override fun next() = service.next()
         override fun previous() = service.previous()
@@ -1037,12 +1338,17 @@ internal object DesktopConnectHost {
             positionMs: Long,
             play: Boolean,
             repeatMode: String?,
-        ) = service.loadRemoteQueue(tracks, index, positionMs, play, repeatMode)
+        ) {
+            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
+            service.loadRemoteQueue(tracks, index, positionMs, play, repeatMode)
+        }
 
         override fun updateUpcoming(tracks: List<ConnectTrack>) = service.updateRemoteUpcoming(tracks)
 
-        override fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean) =
+        override fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean) {
+            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
             service.jumpToRemote(videoId, index, positionMs, play)
+        }
     }
 }
 

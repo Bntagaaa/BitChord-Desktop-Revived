@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -27,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,12 +59,18 @@ import com.music.bitchord.ui.screens.desktopTopScrollFade
 internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
     val enabled by DesktopConnectHost.enabled.collectAsState()
     val state by DesktopConnectHost.state.collectAsState()
+    val phoneConnect by PhoneConnectController.state.collectAsState()
     val clipboard = LocalClipboardManager.current
     val scrollState = rememberScrollState()
     var nameDraft by remember(state.deviceName) { mutableStateOf(state.deviceName) }
     var pinDraft by remember(state.pin) { mutableStateOf(state.pin) }
     var pinFeedback by remember { mutableStateOf<String?>(null) }
     var copiedNotice by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(enabled) {
+        val stop = if (enabled) PhoneConnectController.discover() else ({})
+        onDispose(stop)
+    }
 
     LaunchedEffect(enabled) {
         if (enabled) DesktopConnectHost.refreshNetwork()
@@ -418,6 +426,84 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                     }
                 }
             }
+
+            // Discovered / paired phones that Laptop can play to
+            DesktopCardSurface {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Play on Phone",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DesktopForeground,
+                    )
+                    phoneConnect.error?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF6B63))
+                    }
+                    if (phoneConnect.devices.isEmpty()) {
+                        Text(
+                            if (phoneConnect.discovering) "Looking for BitChord Android on this network…" else "No phones found yet. Open BitChord on your phone on the same Wi-Fi.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopSecondary,
+                        )
+                    } else {
+                        phoneConnect.devices.forEach { phone ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(if (phone.connected || phone.online) Color(0xFF34C759) else DesktopSecondary.copy(alpha = 0.35f)),
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        phone.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = DesktopForeground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        when {
+                                            phone.connecting -> "Connecting…"
+                                            phone.connected -> "Playing on phone"
+                                            phone.paired && phone.online -> "${phone.host} · Paired"
+                                            phone.paired -> "${phone.host} · Saved"
+                                            else -> "${phone.host} · Ready to pair"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (phone.connected) Color(0xFF34C759) else DesktopSecondary,
+                                    )
+                                }
+                                if (phone.connected) {
+                                    TextButton(onClick = { PhoneConnectController.disconnect(resumeHere = true) }) {
+                                        Text("Switch to PC", color = DesktopAccent)
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            if (phone.paired) PhoneConnectController.connect(phone.id)
+                                            else PhoneConnectController.pairWithPrompt(phone.host, phone.port, phone.name)
+                                        },
+                                        enabled = !phoneConnect.pairing && !phone.connecting,
+                                    ) {
+                                        Text(if (phone.paired) "Connect" else "Pair")
+                                    }
+                                    if (phone.paired) {
+                                        TextButton(onClick = { PhoneConnectController.forgetDevice(phone.id) }) {
+                                            Text("Forget", color = Color(0xFFFF6B63))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (!LocalDesktopPanelIsPage.current) {
@@ -432,4 +518,27 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+internal fun DesktopConnectPairApprovalDialog() {
+    val pending by DesktopConnectHost.pendingPairRequest.collectAsState()
+    val req = pending ?: return
+    AlertDialog(
+        onDismissRequest = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) },
+        title = { Text("Connect request") },
+        text = {
+            Text("${req.clientName} (${req.remoteAddress}) wants to connect to BitChord on this PC.")
+        },
+        confirmButton = {
+            Button(onClick = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = true) }) {
+                Text("Allow")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) }) {
+                Text("Decline")
+            }
+        },
+    )
 }

@@ -102,8 +102,15 @@ internal fun DesktopAudioOutputMenu(
 
     val cast by DesktopPlayerHost.castState.collectAsState()
     val connect by DesktopConnectHost.state.collectAsState()
+    val phoneConnect by PhoneConnectController.state.collectAsState()
     val openConnect = DesktopPlayerHost.onOpenConnect
-    DesktopMenuSurface(onDismiss = onDismiss, anchor = anchor, maxHeight = 390.dp) {
+
+    DisposableEffect(Unit) {
+        val stop = PhoneConnectController.discover()
+        onDispose(stop)
+    }
+
+    DesktopMenuSurface(onDismiss = onDismiss, anchor = anchor, maxHeight = 420.dp) {
         Text(
             DesktopStrings["audio_output", "Audio output"],
             style = MaterialTheme.typography.titleSmall,
@@ -112,10 +119,39 @@ internal fun DesktopAudioOutputMenu(
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 7.dp),
         )
         AudioOutputDeviceRows(onDismiss)
+        if (phoneConnect.devices.isNotEmpty() || openConnect != null) {
+            AudioOutputMenuDivider()
+        }
+        phoneConnect.devices.forEach { phone ->
+            key("phone-${phone.id}") {
+                val subtitle = when {
+                    phone.connecting -> "Connecting…"
+                    phone.connected -> "Playing on phone · Tap to switch back"
+                    phone.paired && phone.online -> "${phone.host} · Paired"
+                    phone.paired -> "${phone.host} · Saved"
+                    else -> "${phone.host} · Tap to connect"
+                }
+                AudioOutputMenuRow(
+                    name = phone.name,
+                    description = subtitle,
+                    icon = DesktopIcons.Audio.Phone,
+                    chosen = phone.connected,
+                ) {
+                    if (phone.connected) {
+                        PhoneConnectController.disconnect(resumeHere = true)
+                    } else if (phone.paired) {
+                        PhoneConnectController.connect(phone.id)
+                    } else {
+                        PhoneConnectController.pairWithPrompt(phone.host, phone.port, phone.name)
+                    }
+                    onDismiss()
+                }
+            }
+        }
         if (openConnect != null) {
-            val activePhone = connect.connectedClients.firstOrNull()?.clientName
+            val activeClient = connect.connectedClients.firstOrNull()?.clientName
             AudioOutputMenuRow(
-                name = activePhone?.let { "Remote: $it" } ?: "Connect (LAN Remote)",
+                name = activeClient?.let { "Remote: $it" } ?: "Connect settings",
                 icon = DesktopIcons.Audio.Phone,
                 arrow = true,
             ) {
@@ -163,30 +199,36 @@ internal fun DesktopAudioOutputPage(onBack: () -> Unit) {
 private fun AudioOutputDeviceRows(onDismiss: () -> Unit, page: Boolean = false) {
     val selected by DesktopAudioDevices.selected.collectAsState()
     val changes by DesktopAudioDevices.changes.collectAsState()
+    val phoneConnect by PhoneConnectController.state.collectAsState()
+    val remoteActive = phoneConnect.connected
     val devices = remember(changes) { DesktopAudioDevices.available() }
     var showAdvanced by remember { mutableStateOf(false) }
     val advanced = devices.count(DesktopAudioDevices::isAdvancedDevice)
 
+    val systemChosen = !remoteActive && selected == DesktopAudioDevices.SYSTEM_DEFAULT
     AudioOutputDeviceRow(
         page, false,
         DesktopStrings["d_system_default", "System default"],
-        if (selected == DesktopAudioDevices.SYSTEM_DEFAULT) stringResource(Res.string.audio_output_playing) else "",
+        if (systemChosen) stringResource(Res.string.audio_output_playing) else "",
         DesktopIcons.Audio.Speaker,
-        selected == DesktopAudioDevices.SYSTEM_DEFAULT,
+        systemChosen,
     ) {
+        if (remoteActive) PhoneConnectController.disconnect(resumeHere = true)
         DesktopAudioDevices.select(DesktopAudioDevices.SYSTEM_DEFAULT)
         onDismiss()
     }
     devices.forEach { device ->
         if (showAdvanced || device.id == selected || !DesktopAudioDevices.isAdvancedDevice(device)) {
             key(device.id) {
+                val chosen = !remoteActive && device.id == selected
                 AudioOutputDeviceRow(
                     page, true,
                     name = device.name,
-                    description = if (device.id == selected) stringResource(Res.string.audio_output_playing) else device.description,
+                    description = if (chosen) stringResource(Res.string.audio_output_playing) else device.description,
                     icon = audioOutputIcon(device.name),
-                    chosen = device.id == selected,
+                    chosen = chosen,
                 ) {
+                    if (remoteActive) PhoneConnectController.disconnect(resumeHere = true)
                     DesktopAudioDevices.select(device.id)
                     onDismiss()
                 }

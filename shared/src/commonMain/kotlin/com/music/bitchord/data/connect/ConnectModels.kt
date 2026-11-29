@@ -16,10 +16,19 @@ import kotlinx.serialization.Serializable
 object ConnectProtocol {
     const val VERSION = 1
     const val DEFAULT_PORT = 17420
+    const val DISCOVERY_PORT = 17421
     const val MDNS_SERVICE_TYPE = "_bitchord-connect._tcp"
     const val MDNS_SERVICE_TYPE_LOCAL = "_bitchord-connect._tcp.local."
     const val LINK_SCHEME = "bitchord-connect"
     const val MAX_QUEUE_ITEMS = 100
+
+    // Pairing modes
+    const val PAIR_MODE_PIN = "pin"
+    const val PAIR_MODE_PROMPT = "prompt"
+
+    // UDP discovery packet kinds
+    const val DISCOVERY_PROBE = "probe"
+    const val DISCOVERY_ANNOUNCE = "announce"
 
     // Server -> Client frame types
     const val FRAME_WELCOME = "welcome"
@@ -79,10 +88,22 @@ data class ConnectHostInfo(
 
 @Serializable
 data class ConnectPairRequest(
-    val pin: String,
+    val pin: String = "",
     val clientId: String,
     val clientName: String,
     val platform: String = "android",
+    val mode: String = ConnectProtocol.PAIR_MODE_PIN,
+    val clientPort: Int? = null,
+)
+
+@Serializable
+data class ConnectDiscoveryPacket(
+    val kind: String,
+    val deviceId: String,
+    val deviceName: String,
+    val platform: String,
+    val port: Int = ConnectProtocol.DEFAULT_PORT,
+    val protocolVersion: Int = ConnectProtocol.VERSION,
 )
 
 @Serializable

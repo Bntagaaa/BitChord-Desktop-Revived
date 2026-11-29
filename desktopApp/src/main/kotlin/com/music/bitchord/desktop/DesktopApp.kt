@@ -1013,6 +1013,21 @@ internal fun BitChordDesktopApp(
         val song = liveQueue.current ?: return
         selectedSong = song
         history = (listOf(song) + history.filterNot { it.videoId == song.videoId }).take(50)
+        if (PhoneConnectController.remote.value.active) {
+            val playable = liveQueue.songs.filter { it.localPath == null && it.localUri == null }
+            val idx = playable.indexOfFirst { it.videoId == song.videoId }.coerceAtLeast(0)
+            if (playable.isNotEmpty()) {
+                PhoneConnectController.loadQueue(
+                    tracks = playable.map { it.toConnectTrack() },
+                    index = idx,
+                    positionMs = 0L,
+                    play = startPlaying,
+                )
+            }
+            saveQueue()
+            persistence.saveHistory(history)
+            return
+        }
         playbackEngine.load(song, startPlaying, requestedAtNanos = requestedAt)
         saveQueue()
         persistence.saveHistory(history)
@@ -1772,6 +1787,10 @@ internal fun BitChordDesktopApp(
 
     fun playNext() {
         if (playbackService.deferUntilRestored { playNext() }) return
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.next()
+            return
+        }
         if (DesktopListenTogether.state.value.controlsLocked) return
         when {
             liveQueue.hasNext -> {
@@ -1789,6 +1808,10 @@ internal fun BitChordDesktopApp(
 
     fun playPrevious() {
         if (playbackService.deferUntilRestored { playPrevious() }) return
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.previous()
+            return
+        }
         if (DesktopListenTogether.state.value.controlsLocked) return
         val positionMs = playbackEngine.state.value.positionMs
 
@@ -1811,6 +1834,12 @@ internal fun BitChordDesktopApp(
      */
     fun setShuffle(enabled: Boolean) {
         if (playbackService.deferUntilRestored { setShuffle(enabled) }) return
+        if (PhoneConnectController.remote.value.active) {
+            shuffle = enabled
+            persistence.saveBoolean("shuffle", enabled)
+            PhoneConnectController.setShuffle(enabled)
+            return
+        }
         if (DesktopListenTogether.state.value.controlsLocked) return
         shuffle = enabled
         persistence.saveBoolean("shuffle", enabled)
@@ -1919,6 +1948,10 @@ internal fun BitChordDesktopApp(
     val partySync = playbackService.partySync
     fun togglePlayPauseFromUser() {
         if (playbackService.deferUntilRestored { togglePlayPauseFromUser() }) return
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.togglePlayPause()
+            return
+        }
         if (partySync.handleLockedPlayPause()) return
         if (playbackEngine.state.value.song == null) {
             playCurrent()
@@ -1929,6 +1962,10 @@ internal fun BitChordDesktopApp(
     }
     fun playFromUser() {
         if (playbackService.deferUntilRestored { playFromUser() }) return
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.play()
+            return
+        }
         if (DesktopListenTogether.state.value.controlsLocked) {
             if (!playbackEngine.state.value.isPlaying) partySync.handleLockedPlayPause()
             return
@@ -1942,6 +1979,10 @@ internal fun BitChordDesktopApp(
     }
     fun pauseFromUser() {
         if (playbackService.deferUntilRestored { pauseFromUser() }) return
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.pause()
+            return
+        }
         if (DesktopListenTogether.state.value.controlsLocked) {
             if (playbackEngine.state.value.isPlaying) partySync.handleLockedPlayPause()
             return
@@ -2180,12 +2221,50 @@ internal fun BitChordDesktopApp(
         }
     }
     val playbackPresentation = remember(playbackEngine) { playbackEngine.state.presentationStates() }
-    val playback by playbackPresentation.collectAsState(initial = DesktopPlaybackState())
+    val localPlayback by playbackPresentation.collectAsState(initial = DesktopPlaybackState())
+    val phoneRemote by PhoneConnectController.remote.collectAsState()
+    val playback = if (phoneRemote.active) {
+        localPlayback.copy(
+            song = phoneRemote.track?.toDesktopConnectSong() ?: localPlayback.song,
+            isPlaying = phoneRemote.isPlaying,
+            isLoading = phoneRemote.isLoading,
+            awaitingAudio = phoneRemote.buffering,
+            positionMs = phoneRemote.estimatedPositionMs(),
+            durationMs = phoneRemote.durationMs,
+            volume = phoneRemote.volume,
+        )
+    } else {
+        localPlayback
+    }
     val playbackBuffering = playback.isLoading || (playback.isPlaying && playback.awaitingAudio)
 
     // The shared player reads the playhead off this one object, and only where it
     // draws it — see PlaybackPosition — so a tick never recomposes the player.
     val playerPosition = playbackService.position
+
+    LaunchedEffect(phoneRemote.active, phoneRemote.track?.videoId, phoneRemote.queue, phoneRemote.queueIndex) {
+        if (!phoneRemote.active) return@LaunchedEffect
+        phoneRemote.track?.toDesktopConnectSong()?.let { remoteSong ->
+            if (selectedSong?.videoId != remoteSong.videoId) {
+                selectedSong = remoteSong
+            }
+        }
+        if (phoneRemote.queue.isNotEmpty()) {
+            val remoteSongs = phoneRemote.queue.map { it.toDesktopConnectSong() }
+            val safeIdx = phoneRemote.queueIndex.coerceIn(0, remoteSongs.lastIndex)
+            if (liveQueue.songs.map { it.videoId } != remoteSongs.map { it.videoId } || liveQueue.index != safeIdx) {
+                liveQueue = DesktopQueue(remoteSongs, safeIdx)
+            }
+        }
+    }
+    LaunchedEffect(phoneRemote.active, phoneRemote.isPlaying, phoneRemote.positionMs, phoneRemote.anchorMs, phoneRemote.durationMs) {
+        if (!phoneRemote.active) return@LaunchedEffect
+        playerPosition.update(phoneRemote.estimatedPositionMs(), phoneRemote.durationMs)
+        while (phoneRemote.active && phoneRemote.isPlaying) {
+            delay(250L)
+            playerPosition.update(phoneRemote.estimatedPositionMs(), phoneRemote.durationMs)
+        }
+    }
 
     // Lyrics and motion artwork follow whatever is *playing*, not whatever page happens to be open.
     // This is where Android keeps it — `MainActivity`, keyed on the player's own track — so the
@@ -3781,6 +3860,12 @@ internal fun BitChordDesktopApp(
     }
 
     fun seekPlayer(target: Long) {
+        if (PhoneConnectController.remote.value.active) {
+            val duration = PhoneConnectController.remote.value.durationMs
+            val clamped = if (duration > 0L) target.coerceIn(0L, duration) else target.coerceAtLeast(0L)
+            PhoneConnectController.seek(clamped)
+            return
+        }
         if (DesktopListenTogether.state.value.controlsLocked) return
         val duration = playback.durationMs
         playbackEngine.seekTo(
@@ -4667,6 +4752,7 @@ internal fun BitChordDesktopApp(
                             )
                         }
                     }
+                    DesktopConnectPairApprovalDialog()
                     if (overlays.accounts) {
                         DesktopAccountSelector(
                             accounts = accounts,
