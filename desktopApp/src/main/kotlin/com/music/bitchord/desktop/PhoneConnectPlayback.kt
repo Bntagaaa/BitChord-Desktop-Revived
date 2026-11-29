@@ -863,6 +863,7 @@ internal object PhoneConnectController {
                 val phoneHasTrack = s?.track != null
                 if (!isReconnect && wasPlayingLocal && localTracks.isNotEmpty()) {
                     serviceRef?.engine?.pause()
+                    _remote.update { it.copy(isPlaying = true, isLoading = true) }
                     sendFrame(
                         ConnectClientFrame.control(
                             action = ConnectProtocol.ACTION_LOAD_QUEUE,

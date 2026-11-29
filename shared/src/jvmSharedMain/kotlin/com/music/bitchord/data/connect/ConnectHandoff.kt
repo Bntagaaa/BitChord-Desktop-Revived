@@ -6,11 +6,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** A missing pause receipt leaves the returning output silent. */
 suspend fun confirmHandoff(pauseAndFlush: suspend () -> Unit, close: suspend () -> Unit): Boolean =
     try {
-        withTimeoutOrNull(600L) {
+        val paused = withTimeoutOrNull(2_000L) {
             pauseAndFlush()
-            close()
             true
         } ?: false
+        if (paused) {
+            withTimeoutOrNull(500L) { runCatching { close() } }
+        }
+        paused
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
