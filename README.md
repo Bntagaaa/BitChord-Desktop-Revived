@@ -1,6 +1,7 @@
 <div align="center">
 
-<img width="1920" height="1080" alt="Dekstop (3)" src="https://github.com/user-attachments/assets/4ae53a09-b7e7-4dc2-b676-d348401ce8ff" />
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/4f23bb5f-a0a8-4b06-b32b-c89d820595fe" />
+
 
 <br>
 <br>
