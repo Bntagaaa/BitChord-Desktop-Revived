@@ -22,7 +22,7 @@ internal enum class DesktopSettingsPage(private val key: String, private val fal
     MAIN("settings", "Settings"),
     INTEGRATIONS("account_integrations", "Account & integrations"),
     LISTEN_TOGETHER("listen_together", "Listen Together"),
-    CONNECT("connect_lan_remote", "Connect (LAN Remote)"),
+    CONNECT("cross_control_settings", "Cross Control Settings"),
     SOURCES("d_music_sources", "Music sources"),
     AUDIO_QUALITY("audio_quality", "Audio quality"),
     DOWNLOADS("download_channel_name", "Downloads"),

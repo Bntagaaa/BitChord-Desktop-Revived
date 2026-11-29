@@ -31,6 +31,7 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +58,7 @@ internal data class SavedPhoneDevice(
     val port: Int = ConnectProtocol.DEFAULT_PORT,
     val token: String,
     val lastConnectedMs: Long = 0L,
+    val pairedClientId: String? = null,
 )
 
 internal data class PhoneConnectDevice(
@@ -156,6 +158,8 @@ internal object PhoneConnectController {
     private val _remote = MutableStateFlow(PhoneRemotePlaybackState())
     val remote: StateFlow<PhoneRemotePlaybackState> = _remote.asStateFlow()
 
+    @Volatile private var routeGeneration = 0L
+    @Volatile private var pauseReceipt: Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>? = null
     private val sendMutex = Mutex()
     @Volatile private var session: DefaultClientWebSocketSession? = null
     private var connectionJob: Job? = null
@@ -169,8 +173,22 @@ internal object PhoneConnectController {
         publishDevices()
     }
 
+    private var probeJob: Job? = null
+
+    fun detachService() {
+        probeJob?.cancel()
+        serviceRef = null
+    }
+
     fun attachService(service: DesktopPlaybackService) {
         serviceRef = service
+        probeJob?.cancel()
+        probeJob = scope.launch {
+            while (isActive) {
+                if (!_state.value.connected) probeSavedPhones()
+                delay(4000L)
+            }
+        }
     }
 
     fun onPeerDiscovered(peer: ConnectDiscoveredPeer) {
@@ -300,6 +318,7 @@ internal object PhoneConnectController {
         }
         disconnectInternal(resumeHere = false)
         activeDevice = saved
+        val connectionGeneration = routeGeneration
         lastSeq = -1L
         _state.update { it.copy(connectingDeviceId = saved.deviceId, error = null) }
         publishDevices()
@@ -307,7 +326,7 @@ internal object PhoneConnectController {
         val svc = serviceRef
         val localEngineState = svc?.engine?.state?.value
         val localQueue = svc?.liveQueue?.value
-        val wasPlayingLocal = localEngineState?.isPlaying == true
+        val wasPlayingLocal = svc?.engine?.playingOrStarting == true
         val localPos = localEngineState?.positionMs?.coerceAtLeast(0L) ?: 0L
         val localTracks = localQueue?.songs
             ?.filter { it.localPath == null && it.localUri == null }
@@ -328,7 +347,14 @@ internal object PhoneConnectController {
             try {
                 httpClient.webSocket(
                     urlString = "ws://${saved.host}:${saved.port}/connect/ws",
-                    request = { header(HttpHeaders.Authorization, "Bearer ${saved.token}") },
+                    request = {
+                        header(HttpHeaders.Authorization, "Bearer ${saved.token}")
+                        val receiver = DesktopConnectHost.state.value
+                        if (saved.pairedClientId == null && receiver.running) {
+                            header("X-BitChord-Receiver-Id", receiver.deviceId)
+                            header("X-BitChord-Receiver-Port", receiver.port.toString())
+                        }
+                    },
                 ) {
                     session = this
                     val pingJob = launch {
@@ -343,6 +369,7 @@ internal object PhoneConnectController {
                             val serverFrame = runCatching {
                                 json.decodeFromString<ConnectServerFrame>(frame.readText())
                             }.getOrNull() ?: continue
+                            if (connectionGeneration != routeGeneration && serverFrame.type != ConnectProtocol.FRAME_PAUSED) continue
                             handleServerFrame(
                                 device = saved,
                                 frame = serverFrame,
@@ -365,7 +392,7 @@ internal object PhoneConnectController {
                 DesktopTrackLog.log("phone-connect: ws failed for ${saved.host}:${saved.port}: ${e.message}")
                 disconnectError = "Couldn't reach ${saved.name} (${saved.host}:${saved.port})"
             } finally {
-                if (activeDevice?.deviceId == saved.deviceId) {
+                if (connectionGeneration == routeGeneration) {
                     if (unauthorized) {
                         synchronized(lock) {
                             savedPhones.remove(saved.deviceId)
@@ -398,6 +425,31 @@ internal object PhoneConnectController {
         }
         synchronized(lock) {
             savedPhones.remove(deviceId)
+            persistSavedPhonesLocked()
+        }
+        publishDevices()
+    }
+
+    // Derive a distinct bearer for the return connection from the original pairing secret.
+    private fun reverseToken(token: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("BitChord reverse route v1/" + token).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    internal fun reverseClient(token: String): ConnectPairedClient? = synchronized(lock) {
+        savedPhones.values.firstOrNull { it.pairedClientId == null &&
+            java.security.MessageDigest.isEqual(reverseToken(it.token).toByteArray(), token.toByteArray())
+        }?.let { ConnectPairedClient(it.deviceId, it.name, "android", token) }
+    }
+
+    internal fun rememberReturnRoute(clientId: String, id: String, name: String, host: String, port: Int, token: String) {
+        if (id.isBlank() || id.length > 128 || port !in 1..65535) return
+        synchronized(lock) {
+            val existing = savedPhones[id]
+            if (existing != null && existing.pairedClientId != clientId) return
+            val route = SavedPhoneDevice(id, name, host, port, reverseToken(token), pairedClientId = clientId)
+            if (existing?.copy(lastConnectedMs = 0L) == route) return
+            savedPhones[id] = route
             persistSavedPhonesLocked()
         }
         publishDevices()
@@ -464,6 +516,7 @@ internal object PhoneConnectController {
     // ---- Internals --------------------------------------------------------------
 
     private fun disconnectInternal(resumeHere: Boolean) {
+        val generation = ++routeGeneration
         val prevSession = session
         val prevJob = connectionJob
         val prevRemote = _remote.value
@@ -471,15 +524,11 @@ internal object PhoneConnectController {
         connectionJob = null
         activeDevice = null
 
-        _remote.value = PhoneRemotePlaybackState()
-        _state.update {
-            it.copy(
-                connectedDeviceId = null,
-                connectedName = null,
-                connectingDeviceId = null,
-            )
+        fun clearRoute() {
+            _remote.value = PhoneRemotePlaybackState()
+            _state.update { it.copy(connectedDeviceId = null, connectedName = null, connectingDeviceId = null) }
+            publishDevices()
         }
-        publishDevices()
 
         if (resumeHere && prevSession != null) {
             val trackToResume = prevRemote.track?.toDesktopConnectSong()
@@ -487,32 +536,36 @@ internal object PhoneConnectController {
             val shouldPlay = prevRemote.isPlaying
             val queueSongs = prevRemote.queue.map { it.toDesktopConnectSong() }
             scope.launch {
-                withTimeoutOrNull(500L) {
-                    runCatching {
-                        sendRaw(prevSession, ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE))
-                        prevSession.close(CloseReason(CloseReason.Codes.NORMAL, "handoff_to_pc"))
-                    }
-                }
+                val confirmed = pauseBeforeReturn(prevSession, generation, "handoff_to_pc")
                 prevJob?.cancel()
-                val svc = serviceRef
-                if (svc != null && trackToResume != null) {
-                    if (queueSongs.isNotEmpty()) {
-                        val idx = queueSongs.indexOfFirst { it.videoId == trackToResume.videoId }.coerceAtLeast(0)
-                        svc.loadRemoteQueue(
-                            tracks = prevRemote.queue,
-                            index = idx,
-                            positionMs = pos,
-                            play = shouldPlay,
-                            repeatMode = prevRemote.repeatMode,
-                        )
-                    } else {
-                        svc.engine.load(trackToResume, playWhenReady = shouldPlay, startAtMs = pos)
+                kotlinx.coroutines.withContext(Dispatchers.Swing) {
+                    if (generation != routeGeneration) return@withContext
+                    clearRoute()
+                    if (!confirmed) {
+                        _state.update { it.copy(error = "Phone did not confirm pause.") }
+                        return@withContext
                     }
-                } else if (shouldPlay) {
-                    svc?.play()
+                    val svc = serviceRef
+                    if (svc != null && trackToResume != null) {
+                        if (queueSongs.isNotEmpty()) {
+                            val idx = queueSongs.indexOfFirst { it.videoId == trackToResume.videoId }.coerceAtLeast(0)
+                            svc.loadRemoteQueue(
+                                tracks = prevRemote.queue,
+                                index = idx,
+                                positionMs = pos,
+                                play = shouldPlay,
+                                repeatMode = prevRemote.repeatMode,
+                            )
+                        } else {
+                            svc.engine.load(trackToResume, playWhenReady = shouldPlay, startAtMs = pos)
+                        }
+                    } else if (shouldPlay) {
+                        svc?.play()
+                    }
                 }
             }
         } else {
+            clearRoute()
             if (prevSession != null) {
                 scope.launch {
                     withTimeoutOrNull(300L) {
@@ -532,6 +585,9 @@ internal object PhoneConnectController {
         initialHandoff: Triple<Boolean, List<ConnectTrack>, Triple<Int, Long, String?>>,
     ) {
         when (frame.type) {
+            ConnectProtocol.FRAME_PAUSED -> {
+                pauseReceipt?.takeIf { it.first == frame.clientMs }?.second?.complete(Unit)
+            }
             ConnectProtocol.FRAME_PONG -> {
                 val sent = frame.clientMs ?: return
                 val now = System.currentTimeMillis()
@@ -635,15 +691,18 @@ internal object PhoneConnectController {
         }
     }
 
+    private val probing = java.util.concurrent.atomic.AtomicBoolean()
+
     private fun probeSavedPhones() {
         val snapshot = synchronized(lock) { savedPhones.values.toList() }
-        if (snapshot.isEmpty()) return
+        if (snapshot.isEmpty() || !probing.compareAndSet(false, true)) return
         scope.launch {
             for (saved in snapshot) {
                 runCatching {
-                    val res = httpClient.get("http://${saved.host}:${saved.port}/connect/info")
+                    val res = kotlinx.coroutines.withTimeout(3500L) { httpClient.get("http://${saved.host}:${saved.port}/connect/info") }
                     if (res.status.isSuccess()) {
                         val info = json.decodeFromString<ConnectHostInfo>(res.bodyAsText())
+                        if (info.deviceId != saved.deviceId) return@runCatching
                         onPeerDiscovered(
                             ConnectDiscoveredPeer(
                                 deviceId = info.deviceId,
@@ -653,15 +712,41 @@ internal object PhoneConnectController {
                                 port = saved.port,
                             ),
                         )
+                        if (info.isPlaying) java.awt.EventQueue.invokeLater {
+                            val local = serviceRef?.engine?.state?.value
+                            if (local != null && !local.isPlaying && !local.isLoading &&
+                                !_state.value.connected && _state.value.connectingDeviceId == null
+                            ) connect(saved.deviceId)
+                        }
                     }
                 }
             }
-        }
+        }.invokeOnCompletion { probing.set(false) }
     }
 
     private fun sendControl(frame: ConnectClientFrame) {
         val active = session ?: return
         scope.launch { sendRaw(active, frame) }
+    }
+
+    private suspend fun pauseBeforeReturn(socket: DefaultClientWebSocketSession, generation: Long, reason: String): Boolean {
+        val receipt = kotlinx.coroutines.CompletableDeferred<Unit>()
+        pauseReceipt = generation to receipt
+        return try {
+            com.music.bitchord.data.connect.confirmHandoff(
+                pauseAndFlush = {
+                    val pause = ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE).copy(clientMs = generation)
+                    sendMutex.withLock {
+                        socket.send(Frame.Text(json.encodeToString(pause)))
+                        socket.flush()
+                    }
+                    receipt.await()
+                },
+                close = { socket.close(CloseReason(CloseReason.Codes.NORMAL, reason)) },
+            )
+        } finally {
+            if (pauseReceipt?.first == generation) pauseReceipt = null
+        }
     }
 
     private suspend fun sendFrame(frame: ConnectClientFrame) {

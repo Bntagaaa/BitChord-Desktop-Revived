@@ -34,6 +34,7 @@ object ConnectProtocol {
     const val FRAME_WELCOME = "welcome"
     const val FRAME_STATE = "state"
     const val FRAME_QUEUE = "queue"
+    const val FRAME_PAUSED = "paused"
     const val FRAME_PONG = "pong"
     const val FRAME_ERROR = "error"
 
@@ -84,6 +85,8 @@ data class ConnectHostInfo(
     val appVersion: String = "",
     val port: Int = ConnectProtocol.DEFAULT_PORT,
     val pairedClientsCount: Int = 0,
+    val isPlaying: Boolean = false,
+    val activeTrackTitle: String? = null,
 )
 
 @Serializable

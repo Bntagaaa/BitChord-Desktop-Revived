@@ -38,6 +38,7 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -393,7 +394,10 @@ internal class DesktopConnectServer(
             }
             routing {
                 get("/connect/info") {
+                    val playback = delegate.currentPlaybackState()
                     val info = ConnectHostInfo(
+                        isPlaying = playback.isPlaying,
+                        activeTrackTitle = playback.track?.title,
                         protocolVersion = ConnectProtocol.VERSION,
                         deviceId = deviceId,
                         deviceName = deviceName,
@@ -517,10 +521,17 @@ internal class DesktopConnectServer(
                         ?.substringAfter(' ')
                         ?.trim()
                         .orEmpty()
-                    val client = authenticateToken(bearer)
+                    val pairedClient = authenticateToken(bearer)
+                    val client = pairedClient ?: PhoneConnectController.reverseClient(bearer)
                     if (client == null) {
                         close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "unauthorized"))
                         return@webSocket
+                    }
+                    val receiverId = call.request.headers["X-BitChord-Receiver-Id"]
+                    val receiverPort = call.request.headers["X-BitChord-Receiver-Port"]?.toIntOrNull()
+                    if (pairedClient != null && receiverId != null && receiverPort != null) {
+                        PhoneConnectController.rememberReturnRoute(client.clientId, receiverId, client.clientName,
+                            call.request.origin.remoteHost, receiverPort, bearer)
                     }
                     val sessionId = UUID.randomUUID().toString()
                     val remoteHost = call.request.origin.remoteHost
@@ -604,7 +615,12 @@ internal class DesktopConnectServer(
                 sendFrame(active, buildStateFrame(bumpSeq = false))
             }
             ConnectProtocol.FRAME_CONTROL -> {
-                handleControl(message)
+                kotlinx.coroutines.withContext(Dispatchers.Swing) { handleControl(message) }
+                if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null &&
+                    !delegate.currentPlaybackState().isPlaying
+                ) {
+                    sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_PAUSED, clientMs = message.clientMs))
+                }
             }
         }
     }
@@ -1087,6 +1103,7 @@ internal object DesktopConnectHost {
     fun detach(service: DesktopPlaybackService) {
         if (attachedService !== service) return
         attachedService = null
+        PhoneConnectController.detachService()
         stopInternal()
     }
 
@@ -1277,7 +1294,7 @@ internal object DesktopConnectHost {
             return ConnectPlaybackState(
                 queueIndex = queue.index.takeIf { it in queue.songs.indices } ?: -1,
                 track = song?.toConnectTrack(engineState.durationMs),
-                isPlaying = engineState.isPlaying,
+                isPlaying = service.engine.playingOrStarting,
                 isLoading = engineState.isLoading,
                 buffering = engineState.awaitingAudio,
                 positionMs = positionMs,
@@ -1310,12 +1327,12 @@ internal object DesktopConnectHost {
         }
 
         override fun play() {
-            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
+            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
             service.play()
         }
         override fun pause() = service.pause()
         override fun togglePlayPause() {
-            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
+            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
             service.togglePlayPause()
         }
         override fun seek(positionMs: Long) = service.seek(positionMs)
@@ -1339,14 +1356,14 @@ internal object DesktopConnectHost {
             play: Boolean,
             repeatMode: String?,
         ) {
-            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
+            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
             service.loadRemoteQueue(tracks, index, positionMs, play, repeatMode)
         }
 
         override fun updateUpcoming(tracks: List<ConnectTrack>) = service.updateRemoteUpcoming(tracks)
 
         override fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean) {
-            if (PhoneConnectController.state.value.connected) PhoneConnectController.disconnect(resumeHere = false)
+            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
             service.jumpToRemote(videoId, index, positionMs, play)
         }
     }

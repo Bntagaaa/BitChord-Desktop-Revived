@@ -95,7 +95,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Connect (LAN Remote)",
+                            "Cross Control Settings",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = DesktopForeground,
@@ -226,7 +226,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                 color = DesktopForeground,
                             )
                             Text(
-                                "Open BitChord Android → Settings → Connect (LAN Remote) or Player → Audio Output → BitChord PC, then enter this PIN.",
+                                "Open BitChord Android → Settings → Cross Control Settings or Player → Audio Output → Cross Control Settings, then enter this PIN.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = DesktopSecondary,
                             )

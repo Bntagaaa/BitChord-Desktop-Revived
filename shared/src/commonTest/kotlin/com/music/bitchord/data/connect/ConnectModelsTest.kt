@@ -15,6 +15,15 @@ class ConnectModelsTest {
     }
 
     @Test
+    fun hostInfoReadsLegacyAndRoundTripsPlayingTrack() {
+        val idle = json.decodeFromString<ConnectHostInfo>("""{"deviceId":"pc","deviceName":"Desk"}""")
+        assertEquals(false, idle.isPlaying)
+        assertNull(idle.activeTrackTitle)
+        val playing = idle.copy(isPlaying = true, activeTrackTitle = "Song")
+        assertEquals(playing, json.decodeFromString<ConnectHostInfo>(json.encodeToString(playing)))
+    }
+
+    @Test
     fun pairLinkRoundTripsUriAndPlainHost() {
         val link = ConnectPairLink(
             host = "192.168.1.42",

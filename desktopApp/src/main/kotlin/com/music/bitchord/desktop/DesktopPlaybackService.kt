@@ -248,11 +248,13 @@ internal class DesktopPlaybackService(
     fun play() = transport {
         if (DesktopListenTogether.state.value.controlsLocked) return@transport
         activeUi?.onPlay?.invoke() ?: playHeadless(toggle = false)
+        DesktopConnectHost.onPlaybackChanged()
     }
 
     fun pause() = transport {
         if (DesktopListenTogether.state.value.controlsLocked) return@transport
         activeUi?.onPause?.invoke() ?: engine.pause()
+        DesktopConnectHost.onPlaybackChanged()
     }
 
     fun togglePlayPause() = transport {
@@ -334,6 +336,7 @@ internal class DesktopPlaybackService(
         val cb = activeUi?.onLoadRemoteQueue
         if (cb != null) {
             cb(tracks, index, positionMs, play, repeatMode)
+            DesktopConnectHost.onPlaybackChanged()
             return@transport
         }
         val songs = DesktopQueue.adopt(liveQueue.value.songs, tracks.map(ConnectTrack::toDesktopConnectSong))
@@ -355,6 +358,7 @@ internal class DesktopPlaybackService(
         persistQueue()
         persistence.saveHistory(history.value)
         engine.load(target, playWhenReady = play, startAtMs = positionMs.coerceAtLeast(0L))
+        DesktopConnectHost.onPlaybackChanged()
         scope.launch { DesktopScrobbling.updateNowPlaying(target) }
     }
 

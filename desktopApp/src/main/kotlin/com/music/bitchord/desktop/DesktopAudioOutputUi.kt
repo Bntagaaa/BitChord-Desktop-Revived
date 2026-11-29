@@ -101,15 +101,8 @@ internal fun DesktopAudioOutputMenu(
 ) {
     if (LocalDesktopMenuPortal.current == null) return
 
-    val cast by DesktopPlayerHost.castState.collectAsState()
-    val connect by DesktopConnectHost.state.collectAsState()
     val phoneConnect by PhoneConnectController.state.collectAsState()
     val openConnect = DesktopPlayerHost.onOpenConnect
-
-    DisposableEffect(Unit) {
-        val stop = PhoneConnectController.discover()
-        onDispose(stop)
-    }
 
     DesktopMenuSurface(onDismiss = onDismiss, anchor = anchor, maxHeight = 420.dp) {
         Text(
@@ -123,59 +116,22 @@ internal fun DesktopAudioOutputMenu(
         if (phoneConnect.devices.isNotEmpty() || openConnect != null) {
             AudioOutputMenuDivider()
         }
-        phoneConnect.devices.forEach { phone ->
-            key("phone-${phone.id}") {
-                val subtitle = when {
-                    phone.connecting -> "Connecting…"
-                    phone.connected -> "Playing on phone · Tap to switch back"
-                    phone.paired && phone.online -> "${phone.host} · Paired"
-                    phone.paired -> "${phone.host} · Saved"
-                    else -> "${phone.host} · Tap to connect"
-                }
-                AudioOutputMenuRow(
-                    name = phone.name,
-                    description = subtitle,
-                    icon = DesktopIcons.Audio.Phone,
-                    chosen = phone.connected,
-                ) {
-                    if (phone.connected) {
-                        PhoneConnectController.disconnect(resumeHere = true)
-                    } else if (phone.paired) {
-                        PhoneConnectController.connect(phone.id)
-                    } else {
-                        PhoneConnectController.pairWithPrompt(phone.host, phone.port, phone.name)
-                    }
+        phoneConnect.devices.filter { it.paired }.forEach { phone ->
+            key(phone.id) {
+                AudioOutputMenuRow(name = phone.name, icon = DesktopIcons.Audio.Phone, chosen = phone.connected) {
+                    if (!phone.connected && !phone.connecting) PhoneConnectController.connect(phone.id)
                     onDismiss()
                 }
             }
         }
         if (openConnect != null) {
-            val activeClient = connect.connectedClients.firstOrNull()?.clientName
             AudioOutputMenuRow(
-                name = activeClient?.let { "Remote: $it" } ?: "Connect settings",
+                name = DesktopSettingsPage.CONNECT.title,
                 icon = DesktopIcons.Audio.Phone,
                 arrow = true,
             ) {
                 onDismiss()
                 openConnect()
-            }
-        }
-        if (onOpenCast != null && cast.supported) {
-            AudioOutputMenuRow(
-                name = cast.connectedName ?: stringResource(Res.string.cast),
-                icon = if (cast.connectedName != null) DesktopIcons.Audio.CastConnected else DesktopIcons.Audio.Cast,
-                arrow = true,
-            ) {
-                onDismiss()
-                onOpenCast()
-            }
-        }
-        if (onOpenPipeline != null) {
-            AudioOutputMenuDivider()
-            AudioOutputVolume()
-            AudioOutputMenuRow(name = stringResource(Res.string.audio_pipeline), icon = DesktopIcons.Audio.GraphicEq, arrow = true) {
-                onDismiss()
-                onOpenPipeline()
             }
         }
     }

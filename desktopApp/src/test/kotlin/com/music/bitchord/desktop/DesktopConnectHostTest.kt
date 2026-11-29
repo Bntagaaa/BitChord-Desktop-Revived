@@ -124,6 +124,25 @@ class DesktopConnectHostTest {
     }
 
     @Test
+    fun localResumeRequiresFlushedPauseAndClosedSocket() = kotlinx.coroutines.runBlocking {
+        val events = mutableListOf<String>()
+        suspend fun transfer(receipt: Boolean) {
+            val confirmed = com.music.bitchord.data.connect.confirmHandoff(
+                pauseAndFlush = {
+                    events += "pause"
+                    check(receipt)
+                    events += "flushed"
+                },
+                close = { events += "closed" },
+            )
+            if (confirmed) events += "local play"
+        }
+        transfer(false)
+        transfer(true)
+        assertEquals(listOf("pause", "pause", "flushed", "closed", "local play"), events)
+    }
+
+    @Test
     fun infoPairWebsocketAndControlsEndToEnd() = runBlocking {
         val delegate = FakeDelegate()
         val persisted = mutableListOf<List<ConnectPairedClient>>()
