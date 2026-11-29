@@ -64,6 +64,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
     val enabled by DesktopConnectHost.enabled.collectAsState()
     val state by DesktopConnectHost.state.collectAsState()
     val phoneConnect by PhoneConnectController.state.collectAsState()
+    val autoReconnect by PhoneConnectController.autoReconnect.collectAsState()
     val diagResult by CrossControlDiagnosticsManager.result.collectAsState()
     val diagBusy by CrossControlDiagnosticsManager.busy.collectAsState()
     val repairMessage by CrossControlDiagnosticsManager.repairMessage.collectAsState()
@@ -190,6 +191,32 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                     Switch(
                         checked = enabled,
                         onCheckedChange = DesktopConnectHost::setEnabled,
+                    )
+                }
+
+                DesktopCardRule()
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Auto-reconnect on disconnect",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = DesktopForeground,
+                        )
+                        Text(
+                            "Automatically retry if an active Cross Control session drops unexpectedly",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopSecondary,
+                        )
+                    }
+                    Switch(
+                        checked = autoReconnect,
+                        onCheckedChange = PhoneConnectController::setAutoReconnect,
                     )
                 }
 

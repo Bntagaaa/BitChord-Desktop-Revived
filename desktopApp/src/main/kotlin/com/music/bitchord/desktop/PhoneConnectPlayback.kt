@@ -126,6 +126,7 @@ internal data class PhoneRemotePlaybackState(
  */
 internal object PhoneConnectController {
     private const val KEY_SAVED_PHONES = "connect_saved_phones_v1"
+    private const val KEY_AUTO_RECONNECT = "connect_auto_reconnect"
     private const val PING_INTERVAL_MS = 6_000L
     private const val PONG_TIMEOUT_NS = 18_000_000_000L
     private const val MAX_RECONNECT_ATTEMPTS = 5
@@ -179,6 +180,28 @@ internal object PhoneConnectController {
 
     private val _remote = MutableStateFlow(PhoneRemotePlaybackState())
     val remote: StateFlow<PhoneRemotePlaybackState> = _remote.asStateFlow()
+
+    private val _autoReconnect = MutableStateFlow(persistence.boolean(KEY_AUTO_RECONNECT, true))
+    val autoReconnect: StateFlow<Boolean> = _autoReconnect.asStateFlow()
+
+    fun setAutoReconnect(enabled: Boolean) {
+        _autoReconnect.value = enabled
+        persistence.saveBoolean(KEY_AUTO_RECONNECT, enabled)
+        if (!enabled) {
+            reconnectJob?.cancel()
+            reconnectJob = null
+            if (_state.value.connectionState == CrossControlConnectionState.RECONNECTING) {
+                _state.update {
+                    it.copy(
+                        connectingDeviceId = null,
+                        connectionState = CrossControlConnectionState.DISCONNECTED,
+                        reconnectAttempt = 0,
+                    )
+                }
+                publishDevices()
+            }
+        }
+    }
 
     @Volatile private var routeGeneration = 0L
     @Volatile private var pauseReceipt: Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>? = null
@@ -332,7 +355,11 @@ internal object PhoneConnectController {
 
     fun connect(deviceId: String, isReconnect: Boolean = false, reconnectAttempt: Int = 0) {
         val currentState = _state.value
-        if (!isReconnect && currentState.connectionState.isInProgress && currentState.targetDeviceId == deviceId) {
+        if (!isReconnect && (
+                (currentState.connected && currentState.connectedDeviceId == deviceId) ||
+                    (currentState.connectionState.isInProgress && currentState.targetDeviceId == deviceId)
+                )
+        ) {
             return
         }
         val saved = synchronized(lock) {
@@ -505,7 +532,7 @@ internal object PhoneConnectController {
                             persistSavedPhonesLocked()
                         }
                     }
-                    val shouldReconnect = !manualDisconnect && !unauthorized &&
+                    val shouldReconnect = !manualDisconnect && !unauthorized && _autoReconnect.value &&
                         (wasConnected || isReconnect) && reconnectAttempt < MAX_RECONNECT_ATTEMPTS
                     if (shouldReconnect) {
                         val nextAttempt = reconnectAttempt + 1

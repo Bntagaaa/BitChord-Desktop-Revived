@@ -132,7 +132,7 @@ internal fun DesktopAudioOutputMenu(
                     phone = phone,
                     onConnect = { PhoneConnectController.connect(phone.id) },
                     onCancel = { PhoneConnectController.cancelConnect() },
-                    onDisconnect = { PhoneConnectController.disconnect(resumeHere = true) },
+                    onAlreadyConnected = onDismiss,
                 )
             }
         }
@@ -250,7 +250,7 @@ private fun CrossControlDeviceMenuRow(
     phone: PhoneConnectDevice,
     onConnect: () -> Unit,
     onCancel: () -> Unit,
-    onDisconnect: () -> Unit,
+    onAlreadyConnected: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -285,7 +285,7 @@ private fun CrossControlDeviceMenuRow(
             CrossControlConnectionState.AUTHENTICATING,
             CrossControlConnectionState.SYNCHRONIZING,
             CrossControlConnectionState.RECONNECTING -> onCancel()
-            CrossControlConnectionState.CONNECTED -> onDisconnect()
+            CrossControlConnectionState.CONNECTED -> onAlreadyConnected()
         }
     }
     Row(
