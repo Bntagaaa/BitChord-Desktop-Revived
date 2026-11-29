@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.connect.CrossControlConnectionState
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.animateColorAsState
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.audio_output_playing
@@ -103,25 +105,35 @@ internal fun DesktopAudioOutputMenu(
 
     val phoneConnect by PhoneConnectController.state.collectAsState()
     val openConnect = DesktopPlayerHost.onOpenConnect
+    val pairedPhones = phoneConnect.devices.filter { it.paired }
 
-    DesktopMenuSurface(onDismiss = onDismiss, anchor = anchor, maxHeight = 420.dp) {
+    DisposableEffect(Unit) {
+        val stop = PhoneConnectController.discover()
+        onDispose(stop)
+    }
+
+    DesktopMenuSurface(onDismiss = onDismiss, anchor = anchor, maxHeight = 460.dp) {
         Text(
             DesktopStrings["audio_output", "Audio output"],
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = DesktopForeground,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 7.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 5.dp),
         )
+        AudioOutputSectionLabel("THIS DEVICE")
         AudioOutputDeviceRows(onDismiss)
-        if (phoneConnect.devices.isNotEmpty() || openConnect != null) {
+        if (pairedPhones.isNotEmpty() || openConnect != null) {
             AudioOutputMenuDivider()
+            AudioOutputSectionLabel("CROSS CONTROL")
         }
-        phoneConnect.devices.filter { it.paired }.forEach { phone ->
+        pairedPhones.forEach { phone ->
             key(phone.id) {
-                AudioOutputMenuRow(name = phone.name, icon = DesktopIcons.Audio.Phone, chosen = phone.connected) {
-                    if (!phone.connected && !phone.connecting) PhoneConnectController.connect(phone.id)
-                    onDismiss()
-                }
+                CrossControlDeviceMenuRow(
+                    phone = phone,
+                    onConnect = { PhoneConnectController.connect(phone.id) },
+                    onCancel = { PhoneConnectController.cancelConnect() },
+                    onDisconnect = { PhoneConnectController.disconnect(resumeHere = true) },
+                )
             }
         }
         if (openConnect != null) {
@@ -218,6 +230,129 @@ private fun AudioOutputDeviceRow(
         DesktopSettingsRow(name, description, icon, selected = chosen, onClick = onClick)
     } else {
         AudioOutputMenuRow(name, description = description, icon = icon, chosen = chosen, onClick = onClick)
+    }
+}
+
+@Composable
+private fun AudioOutputSectionLabel(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
+        color = DesktopSecondary,
+        modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 4.dp, bottom = 3.dp),
+    )
+}
+
+@Composable
+private fun CrossControlDeviceMenuRow(
+    phone: PhoneConnectDevice,
+    onConnect: () -> Unit,
+    onCancel: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val selected = phone.connected
+    val fill by animateColorAsState(
+        targetValue = when {
+            hovered && selected -> DesktopForeground.copy(alpha = 0.15f)
+            hovered -> DesktopForeground.copy(alpha = 0.09f)
+            selected -> DesktopForeground.copy(alpha = 0.085f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = if (reduceAnimation) 0 else 170),
+        label = "desktop-crosscontrol-hover",
+    )
+    val actionLabel = when (phone.connectionState) {
+        CrossControlConnectionState.DISCONNECTED,
+        CrossControlConnectionState.DISCOVERING -> "Connect"
+        CrossControlConnectionState.CONNECTING,
+        CrossControlConnectionState.AUTHENTICATING,
+        CrossControlConnectionState.SYNCHRONIZING,
+        CrossControlConnectionState.RECONNECTING -> "Cancel"
+        CrossControlConnectionState.FAILED -> "Retry"
+        CrossControlConnectionState.CONNECTED -> null
+    }
+    val onRowAction = {
+        when (phone.connectionState) {
+            CrossControlConnectionState.DISCONNECTED,
+            CrossControlConnectionState.DISCOVERING,
+            CrossControlConnectionState.FAILED -> onConnect()
+            CrossControlConnectionState.CONNECTING,
+            CrossControlConnectionState.AUTHENTICATING,
+            CrossControlConnectionState.SYNCHRONIZING,
+            CrossControlConnectionState.RECONNECTING -> onCancel()
+            CrossControlConnectionState.CONNECTED -> onDisconnect()
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(fill)
+            .hoverable(interaction)
+            .semantics { this.selected = selected }
+            .clickable(interactionSource = interaction, indication = null, onClick = onRowAction)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(DesktopForeground.copy(alpha = if (selected) 0.15f else 0.075f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(DesktopIcons.Audio.Phone, null, tint = DesktopForeground.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                phone.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = DesktopForeground,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            Text(
+                phone.connectionState.statusLabel(),
+                color = if (phone.connectionState == CrossControlConnectionState.FAILED) {
+                    Color(0xFFFF6B63)
+                } else if (selected) {
+                    DesktopAccent
+                } else {
+                    DesktopSecondary
+                },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        if (selected) {
+            Icon(BitChordIcons.Check, null, tint = DesktopForeground, modifier = Modifier.size(18.dp))
+        } else if (actionLabel != null) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DesktopForeground.copy(alpha = 0.10f))
+                    .clickable(onClick = onRowAction)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DesktopForeground,
+                )
+            }
+        }
     }
 }
 

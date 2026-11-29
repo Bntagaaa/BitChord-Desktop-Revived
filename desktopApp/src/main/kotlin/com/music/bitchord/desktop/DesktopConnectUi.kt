@@ -34,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,8 +47,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.bitchord.data.connect.ConnectFailureReason
+import com.music.bitchord.data.connect.CrossControlConnectionState
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.screens.desktopTopScrollFade
+import kotlinx.coroutines.launch
 
 /**
  * Settings page & pairing screen for BitChord LAN Connect.
@@ -60,12 +64,18 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
     val enabled by DesktopConnectHost.enabled.collectAsState()
     val state by DesktopConnectHost.state.collectAsState()
     val phoneConnect by PhoneConnectController.state.collectAsState()
+    val diagResult by CrossControlDiagnosticsManager.result.collectAsState()
+    val diagBusy by CrossControlDiagnosticsManager.busy.collectAsState()
+    val repairMessage by CrossControlDiagnosticsManager.repairMessage.collectAsState()
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     var nameDraft by remember(state.deviceName) { mutableStateOf(state.deviceName) }
     var pinDraft by remember(state.pin) { mutableStateOf(state.pin) }
     var pinFeedback by remember { mutableStateOf<String?>(null) }
     var copiedNotice by remember { mutableStateOf<String?>(null) }
+    var showDiagDetails by remember { mutableStateOf(false) }
+    var dismissedFwOutcome by remember { mutableStateOf<FirewallOutcome?>(null) }
 
     DisposableEffect(enabled) {
         val stop = if (enabled) PhoneConnectController.discover() else ({})
@@ -73,7 +83,10 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
     }
 
     LaunchedEffect(enabled) {
-        if (enabled) DesktopConnectHost.refreshNetwork()
+        if (enabled) {
+            DesktopConnectHost.refreshNetwork()
+            CrossControlDiagnosticsManager.runDiagnostics(force = false)
+        }
     }
 
     DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 680) {
@@ -476,19 +489,28 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                     )
                                     Text(
                                         when {
-                                            phone.connecting -> "Connecting…"
+                                            phone.connectionState.isInProgress -> phone.connectionState.statusLabel()
+                                            phone.connectionState == CrossControlConnectionState.FAILED -> "Connection failed · ${phone.host}"
                                             phone.connected -> "Playing on phone"
                                             phone.paired && phone.online -> "${phone.host} · Paired"
-                                            phone.paired -> "${phone.host} · Saved"
+                                            phone.paired -> "${phone.host} · Disconnected"
                                             else -> "${phone.host} · Ready to pair"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (phone.connected) Color(0xFF34C759) else DesktopSecondary,
+                                        color = when {
+                                            phone.connected -> Color(0xFF34C759)
+                                            phone.connectionState == CrossControlConnectionState.FAILED -> Color(0xFFFF6B63)
+                                            else -> DesktopSecondary
+                                        },
                                     )
                                 }
                                 if (phone.connected) {
                                     TextButton(onClick = { PhoneConnectController.disconnect(resumeHere = true) }) {
                                         Text("Switch to PC", color = DesktopAccent)
+                                    }
+                                } else if (phone.connectionState.isInProgress) {
+                                    OutlinedButton(onClick = { PhoneConnectController.cancelConnect() }) {
+                                        Text("Cancel")
                                     }
                                 } else {
                                     Button(
@@ -496,9 +518,15 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                             if (phone.paired) PhoneConnectController.connect(phone.id)
                                             else PhoneConnectController.pairWithPrompt(phone.host, phone.port, phone.name)
                                         },
-                                        enabled = !phoneConnect.pairing && !phone.connecting,
+                                        enabled = !phoneConnect.pairing,
                                     ) {
-                                        Text(if (phone.paired) "Connect" else "Pair")
+                                        Text(
+                                            when {
+                                                phone.connectionState == CrossControlConnectionState.FAILED -> "Retry"
+                                                phone.paired -> "Connect"
+                                                else -> "Pair"
+                                            },
+                                        )
                                     }
                                     if (phone.paired) {
                                         TextButton(onClick = { PhoneConnectController.forgetDevice(phone.id) }) {
@@ -509,6 +537,147 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                             }
                         }
                     }
+            }
+
+            // Contextual Firewall & Network Diagnostics
+            val fw = diagResult?.firewall
+            val showFirewallWarning = enabled && fw != null &&
+                (fw.outcome == FirewallOutcome.BLOCKED || fw.outcome == FirewallOutcome.POTENTIALLY_BLOCKED) &&
+                dismissedFwOutcome != fw.outcome &&
+                state.connectedClients.isEmpty() &&
+                !phoneConnect.connected
+            if (showFirewallWarning && fw != null) {
+                val isConfirmed = fw.outcome == FirewallOutcome.BLOCKED
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = panelInset(20.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFFF9F0A).copy(alpha = 0.12f))
+                        .border(1.dp, Color(0xFFFF9F0A).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (isConfirmed) "Firewall is blocking Cross Control" else "Firewall may be blocking Cross Control",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DesktopForeground,
+                    )
+                    Text(
+                        text = fw.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { showDiagDetails = true },
+                            enabled = !diagBusy,
+                        ) {
+                            Text(if (isConfirmed) "View Details" else "Run Diagnostics")
+                        }
+                        if (fw.repairSupported) {
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        CrossControlDiagnosticsManager.repairFirewall()
+                                    }
+                                },
+                                enabled = !diagBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = DesktopAccent),
+                            ) {
+                                Text(fw.repairLabel)
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { dismissedFwOutcome = fw.outcome }) {
+                            Text("Dismiss", color = DesktopSecondary)
+                        }
+                    }
+                }
+            }
+
+            // Network Diagnostics & Export card
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = panelInset(20.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DesktopCardFill)
+                    .border(1.dp, DesktopCardEdge, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Network Diagnostics",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DesktopForeground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            showDiagDetails = !showDiagDetails
+                            if (showDiagDetails) {
+                                coroutineScope.launch { CrossControlDiagnosticsManager.runDiagnostics(force = true) }
+                            }
+                        },
+                        enabled = !diagBusy,
+                    ) {
+                        Text(if (showDiagDetails) "Hide Details" else "Run Diagnostics")
+                    }
+                    TextButton(
+                        onClick = {
+                            val export = CrossControlDiagnosticsManager.formatDiagnosticExport()
+                            clipboard.setText(AnnotatedString(export))
+                            copiedNotice = "Copied network diagnostics"
+                        },
+                    ) {
+                        Text("Copy Network Diagnostics", color = DesktopAccent)
+                    }
+                }
+
+                repairMessage?.let { msg ->
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = DesktopAccent)
+                }
+
+                if (showDiagDetails) {
+                    val diag = diagResult
+                    if (diag == null) {
+                        Text("Inspecting network and firewall…", style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
+                    } else {
+                        val rows = listOf(
+                            "Network interface" to if (diag.interfaceAvailable) "Available (${diag.localAddresses.size})" else "Unavailable",
+                            "Local listener" to if (diag.listenerRunning) "Running (TCP ${diag.listeningPort})" else "Stopped",
+                            "Device discovery" to if (diag.mdnsActive) "Available (mDNS + UDP)" else "Manual IP / UDP",
+                            "Firewall manager" to diag.firewall.managerName,
+                            "Firewall policy" to diag.firewall.outcome.label(),
+                            "Last failure" to if (diag.failureCategory == ConnectFailureReason.NONE) "None" else diag.failureCategory.name,
+                        )
+                        rows.forEach { (k, v) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(k, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
+                                Text(v, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = DesktopForeground)
+                            }
+                        }
+                        diag.firewall.manualInstructions?.takeIf { !diag.firewall.repairSupported && diag.firewall.outcome != FirewallOutcome.ALLOWED }?.let { instr ->
+                            Text(
+                                instr,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DesktopSecondary,
+                            )
+                        }
+                    }
+                }
             }
         }
 

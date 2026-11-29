@@ -92,4 +92,45 @@ class ConnectModelsTest {
         assertNotNull(decodedServer.state)
         assertEquals(server, decodedServer)
     }
+
+    @Test
+    fun effectiveDurationFallsBackToTrackMetadata() {
+        val track = ConnectTrack(videoId = "vid1", title = "Song", artist = "Artist", durationMs = 245_000L)
+        val unready = ConnectPlaybackState(track = track, durationMs = 0L, isPlaying = true)
+        assertEquals(245_000L, unready.effectiveDurationMs())
+
+        val ready = unready.copy(durationMs = 246_000L)
+        assertEquals(246_000L, ready.effectiveDurationMs())
+
+        val unknown = ConnectPlaybackState(track = track.copy(durationMs = null), durationMs = 0L)
+        assertEquals(0L, unknown.effectiveDurationMs())
+    }
+
+    @Test
+    fun connectionStateAndFailureReasonHaveLabels() {
+        assertEquals("Disconnected", CrossControlConnectionState.DISCONNECTED.statusLabel())
+        assertEquals("Connecting…", CrossControlConnectionState.CONNECTING.statusLabel())
+        assertEquals("Reconnecting…", CrossControlConnectionState.RECONNECTING.statusLabel())
+        assertEquals("Connection failed", CrossControlConnectionState.FAILED.statusLabel())
+        assertEquals(true, CrossControlConnectionState.SYNCHRONIZING.isInProgress)
+        assertEquals(false, CrossControlConnectionState.CONNECTED.isInProgress)
+        assertNotNull(ConnectFailureReason.TIMEOUT.userMessage("Pixel 7").takeIf { it.isNotBlank() })
+    }
+
+    @Test
+    fun crossControlLogRedactsSecretsAndBoundsBuffer() {
+        CrossControlLog.clear()
+        CrossControlLog.record(
+            CrossControlLog.CAT_AUTH,
+            "Auth failed token=supersecret123 pin=482910 Bearer abc.def.ghi",
+            sessionId = "12345678-90ab",
+        )
+        val recent = CrossControlLog.recentEvents(10)
+        assertEquals(1, recent.size)
+        val line = recent.first()
+        assertEquals(false, "supersecret123" in line)
+        assertEquals(false, "482910" in line)
+        assertEquals(false, "abc.def.ghi" in line)
+        assertEquals(true, "[CrossControl][Authentication]" in line)
+    }
 }

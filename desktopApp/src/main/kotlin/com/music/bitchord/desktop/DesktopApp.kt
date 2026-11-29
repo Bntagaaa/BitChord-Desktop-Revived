@@ -1009,7 +1009,6 @@ internal fun BitChordDesktopApp(
 
     /** Opens whatever the queue is currently pointing at. */
     fun playCurrent(startPlaying: Boolean = true) {
-        if (PhoneConnectController.state.value.connectingDeviceId != null) return
         val requestedAt = System.nanoTime()
         val song = liveQueue.current ?: return
         selectedSong = song
@@ -1948,7 +1947,6 @@ internal fun BitChordDesktopApp(
     // Party reconciliation stays alive in tray/PiP; there is never a second PartySync on restore.
     val partySync = playbackService.partySync
     fun togglePlayPauseFromUser() {
-        if (PhoneConnectController.state.value.connectingDeviceId != null) return
         if (playbackService.deferUntilRestored { togglePlayPauseFromUser() }) return
         if (PhoneConnectController.remote.value.active) {
             PhoneConnectController.togglePlayPause()
@@ -1963,7 +1961,6 @@ internal fun BitChordDesktopApp(
         }
     }
     fun playFromUser() {
-        if (PhoneConnectController.state.value.connectingDeviceId != null) return
         if (playbackService.deferUntilRestored { playFromUser() }) return
         if (PhoneConnectController.remote.value.active) {
             PhoneConnectController.play()
@@ -2233,7 +2230,7 @@ internal fun BitChordDesktopApp(
             isLoading = phoneRemote.isLoading,
             awaitingAudio = phoneRemote.buffering,
             positionMs = phoneRemote.estimatedPositionMs(),
-            durationMs = phoneRemote.durationMs,
+            durationMs = phoneRemote.effectiveDurationMs(),
             volume = phoneRemote.volume,
         )
     } else {
@@ -3864,7 +3861,7 @@ internal fun BitChordDesktopApp(
 
     fun seekPlayer(target: Long) {
         if (PhoneConnectController.remote.value.active) {
-            val duration = PhoneConnectController.remote.value.durationMs
+            val duration = PhoneConnectController.remote.value.effectiveDurationMs()
             val clamped = if (duration > 0L) target.coerceIn(0L, duration) else target.coerceAtLeast(0L)
             PhoneConnectController.seek(clamped)
             return
