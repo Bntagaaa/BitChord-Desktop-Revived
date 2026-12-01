@@ -111,6 +111,22 @@ class CrossControlRegressionTest {
                     val welcome = json.decodeFromString<ConnectServerFrame>(welcomeText)
                     assertEquals(ConnectProtocol.FRAME_WELCOME, welcome.type)
                     assertNotNull(welcome.sessionId)
+                    for (action in listOf(ConnectProtocol.ACTION_PAUSE, ConnectProtocol.ACTION_PLAY)) {
+                        val id = "$cycle-$action"
+                        val control = ConnectClientFrame.control(action).copy(
+                            sessionId = welcome.sessionId, sessionEpoch = welcome.sessionEpoch,
+                            commandId = id, clientMs = cycle.toLong(),
+                        )
+                        send(Frame.Text(json.encodeToString(control)))
+                        withTimeout(3_000L) {
+                            var receipt: ConnectServerFrame
+                            do {
+                                receipt = json.decodeFromString((incoming.receive() as Frame.Text).readText())
+                            } while (receipt.commandId != id)
+                            if (action == ConnectProtocol.ACTION_PAUSE) assertEquals(ConnectProtocol.FRAME_PAUSED, receipt.type)
+                            else assertEquals(true, receipt.state?.isPlaying)
+                        }
+                    }
                     assertTrue(welcome.sessionEpoch >= cycle + 1)
                     assertEquals(210_000L, welcome.state?.effectiveDurationMs())
                 }
@@ -284,7 +300,8 @@ class CrossControlRegressionTest {
 
         // 3. nftables drop policy without port -> POTENTIALLY_BLOCKED (manual)
         val nftDiag = PlatformCrossControlDiagnostics(
-            runner = FakeCommandRunner(setOf("nft")) {
+            runner = FakeCommandRunner(setOf("ufw", "nft")) { cmd ->
+                if (cmd.first() == "ufw") return@FakeCommandRunner CommandExecutionResult(0, "Status: inactive", "")
                 CommandExecutionResult(0, "table inet filter {\n chain input {\n type filter hook input priority 0; policy drop;\n }\n}", "")
             },
             osNameProvider = { "Linux" },

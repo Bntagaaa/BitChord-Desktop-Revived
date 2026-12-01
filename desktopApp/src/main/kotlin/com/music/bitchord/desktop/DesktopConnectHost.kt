@@ -113,6 +113,7 @@ internal data class ConnectDiscoveredPeer(
 /** Bridge from incoming LAN remote commands to the desktop playback engine/service. */
 internal interface ConnectPlaybackDelegate {
     fun currentPlaybackState(): ConnectPlaybackState
+    fun pauseComplete(): Boolean = !currentPlaybackState().isPlaying
     fun currentQueueState(): ConnectQueueState
     fun play()
     fun pause()
@@ -714,19 +715,24 @@ internal class DesktopConnectServer(
             ConnectProtocol.FRAME_CONTROL -> {
                 if (!active.markCommandSeen(message.commandId)) return
                 kotlinx.coroutines.withContext(Dispatchers.Swing) { handleControl(message) }
-                if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null &&
-                    !delegate.currentPlaybackState().isPlaying
-                ) {
+                if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null) {
+                    val paused = kotlinx.coroutines.withTimeoutOrNull(1500L) {
+                        while (!kotlinx.coroutines.withContext(Dispatchers.Swing) { delegate.pauseComplete() }) delay(25L)
+                        true
+                    } == true
                     sendFrame(
                         active,
                         ConnectServerFrame(
-                            type = ConnectProtocol.FRAME_PAUSED,
+                            type = if (paused) ConnectProtocol.FRAME_PAUSED else ConnectProtocol.FRAME_ERROR,
+                            error = if (paused) null else "pause_timeout",
                             clientMs = message.clientMs,
                             sessionId = active.info.sessionId,
                             sessionEpoch = active.sessionEpoch,
                             commandId = message.commandId,
                         ),
                     )
+                } else if (message.commandId != null) {
+                    sendFrame(active, buildStateFrame(true, active.info.sessionId, active.sessionEpoch).copy(commandId = message.commandId))
                 }
             }
         }
@@ -1269,6 +1275,7 @@ internal object DesktopConnectHost {
     }
 
     fun refreshNetwork() {
+        CrossControlDiagnosticsManager.invalidate()
         server?.refreshAddresses()
     }
 
@@ -1455,6 +1462,7 @@ internal object DesktopConnectHost {
             if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
             service.play()
         }
+        override fun pauseComplete() = !service.engine.state.value.isPlaying && !service.engine.playingOrStarting
         override fun pause() = service.pause()
         override fun togglePlayPause() {
             if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)

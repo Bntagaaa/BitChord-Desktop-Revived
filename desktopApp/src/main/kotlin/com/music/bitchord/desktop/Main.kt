@@ -432,6 +432,9 @@ private fun desktopMain(
         // minimized or hidden, keep the frame loop suspended regardless of the preference.
         val animateLyricsWhileUnfocused by DesktopAppearanceSettings.animateLyricsWhileUnfocused.collectAsState()
         val lyricsWindowFocused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(lyricsWindowFocused, visible) {
+            if (lyricsWindowFocused && visible) PhoneConnectController.onForeground()
+        }
         val lyricsAnimationAllowed = shouldAnimateDesktopLyrics(
             windowVisible = visible,
             windowMinimized = state.isMinimized,

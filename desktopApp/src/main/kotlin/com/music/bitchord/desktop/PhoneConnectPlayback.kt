@@ -184,6 +184,25 @@ internal object PhoneConnectController {
     private val _autoReconnect = MutableStateFlow(persistence.boolean(KEY_AUTO_RECONNECT, true))
     val autoReconnect: StateFlow<Boolean> = _autoReconnect.asStateFlow()
 
+    private const val KEY_ROUTE = "last_remote_output"
+
+    private fun rememberOutput(id: String?) {
+        persistence.saveString(KEY_ROUTE, id.orEmpty())
+    }
+
+    fun onForeground() {
+        val service = serviceRef ?: return
+        if (_state.value.connected) {
+            sendControl(ConnectClientFrame.sync())
+            return
+        }
+        probeSavedPhones()
+        val id = persistence.string(KEY_ROUTE, "").takeIf { it.isNotEmpty() } ?: return
+        if (!_autoReconnect.value || manualDisconnect || _state.value.connectionState.isInProgress) return
+        if (service.engine.playingOrStarting || DesktopConnectHost.state.value.connectedClients.isNotEmpty()) return
+        connect(id, isReconnect = true)
+    }
+
     fun setAutoReconnect(enabled: Boolean) {
         _autoReconnect.value = enabled
         persistence.saveBoolean(KEY_AUTO_RECONNECT, enabled)
@@ -232,6 +251,7 @@ internal object PhoneConnectController {
 
     fun attachService(service: DesktopPlaybackService) {
         serviceRef = service
+        onForeground()
         probeJob?.cancel()
         probeJob = scope.launch {
             while (isActive) {
@@ -375,6 +395,7 @@ internal object PhoneConnectController {
             }
         }
         if (!isReconnect) {
+            rememberOutput(null)
             reconnectJob?.cancel()
             reconnectJob = null
         }
@@ -532,6 +553,7 @@ internal object PhoneConnectController {
                             persistSavedPhonesLocked()
                         }
                     }
+                    CrossControlDiagnosticsManager.invalidate()
                     val shouldReconnect = !manualDisconnect && !unauthorized && _autoReconnect.value &&
                         (wasConnected || isReconnect) && reconnectAttempt < MAX_RECONNECT_ATTEMPTS
                     if (shouldReconnect) {
@@ -610,6 +632,7 @@ internal object PhoneConnectController {
 
     fun disconnect(resumeHere: Boolean) {
         manualDisconnect = true
+        rememberOutput(null)
         reconnectJob?.cancel()
         reconnectJob = null
         disconnectInternal(resumeHere, preserveReconnect = false)
@@ -617,6 +640,7 @@ internal object PhoneConnectController {
 
     fun cancelConnect() {
         manualDisconnect = true
+        rememberOutput(null)
         reconnectJob?.cancel()
         reconnectJob = null
         disconnectInternal(resumeHere = false, preserveReconnect = false)
@@ -628,6 +652,7 @@ internal object PhoneConnectController {
             _state.value.targetDeviceId == deviceId
         ) {
             manualDisconnect = true
+        rememberOutput(null)
             reconnectJob?.cancel()
             reconnectJob = null
             disconnectInternal(resumeHere = false, preserveReconnect = false)
@@ -823,6 +848,7 @@ internal object PhoneConnectController {
                 }
             }
             ConnectProtocol.FRAME_ERROR -> {
+                if (frame.error != "protocol_incompatible") _state.update { it.copy(error = "Phone could not apply the playback command.") }
                 if (frame.error == "protocol_incompatible") {
                     _state.update {
                         it.copy(
@@ -835,6 +861,7 @@ internal object PhoneConnectController {
             ConnectProtocol.FRAME_WELCOME -> {
                 val now = System.currentTimeMillis()
                 val offset = if (frame.serverMs > 0L) frame.serverMs - now else 0L
+                rememberOutput(device.deviceId)
                 val resolvedName = frame.deviceName?.takeIf { it.isNotBlank() } ?: device.name
                 currentSessionId = frame.sessionId ?: frame.state?.sessionId
                 currentSessionEpoch = maxOf(frame.sessionEpoch, frame.state?.sessionEpoch ?: 0L)
@@ -890,7 +917,6 @@ internal object PhoneConnectController {
                 val phoneHasTrack = s?.track != null
                 if (!isReconnect && wasPlayingLocal && localTracks.isNotEmpty()) {
                     serviceRef?.engine?.pause()
-                    _remote.update { it.copy(isPlaying = true, isLoading = true) }
                     sendFrame(
                         ConnectClientFrame.control(
                             action = ConnectProtocol.ACTION_LOAD_QUEUE,
@@ -989,7 +1015,7 @@ internal object PhoneConnectController {
                 pauseAndFlush = {
                     val pause = ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE).copy(clientMs = generation)
                     sendMutex.withLock {
-                        socket.send(Frame.Text(json.encodeToString(pause)))
+                        socket.send(Frame.Text(json.encodeToString(sessionFrame(pause))))
                         socket.flush()
                     }
                     receipt.await()
@@ -1006,9 +1032,22 @@ internal object PhoneConnectController {
         sendRaw(active, frame)
     }
 
+    private fun sessionFrame(frame: ConnectClientFrame): ConnectClientFrame =
+        if (frame.type != ConnectProtocol.FRAME_CONTROL) frame else frame.copy(
+            sessionId = currentSessionId,
+            sessionEpoch = currentSessionEpoch.takeIf { it > 0L },
+            commandId = frame.commandId ?: java.util.UUID.randomUUID().toString(),
+        )
+
     private suspend fun sendRaw(target: DefaultClientWebSocketSession, frame: ConnectClientFrame) {
         sendMutex.withLock {
-            runCatching { target.send(Frame.Text(json.encodeToString(frame))) }
+            if (session !== target) return
+            try {
+                target.send(Frame.Text(json.encodeToString(sessionFrame(frame))))
+            } catch (error: Exception) {
+                CrossControlLog.record(CrossControlLog.CAT_CONNECTION, "Send failed: ${error.javaClass.simpleName}", currentSessionId)
+                target.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            }
         }
     }
 

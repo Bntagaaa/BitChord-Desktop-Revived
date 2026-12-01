@@ -75,7 +75,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
     var pinDraft by remember(state.pin) { mutableStateOf(state.pin) }
     var pinFeedback by remember { mutableStateOf<String?>(null) }
     var copiedNotice by remember { mutableStateOf<String?>(null) }
-    var showDiagDetails by remember { mutableStateOf(false) }
+    var showDiagDetails by remember { mutableStateOf(phoneConnect.error != null) }
     var dismissedFwOutcome by remember { mutableStateOf<FirewallOutcome?>(null) }
 
     DisposableEffect(enabled) {
@@ -485,6 +485,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                     )
                     phoneConnect.error?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF6B63))
+                        TextButton(onClick = { showDiagDetails = true }) { Text("Troubleshoot") }
                     }
                     if (phoneConnect.devices.isEmpty()) {
                         Text(
@@ -604,7 +605,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                             onClick = { showDiagDetails = true },
                             enabled = !diagBusy,
                         ) {
-                            Text(if (isConfirmed) "View Details" else "Run Diagnostics")
+                            Text("Troubleshoot")
                         }
                         if (fw.repairSupported) {
                             Button(
@@ -659,7 +660,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                         },
                         enabled = !diagBusy,
                     ) {
-                        Text(if (showDiagDetails) "Hide Details" else "Run Diagnostics")
+                        Text(if (showDiagDetails) "Hide Details" else "Troubleshoot")
                     }
                     TextButton(
                         onClick = {
@@ -677,6 +678,9 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                 }
 
                 if (showDiagDetails) {
+                    Text("Live Status Check", color = DesktopForeground)
+                    TextButton(onClick = { coroutineScope.launch { CrossControlDiagnosticsManager.runDiagnostics(force = true) } }) { Text("Re-check") }
+                    Text("Use the same Wi-Fi subnet and check guest or client isolation. On a trusted Windows LAN, use a Private network profile and check third-party firewalls. For VPN or Tailscale, pair manually using the reachable IP and port. On Android, check Unrestricted battery usage if the screen turns off.", color = DesktopSecondary)
                     val diag = diagResult
                     if (diag == null) {
                         Text("Inspecting network and firewall…", style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
@@ -685,6 +689,9 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                             "Network interface" to if (diag.interfaceAvailable) "Available (${diag.localAddresses.size})" else "Unavailable",
                             "Local listener" to if (diag.listenerRunning) "Running (TCP ${diag.listeningPort})" else "Stopped",
                             "Device discovery" to if (diag.mdnsActive) "Available (mDNS + UDP)" else "Manual IP / UDP",
+                            "Local addresses" to diag.localAddresses.joinToString(),
+                            "Discovery port" to "UDP 17421",
+                            "Active profile / zone" to (diag.firewall.activeProfileOrZone ?: "Unknown"),
                             "Firewall manager" to diag.firewall.managerName,
                             "Firewall policy" to diag.firewall.outcome.label(),
                             "Last failure" to if (diag.failureCategory == ConnectFailureReason.NONE) "None" else diag.failureCategory.name,

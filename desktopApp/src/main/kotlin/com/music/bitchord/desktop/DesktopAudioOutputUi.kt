@@ -148,10 +148,10 @@ internal fun DesktopAudioOutputMenu(
                 (fw.outcome == FirewallOutcome.BLOCKED || fw.outcome == FirewallOutcome.POTENTIALLY_BLOCKED) &&
                 hostState.connectedClients.isEmpty() &&
                 !phoneConnect.connected
-            if (showFwTroubleshoot && fw != null) {
+            if (showFwTroubleshoot || phoneConnect.error != null) {
                 AudioOutputMenuRow(
-                    name = if (fw.outcome == FirewallOutcome.BLOCKED) "Firewall is blocking Cross Control" else "Firewall may be blocking Cross Control",
-                    description = "Tap to troubleshoot or allow BitChord",
+                    name = "Troubleshoot Cross Control",
+                    description = phoneConnect.error ?: fw?.summary.orEmpty(),
                     icon = DesktopIcons.Status.Error,
                     arrow = true,
                 ) {
