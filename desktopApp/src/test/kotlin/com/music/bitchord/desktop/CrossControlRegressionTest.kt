@@ -79,6 +79,18 @@ class CrossControlRegressionTest {
     }
 
     @Test
+    fun brokenSocketInvalidatesRouteBeforeTheCommandReturns() = kotlinx.coroutines.runBlocking {
+        for (action in listOf("play", "pause", "seek")) {
+            var connected = true
+            com.music.bitchord.data.connect.sendOnSession(
+                send = { throw java.io.IOException("closed during $action") },
+                onFailure = { connected = false },
+            )
+            assertFalse(connected)
+        }
+    }
+
+    @Test
     fun repeatedReconnectsDoNotLeakSessionsAndPreserveDesktopPlayback() = runBlocking {
         val delegate = FakeDelegate()
         val server = DesktopConnectServer(

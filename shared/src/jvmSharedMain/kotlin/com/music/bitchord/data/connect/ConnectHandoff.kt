@@ -1,5 +1,6 @@
 package com.music.bitchord.data.connect
 
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -19,3 +20,13 @@ suspend fun confirmHandoff(pauseAndFlush: suspend () -> Unit, close: suspend () 
     } catch (_: Exception) {
         false
     }
+
+/** A broken write invalidates the socket immediately. Caller cancellation belongs to the route lifecycle. */
+suspend fun sendOnSession(send: suspend () -> Unit, onFailure: (Exception) -> Unit) {
+    try {
+        send()
+    } catch (error: Exception) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        onFailure(error)
+    }
+}

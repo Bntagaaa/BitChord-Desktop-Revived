@@ -455,6 +455,11 @@ internal class PlatformCrossControlDiagnostics(
         val activeZone = zoneRes.stdout.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith(" ") }?.trim()
             ?: "public"
         val portsRes = runner.run(listOf("firewall-cmd", "--zone=$activeZone", "--list-ports"), timeoutMs = 4_000L)
+        if (isPermissionDenied(zoneRes) || isPermissionDenied(portsRes)) return permissionRequiredLinux("firewalld", tcpPort, udpDiscoveryPort)
+        if (zoneRes.exitCode != 0 || portsRes.exitCode != 0) return FirewallDiagnosticResult(
+            outcome = FirewallOutcome.UNKNOWN, firewallEnabled = true, managerName = "firewalld",
+            summary = "Could not read active firewalld zone or ports.",
+        )
         val ports = portsRes.stdout.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         val hasTcp = "$tcpPort/tcp" in ports
         val hasUdp = "$udpDiscoveryPort/udp" in ports
@@ -477,9 +482,9 @@ internal class PlatformCrossControlDiagnostics(
 
     internal fun parseUfwStatus(stdout: String, tcpPort: Int, udpDiscoveryPort: Int): FirewallDiagnosticResult {
         val lines = stdout.lines()
-        val hasTcpDeny = lines.any { "$tcpPort" in it && ("DENY" in it || "REJECT" in it) }
-        val hasTcpAllow = lines.any { "$tcpPort" in it && "ALLOW" in it }
-        val hasUdpAllow = lines.any { "$udpDiscoveryPort" in it && "ALLOW" in it }
+        val hasTcpDeny = lines.any { ("$tcpPort/tcp" in it || "$udpDiscoveryPort/udp" in it) && ("DENY" in it || "REJECT" in it) }
+        val hasTcpAllow = lines.any { "$tcpPort/tcp" in it && "ALLOW" in it }
+        val hasUdpAllow = lines.any { "$udpDiscoveryPort/udp" in it && "ALLOW" in it }
         val outcome = when {
             hasTcpDeny -> FirewallOutcome.BLOCKED
             hasTcpAllow && hasUdpAllow -> FirewallOutcome.ALLOWED
@@ -512,9 +517,12 @@ internal class PlatformCrossControlDiagnostics(
         }
         val hasDropPolicy = Regex("""hook\s+input\b[^}]*policy\s+(drop|reject)""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
         val hasTcpAccept = Regex("""tcp\s+dport\s+$tcpPort\b[^;\n]*accept""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
+        val hasUdpAccept = Regex("""udp\s+dport\s+$udpDiscoveryPort\b[^;\n]*accept""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
+        val hasDrop = Regex("""(?:tcp\s+dport\s+$tcpPort|udp\s+dport\s+$udpDiscoveryPort)\b[^;\n]*(drop|reject)""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
         val outcome = when {
+            hasDrop -> FirewallOutcome.BLOCKED
             !hasDropPolicy -> FirewallOutcome.ALLOWED
-            hasTcpAccept -> FirewallOutcome.ALLOWED
+            hasTcpAccept && hasUdpAccept -> FirewallOutcome.ALLOWED
             else -> FirewallOutcome.POTENTIALLY_BLOCKED
         }
         return FirewallDiagnosticResult(
@@ -534,8 +542,10 @@ internal class PlatformCrossControlDiagnostics(
     internal fun parseIptablesInput(stdout: String, tcpPort: Int, udpDiscoveryPort: Int): FirewallDiagnosticResult {
         val lines = stdout.lines()
         val dropDefault = lines.any { it.startsWith("-P INPUT DROP") || it.startsWith("-P INPUT REJECT") }
-        val explicitDrop = lines.any { "--dport $tcpPort" in it && ("-j DROP" in it || "-j REJECT" in it) }
-        val explicitAllow = lines.any { "--dport $tcpPort" in it && "-j ACCEPT" in it }
+        fun matches(line: String, protocol: String, port: Int) = "-p $protocol " in "$line " && "--dport $port " in "$line "
+        val explicitDrop = lines.any { (matches(it, "tcp", tcpPort) || matches(it, "udp", udpDiscoveryPort)) && ("-j DROP" in it || "-j REJECT" in it) }
+        val explicitAllow = lines.any { matches(it, "tcp", tcpPort) && "-j ACCEPT" in it } &&
+            lines.any { matches(it, "udp", udpDiscoveryPort) && "-j ACCEPT" in it }
         val outcome = when {
             explicitDrop -> FirewallOutcome.BLOCKED
             explicitAllow -> FirewallOutcome.ALLOWED
@@ -574,11 +584,13 @@ internal class PlatformCrossControlDiagnostics(
                 return finishLinuxRepair(res, tcpPort, udpDiscoveryPort, "firewalld (zone $zone)")
             }
         }
-        if (runner.commandExists("ufw")) {
+        if (runner.commandExists("ufw") && runner.run(listOf("ufw", "status")).stdout.contains("Status: active", ignoreCase = true)) {
             val cmd = "ufw allow from 192.168.0.0/16 to any port $tcpPort proto tcp comment 'BitChord Cross Control' && " +
                 "ufw allow from 10.0.0.0/8 to any port $tcpPort proto tcp comment 'BitChord Cross Control' && " +
                 "ufw allow from 172.16.0.0/12 to any port $tcpPort proto tcp comment 'BitChord Cross Control' && " +
-                "ufw allow from 192.168.0.0/16 to any port $udpDiscoveryPort proto udp comment 'BitChord Cross Control Discovery'"
+                listOf("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12").joinToString(" && ") { lan ->
+                    "ufw allow from $lan to any port $udpDiscoveryPort proto udp comment 'BitChord Cross Control Discovery'"
+                }
             val res = runner.run(listOf("pkexec", "sh", "-c", cmd), timeoutMs = 30_000L)
             return finishLinuxRepair(res, tcpPort, udpDiscoveryPort, "UFW")
         }

@@ -113,6 +113,7 @@ internal data class ConnectDiscoveredPeer(
 /** Bridge from incoming LAN remote commands to the desktop playback engine/service. */
 internal interface ConnectPlaybackDelegate {
     fun currentPlaybackState(): ConnectPlaybackState
+    suspend fun awaitPlaybackReady() {}
     fun pauseComplete(): Boolean = !currentPlaybackState().isPlaying
     fun currentQueueState(): ConnectQueueState
     fun play()
@@ -714,6 +715,7 @@ internal class DesktopConnectServer(
             }
             ConnectProtocol.FRAME_CONTROL -> {
                 if (!active.markCommandSeen(message.commandId)) return
+                delegate.awaitPlaybackReady()
                 kotlinx.coroutines.withContext(Dispatchers.Swing) { handleControl(message) }
                 if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null) {
                     val paused = kotlinx.coroutines.withTimeoutOrNull(1500L) {
@@ -1462,6 +1464,7 @@ internal object DesktopConnectHost {
             if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
             service.play()
         }
+        override suspend fun awaitPlaybackReady() = service.awaitRestored()
         override fun pauseComplete() = !service.engine.state.value.isPlaying && !service.engine.playingOrStarting
         override fun pause() = service.pause()
         override fun togglePlayPause() {

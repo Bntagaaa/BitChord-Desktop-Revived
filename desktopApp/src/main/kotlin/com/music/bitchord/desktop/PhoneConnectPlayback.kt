@@ -522,7 +522,7 @@ internal object PhoneConnectController {
                         } else if (!manualDisconnect && reason?.message == "heartbeat_timeout") {
                             failureReason = ConnectFailureReason.TIMEOUT
                             disconnectError = failureReason.userMessage(saved.name)
-                        } else if (!manualDisconnect && reason?.code != CloseReason.Codes.NORMAL.code) {
+                        } else if (!manualDisconnect) {
                             failureReason = ConnectFailureReason.APP_CLOSED
                             disconnectError = failureReason.userMessage(saved.name)
                         }
@@ -532,7 +532,9 @@ internal object PhoneConnectController {
                     }
                 }
             } catch (_: CancellationException) {
-                return@launch
+                if (connectionGeneration != routeGeneration) return@launch
+                failureReason = ConnectFailureReason.NETWORK_UNREACHABLE
+                disconnectError = failureReason.userMessage(saved.name)
             } catch (e: Exception) {
                 failureReason = classifyFailure(e)
                 disconnectError = failureReason.userMessage(saved.name)
@@ -652,7 +654,7 @@ internal object PhoneConnectController {
             _state.value.targetDeviceId == deviceId
         ) {
             manualDisconnect = true
-        rememberOutput(null)
+            rememberOutput(null)
             reconnectJob?.cancel()
             reconnectJob = null
             disconnectInternal(resumeHere = false, preserveReconnect = false)
@@ -751,6 +753,7 @@ internal object PhoneConnectController {
 
     private fun disconnectInternal(resumeHere: Boolean, preserveReconnect: Boolean = false) {
         val generation = ++routeGeneration
+        val pauseFrame = sessionFrame(ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE)).copy(clientMs = generation)
         val prevSession = session
         val prevJob = connectionJob
         val prevRemote = _remote.value
@@ -783,7 +786,8 @@ internal object PhoneConnectController {
             val shouldPlay = prevRemote.isPlaying
             val queueSongs = prevRemote.queue.map { it.toDesktopConnectSong() }
             scope.launch {
-                val confirmed = pauseBeforeReturn(prevSession, generation, "handoff_to_pc")
+                val confirmed = pauseBeforeReturn(prevSession, generation, "handoff_to_pc", pauseFrame)
+                CrossControlLog.record(CrossControlLog.CAT_OWNERSHIP, "Return to PC: pause confirmed=$confirmed")
                 prevJob?.cancel()
                 kotlinx.coroutines.withContext(Dispatchers.Swing) {
                     if (generation != routeGeneration) return@withContext
@@ -861,6 +865,7 @@ internal object PhoneConnectController {
             ConnectProtocol.FRAME_WELCOME -> {
                 val now = System.currentTimeMillis()
                 val offset = if (frame.serverMs > 0L) frame.serverMs - now else 0L
+                CrossControlLog.record(CrossControlLog.CAT_OWNERSHIP, "Phone is the selected playback output")
                 rememberOutput(device.deviceId)
                 val resolvedName = frame.deviceName?.takeIf { it.isNotBlank() } ?: device.name
                 currentSessionId = frame.sessionId ?: frame.state?.sessionId
@@ -1007,15 +1012,14 @@ internal object PhoneConnectController {
         scope.launch { sendRaw(active, frame) }
     }
 
-    private suspend fun pauseBeforeReturn(socket: DefaultClientWebSocketSession, generation: Long, reason: String): Boolean {
+    private suspend fun pauseBeforeReturn(socket: DefaultClientWebSocketSession, generation: Long, reason: String, pause: ConnectClientFrame): Boolean {
         val receipt = kotlinx.coroutines.CompletableDeferred<Unit>()
         pauseReceipt = generation to receipt
         return try {
             com.music.bitchord.data.connect.confirmHandoff(
                 pauseAndFlush = {
-                    val pause = ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE).copy(clientMs = generation)
                     sendMutex.withLock {
-                        socket.send(Frame.Text(json.encodeToString(sessionFrame(pause))))
+                        socket.send(Frame.Text(json.encodeToString(pause)))
                         socket.flush()
                     }
                     receipt.await()
@@ -1042,12 +1046,13 @@ internal object PhoneConnectController {
     private suspend fun sendRaw(target: DefaultClientWebSocketSession, frame: ConnectClientFrame) {
         sendMutex.withLock {
             if (session !== target) return
-            try {
-                target.send(Frame.Text(json.encodeToString(sessionFrame(frame))))
-            } catch (error: Exception) {
-                CrossControlLog.record(CrossControlLog.CAT_CONNECTION, "Send failed: ${error.javaClass.simpleName}", currentSessionId)
-                target.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-            }
+            com.music.bitchord.data.connect.sendOnSession(
+                send = { target.send(Frame.Text(json.encodeToString(sessionFrame(frame)))) },
+                onFailure = { error ->
+                    CrossControlLog.record(CrossControlLog.CAT_CONNECTION, "Send failed: ${error.javaClass.simpleName}", currentSessionId)
+                    target.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+                },
+            )
         }
     }
 
