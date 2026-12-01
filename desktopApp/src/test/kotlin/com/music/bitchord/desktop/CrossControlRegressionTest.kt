@@ -260,7 +260,9 @@ class CrossControlRegressionTest {
                 override suspend fun run(command: List<String>, timeoutMs: Long): CommandExecutionResult {
                     val script = command.last().replace("New-Object -ComObject HNetCfg.FwPolicy2", "New-Object PSObject")
                         .replace("\$mask = \$policy.CurrentProfileTypes", fixture + "\n\$mask = \$policy.CurrentProfileTypes")
-                    return SystemDiagnosticCommandRunner.run(command.dropLast(1) + script, timeoutMs)
+                    val result = SystemDiagnosticCommandRunner.run(command.dropLast(1) + script, timeoutMs)
+                    assertEquals(0, result.exitCode, result.stderr)
+                    return result
                 }
             }
             return PlatformCrossControlDiagnostics(runner = runner).inspectWindowsFirewall(17420, 17421).outcome

@@ -86,7 +86,15 @@ internal object SystemDiagnosticCommandRunner : DiagnosticCommandRunner {
     override suspend fun run(command: List<String>, timeoutMs: Long): CommandExecutionResult =
         withContext(Dispatchers.IO) {
             runCatching {
-                val process = ProcessBuilder(command)
+                // Windows PowerShell reparses -Command text from the native command line.
+                // Pass UTF-16LE to preserve quotes in rule names, paths and JSON expressions.
+                val args = if (command.firstOrNull().equals("powershell.exe", ignoreCase = true) &&
+                    command.getOrNull(command.lastIndex - 1) == "-Command"
+                ) {
+                    val encoded = java.util.Base64.getEncoder().encodeToString(command.last().toByteArray(Charsets.UTF_16LE))
+                    command.dropLast(2) + listOf("-EncodedCommand", encoded)
+                } else command
+                val process = ProcessBuilder(args)
                     .redirectErrorStream(false)
                     .start()
                 val stdoutRead = async { process.inputStream.bufferedReader().use { it.readText() } }
