@@ -198,8 +198,12 @@ internal object PhoneConnectController {
         }
         probeSavedPhones()
         val id = persistence.string(KEY_ROUTE, "").takeIf { it.isNotEmpty() } ?: return
-        if (!_autoReconnect.value || manualDisconnect || _state.value.connectionState.isInProgress) return
-        if (service.engine.playingOrStarting || DesktopConnectHost.state.value.connectedClients.isNotEmpty()) return
+        val restore = com.music.bitchord.data.connect.canRestoreRemoteOutput(
+            id, _autoReconnect.value && !manualDisconnect, _state.value.connectionState,
+            locallyBusy = service.engine.playingOrStarting,
+            hasIncomingController = DesktopConnectHost.state.value.connectedClients.isNotEmpty(),
+        )
+        if (!restore) return
         connect(id, isReconnect = true)
     }
 
@@ -425,21 +429,6 @@ internal object PhoneConnectController {
             "${if (isReconnect) "Reconnecting (attempt $reconnectAttempt)" else "Connecting"} to ${saved.name} (${saved.host}:${saved.port})",
         )
 
-        val svc = serviceRef
-        val localEngineState = svc?.engine?.state?.value
-        val localQueue = svc?.liveQueue?.value
-        val wasPlayingLocal = !isReconnect && svc?.engine?.playingOrStarting == true
-        val localPos = localEngineState?.positionMs?.coerceAtLeast(0L) ?: 0L
-        val localTracks = localQueue?.songs
-            ?.filter { it.localPath == null && it.localUri == null }
-            ?.take(ConnectProtocol.MAX_QUEUE_ITEMS)
-            ?.map { it.toConnectTrack() }
-            .orEmpty()
-        val localIdx = localQueue?.current?.videoId?.let { vid ->
-            localTracks.indexOfFirst { it.videoId == vid }.takeIf { it >= 0 }
-        } ?: 0
-        val localRepeat = svc?.repeatState?.value
-
         // Do NOT pause local desktop playback before FRAME_WELCOME confirms connection & handoff.
         connectionJob = scope.launch {
             var disconnectError: String? = null
@@ -509,7 +498,6 @@ internal object PhoneConnectController {
                             handleServerFrame(
                                 device = saved,
                                 frame = serverFrame,
-                                initialHandoff = Triple(wasPlayingLocal, localTracks, Triple(localIdx, localPos, localRepeat)),
                                 isReconnect = isReconnect,
                             )
                         }
@@ -833,7 +821,6 @@ internal object PhoneConnectController {
     private suspend fun handleServerFrame(
         device: SavedPhoneDevice,
         frame: ConnectServerFrame,
-        initialHandoff: Triple<Boolean, List<ConnectTrack>, Triple<Int, Long, String?>>,
         isReconnect: Boolean = false,
     ) {
         if (currentSessionEpoch > 0L && frame.sessionEpoch > 0L && frame.sessionEpoch < currentSessionEpoch) {
@@ -917,36 +904,31 @@ internal object PhoneConnectController {
                     sessionId = currentSessionId,
                 )
 
-                val (wasPlayingLocal, localTracks, tail) = initialHandoff
-                val (localIdx, localPos, localRepeat) = tail
-                val phoneHasTrack = s?.track != null
-                if (!isReconnect && wasPlayingLocal && localTracks.isNotEmpty()) {
-                    serviceRef?.engine?.pause()
-                    sendFrame(
-                        ConnectClientFrame.control(
-                            action = ConnectProtocol.ACTION_LOAD_QUEUE,
-                            tracks = localTracks,
-                            index = localIdx,
-                            positionMs = localPos,
-                            play = true,
-                            repeatMode = localRepeat,
-                        ).copy(sessionId = currentSessionId, sessionEpoch = currentSessionEpoch.takeIf { it > 0L }),
+                val load = kotlinx.coroutines.withContext(Dispatchers.Swing) {
+                    val service = serviceRef ?: return@withContext null
+                    val local = service.liveQueue.value
+                    val current = local.current
+                    val playing = service.engine.playingOrStarting
+                    if (isReconnect || (!playing && s?.track != null)) return@withContext null
+                    val playable = local.songs.withIndex().filter { it.value.localPath == null && it.value.localUri == null }
+                    val index = playable.indexOfFirst { it.index == local.index }
+                    if (index < 0 || current == null) {
+                        if (playing) {
+                            disconnect(false)
+                            _state.update { it.copy(error = "This local file cannot be played on the phone.") }
+                        }
+                        return@withContext null
+                    }
+                    val start = (index - 10).coerceAtLeast(0)
+                    val tracks = playable.drop(start).take(ConnectProtocol.MAX_QUEUE_ITEMS).map { it.value.toConnectTrack() }
+                    val position = service.engine.state.value.positionMs.coerceAtLeast(0L)
+                    service.engine.pause()
+                    ConnectClientFrame.control(
+                        action = ConnectProtocol.ACTION_LOAD_QUEUE, tracks = tracks, index = index - start,
+                        positionMs = position, play = playing, repeatMode = service.repeatState.value,
                     )
-                } else if (!isReconnect && !phoneHasTrack && localTracks.isNotEmpty()) {
-                    serviceRef?.engine?.pause()
-                    sendFrame(
-                        ConnectClientFrame.control(
-                            action = ConnectProtocol.ACTION_LOAD_QUEUE,
-                            tracks = localTracks,
-                            index = localIdx,
-                            positionMs = localPos,
-                            play = false,
-                            repeatMode = localRepeat,
-                        ).copy(sessionId = currentSessionId, sessionEpoch = currentSessionEpoch.takeIf { it > 0L }),
-                    )
-                } else if (phoneHasTrack && s?.isPlaying == true) {
-                    serviceRef?.engine?.pause()
                 }
+                if (load != null) sendFrame(load)
             }
             ConnectProtocol.FRAME_QUEUE -> {
                 val q = frame.queue ?: return

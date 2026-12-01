@@ -79,6 +79,21 @@ class CrossControlRegressionTest {
     }
 
     @Test
+    fun reopeningOnlyRestoresTheSelectedIdleRoute() {
+        val disconnected = com.music.bitchord.data.connect.CrossControlConnectionState.DISCONNECTED
+        fun restore(id: String? = "selected", enabled: Boolean = true, busy: Boolean = false, incoming: Boolean = false) =
+            com.music.bitchord.data.connect.canRestoreRemoteOutput(id, enabled, disconnected, busy, incoming)
+        assertTrue(restore())
+        assertFalse(restore(id = null))
+        assertFalse(restore(enabled = false))
+        assertFalse(restore(busy = true))
+        assertFalse(restore(incoming = true))
+        assertFalse(com.music.bitchord.data.connect.canRestoreRemoteOutput(
+            "selected", true, com.music.bitchord.data.connect.CrossControlConnectionState.CONNECTING, false, false,
+        ))
+    }
+
+    @Test
     fun brokenSocketInvalidatesRouteBeforeTheCommandReturns() = kotlinx.coroutines.runBlocking {
         for (action in listOf("play", "pause", "seek")) {
             var connected = true
@@ -221,6 +236,39 @@ class CrossControlRegressionTest {
             client.close()
             server.stop()
         }
+    }
+
+    @Test
+    fun windowsRuleInspectionUsesPhysicalProfilesAndNumericRuleValues() = runBlocking {
+        if (!System.getProperty("os.name").startsWith("Windows")) return@runBlocking
+        suspend fun inspect(enabled: Int, protocol: Int, action: Int): FirewallOutcome {
+            val fixture = $$"""
+                function Get-NetAdapter { [pscustomobject]@{Status='Up';ifIndex=5} }
+                function Get-NetConnectionProfile {
+                    [pscustomobject]@{InterfaceIndex=9;NetworkCategory=0}
+                    [pscustomobject]@{InterfaceIndex=5;NetworkCategory=1}
+                }
+                $policy = [pscustomobject]@{CurrentProfileTypes=6;Rules=@(
+                    [pscustomobject]@{Direction=1;Profiles=4;Enabled=1;Action=0;Protocol=256;Name='BitChord VPN'},
+                    [pscustomobject]@{Direction=1;Profiles=2;Enabled=$$enabled;Action=$$action;Protocol=$$protocol;Name='BitChord'}
+                )}
+                $policy | Add-Member ScriptMethod FirewallEnabled { param($profile) $true }
+                $policy | Add-Member ScriptMethod DefaultInboundAction { param($profile) 0 }
+            """.trimIndent()
+            val runner = object : DiagnosticCommandRunner {
+                override fun commandExists(name: String) = true
+                override suspend fun run(command: List<String>, timeoutMs: Long): CommandExecutionResult {
+                    val script = command.last().replace("New-Object -ComObject HNetCfg.FwPolicy2", "New-Object PSObject")
+                        .replace("\$mask = \$policy.CurrentProfileTypes", fixture + "\n\$mask = \$policy.CurrentProfileTypes")
+                    return SystemDiagnosticCommandRunner.run(command.dropLast(1) + script, timeoutMs)
+                }
+            }
+            return PlatformCrossControlDiagnostics(runner = runner).inspectWindowsFirewall(17420, 17421).outcome
+        }
+        assertEquals(FirewallOutcome.BLOCKED, inspect(0, 256, 1))
+        assertEquals(FirewallOutcome.BLOCKED, inspect(1, 256, 0))
+        assertEquals(FirewallOutcome.ALLOWED, inspect(1, 256, 1))
+        assertEquals(FirewallOutcome.POTENTIALLY_BLOCKED, inspect(1, 6, 1))
     }
 
     @Test

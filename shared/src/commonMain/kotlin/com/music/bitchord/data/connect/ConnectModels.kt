@@ -438,3 +438,10 @@ data class ConnectPairLink(
         private const val HEX = "0123456789ABCDEF"
     }
 }
+
+/** Resume only the output the user selected before the controller went away. */
+fun canRestoreRemoteOutput(
+    savedOutputId: String?, autoReconnect: Boolean, connectionState: CrossControlConnectionState,
+    locallyBusy: Boolean, hasIncomingController: Boolean,
+): Boolean = !savedOutputId.isNullOrBlank() && autoReconnect && !locallyBusy && !hasIncomingController &&
+    (connectionState == CrossControlConnectionState.DISCONNECTED || connectionState == CrossControlConnectionState.FAILED)

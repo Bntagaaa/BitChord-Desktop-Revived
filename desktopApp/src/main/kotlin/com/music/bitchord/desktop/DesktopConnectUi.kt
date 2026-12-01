@@ -75,7 +75,8 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
     var pinDraft by remember(state.pin) { mutableStateOf(state.pin) }
     var pinFeedback by remember { mutableStateOf<String?>(null) }
     var copiedNotice by remember { mutableStateOf<String?>(null) }
-    var showDiagDetails by remember { mutableStateOf(phoneConnect.error != null) }
+    var showDiagDetails by remember { mutableStateOf(phoneConnect.error != null || diagResult?.firewall?.repairSupported == true) }
+    LaunchedEffect(showDiagDetails) { if (showDiagDetails) scrollState.animateScrollTo(scrollState.maxValue) }
     var dismissedFwOutcome by remember { mutableStateOf<FirewallOutcome?>(null) }
 
     DisposableEffect(enabled) {
@@ -617,7 +618,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                 enabled = !diagBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = DesktopAccent),
                             ) {
-                                Text(fw.repairLabel)
+                                Text(if (fw.activeProfileOrZone?.contains("Public") == true) "Allow BitChord on Public LAN" else fw.repairLabel)
                             }
                         }
                         Spacer(Modifier.weight(1f))
@@ -680,8 +681,15 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                 if (showDiagDetails) {
                     Text("Live Status Check", color = DesktopForeground)
                     TextButton(onClick = { coroutineScope.launch { CrossControlDiagnosticsManager.runDiagnostics(force = true) } }) { Text("Re-check") }
+                    Text("Tips & Tricks", color = DesktopForeground)
                     Text("Use the same Wi-Fi subnet and check guest or client isolation. On a trusted Windows LAN, use a Private network profile and check third-party firewalls. For VPN or Tailscale, pair manually using the reachable IP and port. On Android, check Unrestricted battery usage if the screen turns off.", color = DesktopSecondary)
                     val diag = diagResult
+                    if (diag != null && diag.listeningPort != com.music.bitchord.data.connect.ConnectProtocol.DEFAULT_PORT) {
+                        Text("The listener uses TCP ${diag.listeningPort}. Use this port when pairing manually. Another app may be using the preferred port.", color = DesktopSecondary)
+                    }
+                    diag?.firewall?.manualInstructions?.let { instructions ->
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(instructions)) }) { Text("Copy firewall instructions") }
+                    }
                     if (diag == null) {
                         Text("Inspecting network and firewall…", style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
                     } else {

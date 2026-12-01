@@ -4,6 +4,7 @@ import com.music.bitchord.data.connect.ConnectFailureReason
 import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.connect.CrossControlConnectionState
 import com.music.bitchord.data.connect.CrossControlLog
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,6 +89,8 @@ internal object SystemDiagnosticCommandRunner : DiagnosticCommandRunner {
                 val process = ProcessBuilder(command)
                     .redirectErrorStream(false)
                     .start()
+                val stdoutRead = async { process.inputStream.bufferedReader().use { it.readText() } }
+                val stderrRead = async { process.errorStream.bufferedReader().use { it.readText() } }
                 val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
                 if (!finished) {
                     process.destroyForcibly()
@@ -98,8 +101,8 @@ internal object SystemDiagnosticCommandRunner : DiagnosticCommandRunner {
                         timedOut = true,
                     )
                 }
-                val stdout = process.inputStream.bufferedReader().use { it.readText() }
-                val stderr = process.errorStream.bufferedReader().use { it.readText() }
+                val stdout = stdoutRead.await()
+                val stderr = stderrRead.await()
                 CommandExecutionResult(
                     exitCode = process.exitValue(),
                     stdout = stdout,
@@ -535,7 +538,9 @@ internal class PlatformCrossControlDiagnostics(
                 "nftables has a restrictive input policy; ensure TCP $tcpPort and UDP $udpDiscoveryPort are accepted on your LAN interface."
             },
             repairSupported = false,
-            manualInstructions = linuxGenericManualInstructions(tcpPort, udpDiscoveryPort),
+            manualInstructions = "Replace LAN_IF, TABLE and INPUT_CHAIN with the interface, inet table and input chain from sudo nft list ruleset:\n" +
+                "sudo nft insert rule inet TABLE INPUT_CHAIN iifname \\\"LAN_IF\\\" tcp dport $tcpPort accept\n" +
+                "sudo nft insert rule inet TABLE INPUT_CHAIN iifname \\\"LAN_IF\\\" udp dport { $udpDiscoveryPort, 5353 } accept",
         )
     }
 
@@ -562,7 +567,9 @@ internal class PlatformCrossControlDiagnostics(
                 else -> "iptables INPUT policy appears to allow Cross Control."
             },
             repairSupported = false,
-            manualInstructions = linuxGenericManualInstructions(tcpPort, udpDiscoveryPort),
+            manualInstructions = "Replace LAN_IF with the trusted LAN interface:\n" +
+                "sudo iptables -I INPUT -i LAN_IF -p tcp --dport $tcpPort -j ACCEPT\n" +
+                "sudo iptables -I INPUT -i LAN_IF -p udp -m multiport --dports $udpDiscoveryPort,5353 -j ACCEPT",
         )
     }
 
