@@ -1461,14 +1461,14 @@ internal object DesktopConnectHost {
         }
 
         override fun play() {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.play()
         }
         override suspend fun awaitPlaybackReady() = service.awaitRestored()
         override fun pauseComplete() = !service.engine.state.value.isPlaying && !service.engine.playingOrStarting
         override fun pause() = service.pause()
         override fun togglePlayPause() {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.togglePlayPause()
         }
         override fun seek(positionMs: Long) = service.seek(positionMs)
@@ -1492,14 +1492,14 @@ internal object DesktopConnectHost {
             play: Boolean,
             repeatMode: String?,
         ) {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.loadRemoteQueue(tracks, index, positionMs, play, repeatMode)
         }
 
         override fun updateUpcoming(tracks: List<ConnectTrack>) = service.updateRemoteUpcoming(tracks)
 
         override fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean) {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.jumpToRemote(videoId, index, positionMs, play)
         }
     }

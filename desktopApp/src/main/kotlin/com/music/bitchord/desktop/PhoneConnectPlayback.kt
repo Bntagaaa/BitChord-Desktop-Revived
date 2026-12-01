@@ -191,13 +191,19 @@ internal object PhoneConnectController {
     }
 
     fun onForeground() {
-        val service = serviceRef ?: return
+        if (serviceRef == null) return
         if (_state.value.connected) {
             sendControl(ConnectClientFrame.sync())
             return
         }
         probeSavedPhones()
+        restoreOutput()
+    }
+
+    private fun restoreOutput(reachableId: String? = null) {
+        val service = serviceRef ?: return
         val id = persistence.string(KEY_ROUTE, "").takeIf { it.isNotEmpty() } ?: return
+        if (reachableId != null && id != reachableId) return
         val restore = com.music.bitchord.data.connect.canRestoreRemoteOutput(
             id, _autoReconnect.value && !manualDisconnect, _state.value.connectionState,
             locallyBusy = service.engine.playingOrStarting,
@@ -620,6 +626,14 @@ internal object PhoneConnectController {
         }
     }
 
+    fun takeLocalOwnership() {
+        if (_state.value.run { connected || connectingDeviceId != null } || _remote.value.active) {
+            disconnect(resumeHere = false)
+        } else {
+            rememberOutput(null)
+        }
+    }
+
     fun disconnect(resumeHere: Boolean) {
         manualDisconnect = true
         rememberOutput(null)
@@ -962,6 +976,9 @@ internal object PhoneConnectController {
         }
     }
 
+    // Only the serialized probe modifies this set. A peer coming online after retry exhaustion
+    // gets one recovery attempt, even if the controller window stayed open.
+    private val reachablePeers = mutableSetOf<String>()
     private val probing = java.util.concurrent.atomic.AtomicBoolean()
 
     private fun probeSavedPhones() {
@@ -969,11 +986,11 @@ internal object PhoneConnectController {
         if (snapshot.isEmpty() || !probing.compareAndSet(false, true)) return
         scope.launch {
             for (saved in snapshot) {
-                runCatching {
+                val online = runCatching {
                     val res = kotlinx.coroutines.withTimeout(3500L) { httpClient.get("http://${saved.host}:${saved.port}/connect/info") }
                     if (res.status.isSuccess()) {
                         val info = json.decodeFromString<ConnectHostInfo>(res.bodyAsText())
-                        if (info.deviceId != saved.deviceId) return@runCatching
+                        if (info.deviceId != saved.deviceId) return@runCatching false
                         onPeerDiscovered(
                             ConnectDiscoveredPeer(
                                 deviceId = info.deviceId,
@@ -983,7 +1000,12 @@ internal object PhoneConnectController {
                                 port = saved.port,
                             ),
                         )
-                    }
+                        true
+                    } else false
+                }.getOrDefault(false)
+                if (!online) reachablePeers.remove(saved.deviceId)
+                else if (reachablePeers.add(saved.deviceId)) {
+                    kotlinx.coroutines.withContext(Dispatchers.Swing) { restoreOutput(saved.deviceId) }
                 }
             }
         }.invokeOnCompletion { probing.set(false) }

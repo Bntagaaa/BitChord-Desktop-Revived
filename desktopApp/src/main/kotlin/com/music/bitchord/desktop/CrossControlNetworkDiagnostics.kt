@@ -255,6 +255,7 @@ internal class PlatformCrossControlDiagnostics(
                 $disabled = $false
                 foreach ($r in $rules) {
                     if (-not ($r.Profiles -band $profile)) { continue }
+                    if ($r.Protocol -notin @(6,17,256)) { continue }
                     $program = [Environment]::ExpandEnvironmentVariables([string]$r.ApplicationName)
                     $app = ($exe -and $program -eq $exe) -or ([IO.Path]::GetFileName($program) -ieq 'BitChord.exe')
                     if ($program -and -not $app) { continue }
@@ -267,6 +268,8 @@ internal class PlatformCrossControlDiagnostics(
                     if (!$t -and !$u) { continue }
                     $matched += "$($r.Name) [enabled=$($r.Enabled), action=$($r.Action)]"
                     if (!$r.Enabled) { if ($named -and $r.Action -eq 1) { $disabled = $true }; continue }
+                    $remote = [string]$r.RemoteAddresses
+                    if ($remote -and $remote -ne '*' -and $remote -notmatch '(?i)LocalSubnet') { continue }
                     if ($r.Action -eq 0) { $blocked = $true; continue }
                     $tcp = $tcp -or $t
                     $udp = $udp -or $u
