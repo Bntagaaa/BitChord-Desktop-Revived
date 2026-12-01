@@ -239,6 +239,33 @@ class CrossControlRegressionTest {
     }
 
     @Test
+    fun unknownDiagnosticsAndChangedPortsAlwaysTriggerAnotherInspection() {
+        val ok = NetworkDiagnosticResult(
+            osName = "Windows", interfaceAvailable = true, localAddresses = listOf("192.168.1.2"),
+            listenerRunning = true, listeningPort = 17420, mdnsActive = true, discoveryAvailable = true,
+            firewall = FirewallDiagnosticResult(FirewallOutcome.ALLOWED, true, "Windows", summary = "Allowed"),
+            failureCategory = com.music.bitchord.data.connect.ConnectFailureReason.NONE, checkedAtMs = 1000L,
+        )
+        fun reusable(result: NetworkDiagnosticResult, port: Int = 17420) =
+            result.canReuse(port, true, true, ok.localAddresses, ok.failureCategory, 1001L)
+        assertTrue(reusable(ok))
+        assertFalse(reusable(ok.copy(firewall = ok.firewall.copy(outcome = FirewallOutcome.UNKNOWN))))
+        assertFalse(reusable(ok, port = 17422))
+    }
+
+    @Test
+    fun windowsRunnerCanReadItsActiveFirewallPolicy() = runBlocking {
+        if (!System.getProperty("os.name").startsWith("Windows")) return@runBlocking
+        val netsh = SystemDiagnosticCommandRunner.run(
+            listOf("netsh", "advfirewall", "firewall", "show", "rule", "name=all", "dir=in"), 20_000L,
+        )
+        assertEquals(0, netsh.exitCode, netsh.stderr)
+        val result = PlatformCrossControlDiagnostics().inspectWindowsFirewall(17420, 17421)
+        assertTrue(result.outcome != FirewallOutcome.UNKNOWN, result.summary + " " + result.details.joinToString())
+        assertFalse(result.activeProfileOrZone.isNullOrBlank())
+    }
+
+    @Test
     fun windowsRuleInspectionUsesPhysicalProfilesAndNumericRuleValues() = runBlocking {
         if (!System.getProperty("os.name").startsWith("Windows")) return@runBlocking
         suspend fun inspect(enabled: Int, protocol: Int, action: Int): FirewallOutcome {

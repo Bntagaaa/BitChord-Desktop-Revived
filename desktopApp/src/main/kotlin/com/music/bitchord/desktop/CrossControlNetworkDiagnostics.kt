@@ -427,7 +427,6 @@ internal class PlatformCrossControlDiagnostics(
                 if ("status: active" in out) {
                     return parseUfwStatus(ufwRes.stdout, tcpPort, udpDiscoveryPort)
                 }
-
             } else if (isPermissionDenied(ufwRes)) {
                 return permissionRequiredLinux("UFW", tcpPort, udpDiscoveryPort)
             }
@@ -675,6 +674,12 @@ internal class PlatformCrossControlDiagnostics(
         "Allow inbound TCP port $tcpPort (HTTP/WebSocket) and UDP port $udpDiscoveryPort (LAN discovery) on your local network interface."
 }
 
+internal fun NetworkDiagnosticResult.canReuse(
+    port: Int, running: Boolean, mdns: Boolean, addresses: List<String>, failure: ConnectFailureReason, now: Long,
+): Boolean = firewall.outcome != FirewallOutcome.UNKNOWN && listeningPort == port &&
+    listenerRunning == running && mdnsActive == mdns && localAddresses == addresses &&
+    failureCategory == failure && now - checkedAtMs in 0L until 30_000L
+
 internal object CrossControlDiagnosticsManager {
     private val inspectMutex = Mutex()
     private val provider: CrossControlNetworkDiagnostics = PlatformCrossControlDiagnostics()
@@ -692,14 +697,10 @@ internal object CrossControlDiagnosticsManager {
         val host = DesktopConnectHost.state.value
         val phone = PhoneConnectController.state.value
         val cached = _result.value
-        if (!force && cached != null && cached.firewall.outcome != FirewallOutcome.UNKNOWN &&
-            cached.failureCategory == phone.failureReason && cached.localAddresses == host.addresses &&
-            cached.listenerRunning == host.running && cached.mdnsActive == host.mdnsActive &&
-            cached.listeningPort == host.port &&
-            System.currentTimeMillis() - cached.checkedAtMs < 30_000L
-        ) {
-            return cached
-        }
+        if (!force && cached != null && cached.canReuse(
+                host.port, host.running, host.mdnsActive, host.addresses, phone.failureReason, System.currentTimeMillis(),
+            )
+        ) return cached
         _busy.value = true
         return try {
             val inspected = provider.inspect(
