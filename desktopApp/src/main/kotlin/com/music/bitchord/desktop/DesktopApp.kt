@@ -5934,6 +5934,7 @@ internal fun DesktopTopBar(
         isWindows = DesktopPlatform.isWindows,
         isFullscreen = fullScreen,
         uiScalePercent = uiScalePercent,
+        isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
     )
 
     // Render the whole bar as a flat, opaque theme surface even if dynamic blur is enabled.
@@ -6905,6 +6906,7 @@ internal fun DesktopFrame(
     val integratedCaptionActive = DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(
         isWindows = DesktopPlatform.isWindows,
         isFullscreen = fullScreen,
+        isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
     )
     val hitTestRegistry = remember { DesktopTitleBarHitTestRegistry() }
     val windowActions = LocalDesktopWindowActions.current

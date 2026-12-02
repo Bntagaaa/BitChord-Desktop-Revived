@@ -109,32 +109,51 @@ fun ReplayCreditCard(
     val palette = rememberArtworkColors(artworkUrl)
     val desktop = LocalDesktopCompactHeadings.current
     if (desktop) {
-        val accent = palette.colors.firstOrNull() ?: MaterialTheme.colorScheme.primary
         val glassShape = RoundedCornerShape(14.dp)
-        val glassBase = if (lightMode) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)
-        }
         Box(
             modifier = modifier
-                .heightIn(min = 102.dp)
+                .heightIn(min = 104.dp)
                 .clip(glassShape)
-                .background(glassBase)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            accent.copy(alpha = if (lightMode) 0.16f else 0.22f),
-                            Color.Transparent,
+                .border(1.dp, Color.White.copy(alpha = 0.12f), glassShape)
+                .clickable(onClick = onClick),
+        ) {
+            if (lightMode) {
+                val pastel = when (label.lowercase(Locale.ROOT)) {
+                    "top artist" -> Color(0xFFE8E2F4)
+                    "top song" -> Color(0xFFF6E4E7)
+                    "top album" -> Color(0xFFE2EBF5)
+                    else -> Color(0xFFE7EDF5)
+                }
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFFFAFBFE), pastel, pastel.copy(alpha = 0.85f)),
                         ),
                     ),
                 )
-                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), glassShape)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
+            } else {
+                MeshGradientBackground(
+                    palette = palette,
+                    trackKey = artworkUrl ?: label,
+                    blurRadius = 34.dp,
+                    animated = false,
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.16f),
+                                1.0f to Color.Black.copy(alpha = 0.34f),
+                            ),
+                        ),
+                )
+            }
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 74.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 104.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
@@ -145,17 +164,17 @@ fun ReplayCreditCard(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (lightMode) Color(0xFF596273) else Color.White.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(accent),
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_logo),
+                        contentDescription = null,
+                        tint = if (lightMode) Color(0xFF303849) else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(width = 26.dp, height = 17.dp),
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -166,7 +185,7 @@ fun ReplayCreditCard(
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = if (lightMode) Color(0xFF1A1F2B) else Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -175,7 +194,7 @@ fun ReplayCreditCard(
                         Text(
                             text = detail,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (lightMode) Color(0xFF586273) else Color.White.copy(alpha = 0.72f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
