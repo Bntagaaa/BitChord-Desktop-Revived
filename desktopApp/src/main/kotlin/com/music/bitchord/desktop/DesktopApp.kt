@@ -8545,33 +8545,34 @@ private fun DesktopCollectionPage(
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
-                            // Wide color-matched radial aura using requiredSize so it overflows
-                            // the 232.dp layout bounds instead of being clipped behind the cover.
+                            // Soft color-matched radial aura kept slightly narrower than the 32.dp
+                            // page gutter on the left/top so it fades cleanly before the sidebar.
                             Box(
                                 Modifier
-                                    .requiredSize(artworkSize + 64.dp)
-                                    .offset(y = 6.dp)
+                                    .requiredSize(artworkSize + 56.dp)
+                                    .offset(y = 8.dp)
                                     .background(
                                         Brush.radialGradient(
-                                            0.0f to glowColor.copy(alpha = 0.36f),
-                                            0.6f to glowColor.copy(alpha = 0.14f),
+                                            0.0f to glowColor.copy(alpha = 0.28f),
+                                            0.62f to glowColor.copy(alpha = 0.10f),
                                             1.0f to Color.Transparent,
                                         ),
                                     ),
                             )
-                            // Blurred artwork bleed: 64.dp transparent margin around the 232.dp
-                            // cover ensures the 28.dp blur decays to 0 before any layer edge.
+                            // Blurred artwork bleed: 0.95x recessed source shifted downward inside a
+                            // generous transparent canvas gives Apple Music's soft side/top fade and
+                            // richer downward spill without touching layer or gutter bounds.
                             Box(
                                 Modifier
                                     .requiredSize(artworkSize + 128.dp)
-                                    .offset(y = 8.dp)
-                                    .blur(28.dp, BlurredEdgeTreatment.Unbounded)
-                                    .graphicsLayer { alpha = 0.50f },
+                                    .offset(y = 10.dp)
+                                    .blur(24.dp, BlurredEdgeTreatment.Unbounded)
+                                    .graphicsLayer { alpha = 0.44f },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 DesktopArtwork(
                                     coverUrl,
-                                    Modifier.size(artworkSize),
+                                    Modifier.size(artworkSize * 0.95f),
                                 )
                             }
                             Box(
