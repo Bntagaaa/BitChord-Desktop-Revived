@@ -192,7 +192,9 @@ import androidx.compose.ui.Alignment
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
@@ -8542,21 +8544,38 @@ private fun DesktopCollectionPage(
                     val glowColor = coverPalette.colors.firstOrNull() ?: DesktopAccent
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
-                        Box(Modifier.size(artworkSize)) {
+                        Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
+                            // Wide color-matched radial aura using requiredSize so it overflows
+                            // the 232.dp layout bounds instead of being clipped behind the cover.
                             Box(
                                 Modifier
-                                    .matchParentSize()
-                                    .offset(x = (-10).dp, y = (-6).dp)
-                                    .size(artworkSize + 24.dp)
+                                    .requiredSize(artworkSize + 84.dp)
+                                    .offset(y = 8.dp)
                                     .background(
                                         Brush.radialGradient(
-                                            colors = listOf(
-                                                glowColor.copy(alpha = 0.28f),
-                                                Color.Transparent,
-                                            ),
+                                            0.0f to glowColor.copy(alpha = 0.42f),
+                                            0.55f to glowColor.copy(alpha = 0.16f),
+                                            1.0f to Color.Transparent,
                                         ),
                                     ),
                             )
+                            // Blurred artwork bleed matching Apple Music's ambient cover glow.
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer {
+                                        scaleX = 1.08f
+                                        scaleY = 1.08f
+                                        translationY = 10.dp.toPx()
+                                        alpha = 0.55f
+                                    }
+                                    .blur(32.dp, BlurredEdgeTreatment.Unbounded),
+                            ) {
+                                DesktopArtwork(
+                                    coverUrl,
+                                    Modifier.fillMaxSize(),
+                                )
+                            }
                             Box(
                                 Modifier
                                     .fillMaxSize()
@@ -8564,8 +8583,8 @@ private fun DesktopCollectionPage(
                                         elevation = 20.dp,
                                         shape = artworkShape,
                                         clip = false,
-                                        ambientColor = glowColor.copy(alpha = 0.35f),
-                                        spotColor = glowColor.copy(alpha = 0.35f),
+                                        ambientColor = glowColor.copy(alpha = 0.45f),
+                                        spotColor = glowColor.copy(alpha = 0.45f),
                                     )
                                     .clip(artworkShape),
                             ) {
