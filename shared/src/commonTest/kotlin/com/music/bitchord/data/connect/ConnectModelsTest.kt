@@ -4,6 +4,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -12,6 +14,20 @@ class ConnectModelsTest {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+    }
+
+    @Test
+    fun oldConnectionCannotRestartLocalAudioWhileNewControllerIsActive() {
+        val old = IncomingOutputHandoff()
+        repeat(20) {
+            val incoming = IncomingOutputHandoff()
+            incoming.begin(controlsConnectingPeer = true)
+            assertFalse(old.accepts(ConnectProtocol.ACTION_PLAY, controllingRemote = true))
+            assertFalse(old.accepts(ConnectProtocol.ACTION_LOAD_QUEUE, controllingRemote = true))
+            assertTrue(incoming.accepts(ConnectProtocol.ACTION_LOAD_QUEUE, controllingRemote = true))
+            assertFalse(incoming.accepts(ConnectProtocol.ACTION_CLAIM_OUTPUT, controllingRemote = true))
+            assertTrue(incoming.accepts(ConnectProtocol.ACTION_PLAY, controllingRemote = false))
+        }
     }
 
     @Test

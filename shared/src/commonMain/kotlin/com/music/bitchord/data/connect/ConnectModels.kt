@@ -449,3 +449,18 @@ fun canRestoreRemoteOutput(
     locallyBusy: Boolean, hasIncomingController: Boolean,
 ): Boolean = !savedOutputId.isNullOrBlank() && autoReconnect && !locallyBusy && !hasIncomingController &&
     (connectionState == CrossControlConnectionState.DISCONNECTED || connectionState == CrossControlConnectionState.FAILED)
+
+/** An old inbound socket can overlap a new controller socket during an output move. */
+class IncomingOutputHandoff {
+    var pending: Boolean = false
+        private set
+
+    fun begin(controlsConnectingPeer: Boolean) { pending = controlsConnectingPeer }
+
+    fun accepts(action: String?, controllingRemote: Boolean): Boolean {
+        val transfer = action == ConnectProtocol.ACTION_LOAD_QUEUE || action == ConnectProtocol.ACTION_CLAIM_OUTPUT
+        if (controllingRemote && !(pending && transfer)) return false
+        if (transfer) pending = false
+        return true
+    }
+}

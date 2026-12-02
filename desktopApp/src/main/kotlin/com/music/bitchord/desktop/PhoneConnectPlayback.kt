@@ -510,7 +510,7 @@ internal object PhoneConnectController {
                         }
                         val reason = closeReason.await()
                         if (reason?.message == "settings_disconnect" && connectionGeneration == routeGeneration) {
-                            PhoneConnectPlayback.peerDisconnected()
+                            PhoneConnectController.peerDisconnected()
                             manualDisconnect = true
                         } else if (reason?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
                             unauthorized = true
@@ -1052,7 +1052,10 @@ internal object PhoneConnectController {
     }
 
     private fun sendControl(frame: ConnectClientFrame) {
-        val active = session ?: return
+        val active = session ?: run {
+            if (frame.type == ConnectProtocol.FRAME_CONTROL) _state.update { it.copy(error = "Phone is unreachable. Reconnect or disconnect in Cross Control settings.") }
+            return
+        }
         scope.launch { sendRaw(active, frame) }
     }
 

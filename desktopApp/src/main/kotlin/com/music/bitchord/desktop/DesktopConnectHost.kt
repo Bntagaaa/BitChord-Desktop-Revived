@@ -181,7 +181,7 @@ internal class DesktopConnectServer(
 
     private class ActiveSession(
         val returnDeviceId: String?,
-        var mayTakeOutput: Boolean = false,
+        val handoff: com.music.bitchord.data.connect.IncomingOutputHandoff = com.music.bitchord.data.connect.IncomingOutputHandoff(),
         val info: ConnectConnectedClient,
         val sessionEpoch: Long,
         val session: DefaultWebSocketServerSession,
@@ -581,7 +581,7 @@ internal class DesktopConnectServer(
                     val epoch = sessionEpochCounter.incrementAndGet()
                     val remoteHost = call.request.origin.remoteHost
                     val active = ActiveSession(
-                        returnDeviceId = PhoneConnectPlayback.returnDevice(client.clientId, receiverId, pairedClient == null, call.request.origin.remoteHost),
+                        returnDeviceId = PhoneConnectController.returnDevice(client.clientId, receiverId, pairedClient == null, call.request.origin.remoteHost),
                         info = ConnectConnectedClient(
                             sessionId = sessionId,
                             clientId = client.clientId,
@@ -616,7 +616,7 @@ internal class DesktopConnectServer(
                     )
                     try {
                         val now = System.currentTimeMillis()
-                        active.mayTakeOutput = active.returnDeviceId != null && PhoneConnectPlayback.state.value.connectedDeviceId == active.returnDeviceId
+                        active.handoff.begin(active.returnDeviceId != null && PhoneConnectController.remote.value.deviceId == active.returnDeviceId)
                         val welcome = ConnectServerFrame(
                             type = ConnectProtocol.FRAME_WELCOME,
                             canReturnOutput = active.returnDeviceId != null,
@@ -731,21 +731,16 @@ internal class DesktopConnectServer(
                     if (peer == null) {
                         sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_ERROR, error = "no_return_route", commandId = message.commandId))
                     } else {
-                        kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectPlayback.connect(peer) }
+                        kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectController.connect(peer) }
                     }
                     return
                 }
-                if (PhoneConnectPlayback.state.value.connected &&
-                    !(active.mayTakeOutput && message.action in setOf(ConnectProtocol.ACTION_LOAD_QUEUE, ConnectProtocol.ACTION_CLAIM_OUTPUT))
-                ) {
+                if (!active.handoff.accepts(message.action, PhoneConnectController.remote.value.active)) {
                     sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_ERROR, error = "owner_changed", commandId = message.commandId))
                     return
                 }
-                if (message.action == ConnectProtocol.ACTION_LOAD_QUEUE || message.action == ConnectProtocol.ACTION_CLAIM_OUTPUT) {
-                    active.mayTakeOutput = false
-                }
                 if (message.action == ConnectProtocol.ACTION_CLAIM_OUTPUT) {
-                    kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectPlayback.takeLocalOwnership() }
+                    kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectController.takeLocalOwnership() }
                     return
                 }
                 delegate.awaitPlaybackReady()

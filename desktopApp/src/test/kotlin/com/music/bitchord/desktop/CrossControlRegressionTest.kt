@@ -138,6 +138,18 @@ class CrossControlRegressionTest {
                     val welcome = json.decodeFromString<ConnectServerFrame>(welcomeText)
                     assertEquals(ConnectProtocol.FRAME_WELCOME, welcome.type)
                     assertNotNull(welcome.sessionId)
+                    // Without a return listener, the requested move fails on the existing
+                    // session; play and pause below must still reach the original owner.
+                    val move = ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER)
+                        .copy(sessionId = welcome.sessionId, sessionEpoch = welcome.sessionEpoch, commandId = "move-$cycle")
+                    send(Frame.Text(json.encodeToString(move)))
+                    withTimeout(3_000L) {
+                        var response: ConnectServerFrame
+                        do {
+                            response = json.decodeFromString((incoming.receive() as Frame.Text).readText())
+                        } while (response.commandId != move.commandId)
+                        assertEquals("no_return_route", response.error)
+                    }
                     for (action in listOf(ConnectProtocol.ACTION_PAUSE, ConnectProtocol.ACTION_PLAY)) {
                         val id = "$cycle-$action"
                         val control = ConnectClientFrame.control(action).copy(

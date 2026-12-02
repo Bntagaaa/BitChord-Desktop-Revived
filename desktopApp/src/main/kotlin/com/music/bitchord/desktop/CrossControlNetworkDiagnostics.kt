@@ -236,16 +236,19 @@ internal class PlatformCrossControlDiagnostics(
 
     internal suspend fun inspectWindowsFirewall(tcpPort: Int, udpDiscoveryPort: Int): FirewallDiagnosticResult {
         val exePath = executablePathProvider().orEmpty().replace("'", "''")
-        val script = $$"""
-            $ErrorActionPreference = 'Stop'
-            $policy = New-Object -ComObject HNetCfg.FwPolicy2
-            $mask = $policy.CurrentProfileTypes
+        val physicalProfiles = $$"""
             $physical = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | ForEach-Object ifIndex)
             $lanMask = 0
             Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $physical -contains $_.InterfaceIndex } | ForEach-Object {
                 $lanMask = $lanMask -bor @(4,2,1)[[int]$_.NetworkCategory]
             }
             if (($lanMask -band $mask) -ne 0) { $mask = $lanMask -band $mask }
+        """.trimIndent()
+        val script = $$"""
+            $ErrorActionPreference = 'Stop'
+            $policy = New-Object -ComObject HNetCfg.FwPolicy2
+            $mask = $policy.CurrentProfileTypes
+            $$physicalProfiles
             $exe = '$$exePath'
             $rules = @($policy.Rules | Where-Object { $_.Direction -eq 1 })
             $matched = @()
@@ -296,10 +299,14 @@ internal class PlatformCrossControlDiagnostics(
             } | ConvertTo-Json -Compress
         """.trimIndent()
 
-        val result = runner.run(
-            listOf("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script),
+        suspend fun query(policyScript: String) = runner.run(
+            listOf("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", policyScript),
             timeoutMs = 15_000L,
         )
+        val preferred = query(script)
+        // NetAdapter / NetConnectionProfile can stall during CIM provider startup. FwPolicy2
+        // still exposes the effective mask, including every active profile.
+        val result = if (preferred.timedOut || preferred.exitCode != 0) query(script.replace(physicalProfiles, "")) else preferred
         if (result.timedOut || result.exitCode != 0 || result.stdout.isBlank()) {
             return FirewallDiagnosticResult(
                 outcome = FirewallOutcome.UNKNOWN,
