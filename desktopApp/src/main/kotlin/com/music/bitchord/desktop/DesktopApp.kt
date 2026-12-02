@@ -5804,12 +5804,13 @@ internal fun BitChordDesktopApp(
                                 // listening to deal them from.
                                 val cards = remember(replaySummary) { replaySummary.heroCards() }
                                 if (!replaySummary.isEmpty && cards.isNotEmpty()) {
-                                    ShelfRow(
-                                        modifier = Modifier.padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 6.dp),
-                                        contentPadding = PaddingValues(0.dp),
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
                                     ) {
-                                        items(cards, key = { it.label }) { card ->
+                                        cards.forEach { card ->
                                             ReplayCreditCard(
                                                 label = card.label,
                                                 value = card.value,
@@ -5818,7 +5819,7 @@ internal fun BitChordDesktopApp(
                                                 holder = replayHolder,
                                                 memberSince = replaySummary.memberSince(),
                                                 onClick = { overlays.replay = true },
-                                                modifier = Modifier.width(300.dp),
+                                                modifier = Modifier.weight(1f),
                                             )
                                         }
                                     }
