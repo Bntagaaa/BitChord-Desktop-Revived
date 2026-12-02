@@ -123,7 +123,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 val PAGE_GUTTER = 16.dp
 
 /** Desktop Home and New/Explore page gutter for breathing room against the sidebar and window edge. */
-val DESKTOP_PAGE_GUTTER = 28.dp
+val DESKTOP_PAGE_GUTTER = 32.dp
 
 /** Desktop horizontal card gap in Home/Explore shelves. */
 val DESKTOP_SHELF_SPACING = 18.dp
@@ -300,25 +300,63 @@ private val TRACK_COLUMN_MAX_WIDTH = 400.dp
 fun trackColumnWidth(available: Dp): Dp =
     minOf(available * TRACK_COLUMN_FRACTION, TRACK_COLUMN_MAX_WIDTH)
 
-private val DESKTOP_TRACK_COLUMN_MIN = 260.dp
-private val DESKTOP_TRACK_COLUMN_MAX = 305.dp
-
 /**
- * Desktop track-column width targeting 4 balanced columns across the viewport
- * without leaving dead whitespace between short track titles and overflow buttons.
+ * Breakpoint-driven integer column count for desktop track-list shelves
+ * (Home Recents / Listen again, New Trending).
  */
-fun desktopTrackColumnWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
-    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * 3).coerceAtLeast(DESKTOP_TRACK_COLUMN_MIN)
-    return (usable / 4f).coerceIn(DESKTOP_TRACK_COLUMN_MIN, DESKTOP_TRACK_COLUMN_MAX)
+fun desktopTrackColumnCount(available: Dp): Int = when {
+    available >= 1140.dp -> 4
+    available >= 820.dp -> 3
+    else -> 2
 }
 
 /**
- * Desktop square-card width targeting ~5.5–6 cards across the viewport so
- * playlists and mood tiles fill the row cleanly without crowding.
+ * Desktop track-column width scaled so an exact integer number of columns fills
+ * 100% of the inner width between [gutter]s with zero clipped peeking columns.
+ */
+fun desktopTrackColumnWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
+    val cols = desktopTrackColumnCount(available)
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * (cols - 1)).coerceAtLeast(220.dp)
+    return (usable / cols.toFloat()).coerceAtLeast(180.dp)
+}
+
+/**
+ * Breakpoint-driven integer card count for desktop square-card shelves
+ * (Playlists, Find Your Mood, New Releases).
+ */
+fun desktopShelfCardCount(available: Dp): Int = when {
+    available >= 1180.dp -> 6
+    available >= 940.dp -> 5
+    available >= 720.dp -> 4
+    else -> 3
+}
+
+/**
+ * Desktop square-card width scaled so an exact integer number of cards fills
+ * 100% of the inner width between [gutter]s with zero clipped peeking cards.
  */
 fun desktopShelfCardWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
-    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * 5).coerceAtLeast(160.dp)
-    return (usable / 5.75f).coerceIn(176.dp, 210.dp)
+    val cols = desktopShelfCardCount(available)
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * (cols - 1)).coerceAtLeast(150.dp)
+    return (usable / cols.toFloat()).coerceAtLeast(140.dp)
+}
+
+/**
+ * Breakpoint-driven integer card count for desktop 16:9 video shelves.
+ */
+fun desktopVideoCardCount(available: Dp): Int = when {
+    available >= 1160.dp -> 4
+    available >= 860.dp -> 3
+    else -> 2
+}
+
+/**
+ * Desktop 16:9 video card width scaled to fill 100% of the inner width.
+ */
+fun desktopVideoCardWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
+    val cols = desktopVideoCardCount(available)
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * (cols - 1)).coerceAtLeast(220.dp)
+    return (usable / cols.toFloat()).coerceAtLeast(180.dp)
 }
 
 /** How many cards sit across a library grid row, and how wide each lands. */

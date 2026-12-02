@@ -470,7 +470,8 @@ private fun RecentShelf(
             BoxWithConstraints {
                 val columnWidth = if (desktop) desktopTrackColumnWidth(maxWidth, gutter) else trackColumnWidth(maxWidth)
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = gutter),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 12.dp),
                 ) {
                     items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
@@ -493,7 +494,8 @@ private fun RecentShelf(
             BoxWithConstraints {
                 val cardWidth = heroCardWidth(maxWidth)
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = gutter),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 14.dp),
                 ) {
                     items(shelf.items) { item ->
@@ -987,7 +989,8 @@ private fun HeroShelf(
             val cardWidth = heroCardWidth(maxWidth)
             ShelfRow(
                 state = rememberLazyListState(),
-                contentPadding = PaddingValues(horizontal = gutter),
+                modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 items(shelf.items) { item ->
@@ -1101,7 +1104,8 @@ internal fun Shelf(
         BoxWithConstraints {
             val cardWidth = if (desktop) desktopShelfCardWidth(maxWidth, gutter) else SHELF_CARD_WIDTH
             ShelfRow(
-                contentPadding = PaddingValues(horizontal = gutter),
+                modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 leadingCard?.let { card -> item(key = "leading") { card() } }

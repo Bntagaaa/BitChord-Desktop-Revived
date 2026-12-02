@@ -9031,11 +9031,23 @@ internal object DesktopShelfRowChrome : ShelfRowChrome {
         val hovered by interaction.collectIsHoveredAsState()
         val endInset = LocalDesktopShelfEndInset.current
 
-        /** One screenful, less a sliver so the card at the edge stays in view. */
+        /** Snap cleanly by the number of visible items per page. */
         fun page(forward: Boolean) {
-            val viewport = state.layoutInfo.let { it.viewportEndOffset - it.viewportStartOffset }
-            val distance = (viewport - endInset() - SHELF_PAGE_OVERLAP_PX).coerceAtLeast(SHELF_PAGE_OVERLAP_PX)
-            scope.launch { state.animateScrollBy(if (forward) distance.toFloat() else -distance.toFloat()) }
+            val info = state.layoutInfo
+            val total = info.totalItemsCount
+            if (total == 0) return
+            val viewportStart = info.viewportStartOffset
+            val viewportEnd = info.viewportEndOffset
+            val visibleCount = info.visibleItemsInfo
+                .count { it.offset >= viewportStart - 4 && it.offset + it.size <= viewportEnd + 4 }
+                .coerceAtLeast(1)
+            val current = state.firstVisibleItemIndex
+            val target = if (forward) {
+                (current + visibleCount).coerceAtMost((total - visibleCount).coerceAtLeast(0))
+            } else {
+                (current - visibleCount).coerceAtLeast(0)
+            }
+            scope.launch { state.animateScrollToItem(target, scrollOffset = 0) }
         }
 
         // Whichever row the pointer is in takes the horizontal ticks; the page underneath keeps the

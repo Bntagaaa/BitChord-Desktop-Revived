@@ -146,10 +146,17 @@ private val DESKTOP_TOP_PICK_MAX_WIDTH = 236.dp
 private val TopPickShape = RoundedCornerShape(12.dp)
 private val DesktopTopPickShape = RoundedCornerShape(10.dp)
 
+private fun topPickCount(available: Dp): Int = when {
+    available >= 1160.dp -> 5
+    available >= 880.dp -> 4
+    else -> 3
+}
+
 private fun topPickWidth(available: Dp, desktop: Boolean = false): Dp {
     if (!desktop) return minOf(available * TOP_PICK_FRACTION, TOP_PICK_MAX_WIDTH)
-    val usable = (available - DESKTOP_PAGE_GUTTER * 2 - DESKTOP_SHELF_SPACING * 4).coerceAtLeast(DESKTOP_TOP_PICK_MIN_WIDTH)
-    return (usable / 5.15f).coerceIn(DESKTOP_TOP_PICK_MIN_WIDTH, DESKTOP_TOP_PICK_MAX_WIDTH)
+    val cols = topPickCount(available)
+    val usable = (available - DESKTOP_PAGE_GUTTER * 2 - DESKTOP_SHELF_SPACING * (cols - 1)).coerceAtLeast(200.dp)
+    return (usable / cols.toFloat()).coerceAtLeast(180.dp)
 }
 
 @Composable
@@ -181,7 +188,8 @@ internal fun TopPicksShelf(
             val cardWidth = topPickWidth(maxWidth, desktop = desktop)
             PausedWhileScrolling(rowState) {
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = gutter),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
                     state = rowState,
                 ) {
@@ -220,11 +228,12 @@ fun LazyListScope.topPicksSkeleton() {
             BoxWithConstraints {
                 val cardWidth = topPickWidth(maxWidth, desktop = desktop)
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = gutter),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
                     userScrollEnabled = false,
                 ) {
-                    items(if (desktop) 5 else 2) {
+                    items(if (desktop) topPickCount(maxWidth) else 2) {
                         ShimmerBox(
                             modifier = Modifier.width(cardWidth).aspectRatio(TOP_PICK_RATIO),
                             shape = shape,
@@ -1517,7 +1526,8 @@ internal fun FindYourMoodShelf(onClick: (TopPickMood, String) -> Unit, onShowAll
             val cardWidth = if (desktop) desktopShelfCardWidth(maxWidth, gutter) else SHELF_CARD_WIDTH
             PausedWhileScrolling(rowState) {
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = gutter),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
                     state = rowState,
                 ) {
