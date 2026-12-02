@@ -1214,22 +1214,25 @@ internal fun NewShelfCard(
     /** A full-colour mark drawn in place of [icon], for a card that stands for a brand. */
     logo: DrawableResource? = null,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val cardCorner = if (desktop) 10.dp else 12.dp
+    val cardShape = RoundedCornerShape(cardCorner)
     val cardHoverInteraction = remember { MutableInteractionSource() }
     val cardHovered by cardHoverInteraction.collectIsHoveredAsState()
     val cardHoverBackground by animateColorAsState(
-        targetValue = if (cardHovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f) else Color.Transparent,
+        targetValue = if (!desktop && cardHovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f) else Color.Transparent,
         animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
         label = "new-playlist-card-hover-background",
     )
     Column(
         modifier = modifier
             .hoverable(cardHoverInteraction)
-            .background(cardHoverBackground, RoundedCornerShape(12.dp))
+            .then(if (desktop) Modifier else Modifier.background(cardHoverBackground, cardShape))
             .clickable(interactionSource = cardHoverInteraction, indication = null, onClick = onClick),
     ) {
         ArtworkHover(
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(cardShape),
+            shape = cardShape,
             mode = ArtworkHoverMode.DARKEN_ONLY,
             hovered = cardHovered,
         ) {
@@ -1256,17 +1259,17 @@ internal fun NewShelfCard(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (desktop) 8.dp else 10.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (desktop) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (desktop) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
