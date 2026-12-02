@@ -22,7 +22,6 @@ import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.desktopVideoCardWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.semantics.Role
 import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.player.rememberArtworkColors
 import com.music.bitchord.ui.replay.ReplayCreditCard
@@ -201,7 +200,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -8129,7 +8127,7 @@ private fun DesktopLocalMusicPage(
                                 .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
                                 .selectable(
                                     selected = selected,
-                                    role = Role.Tab,
+                                    role = androidx.compose.ui.semantics.Role.Tab,
                                     onClick = { selectedTab = index },
                                 )
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
