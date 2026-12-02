@@ -112,7 +112,7 @@ fun ReplayCreditCard(
         val glassShape = RoundedCornerShape(14.dp)
         Box(
             modifier = modifier
-                .heightIn(min = 104.dp)
+                .height(108.dp)
                 .clip(glassShape)
                 .border(1.dp, Color.White.copy(alpha = 0.12f), glassShape)
                 .clickable(onClick = onClick),
@@ -125,7 +125,7 @@ fun ReplayCreditCard(
                     else -> Color(0xFFE7EDF5)
                 }
                 Box(
-                    Modifier.fillMaxSize().background(
+                    Modifier.matchParentSize().background(
                         Brush.linearGradient(
                             listOf(Color(0xFFFAFBFE), pastel, pastel.copy(alpha = 0.85f)),
                         ),
@@ -135,12 +135,13 @@ fun ReplayCreditCard(
                 MeshGradientBackground(
                     palette = palette,
                     trackKey = artworkUrl ?: label,
+                    modifier = Modifier.matchParentSize(),
                     blurRadius = 34.dp,
                     animated = false,
                 )
                 Box(
                     Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Black.copy(alpha = 0.16f),
@@ -151,8 +152,7 @@ fun ReplayCreditCard(
             }
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 104.dp)
+                    .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
