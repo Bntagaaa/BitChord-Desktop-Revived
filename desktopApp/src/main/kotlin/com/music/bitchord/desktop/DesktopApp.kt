@@ -8549,31 +8549,29 @@ private fun DesktopCollectionPage(
                             // the 232.dp layout bounds instead of being clipped behind the cover.
                             Box(
                                 Modifier
-                                    .requiredSize(artworkSize + 84.dp)
-                                    .offset(y = 8.dp)
+                                    .requiredSize(artworkSize + 64.dp)
+                                    .offset(y = 6.dp)
                                     .background(
                                         Brush.radialGradient(
-                                            0.0f to glowColor.copy(alpha = 0.42f),
-                                            0.55f to glowColor.copy(alpha = 0.16f),
+                                            0.0f to glowColor.copy(alpha = 0.36f),
+                                            0.6f to glowColor.copy(alpha = 0.14f),
                                             1.0f to Color.Transparent,
                                         ),
                                     ),
                             )
-                            // Blurred artwork bleed matching Apple Music's ambient cover glow.
+                            // Blurred artwork bleed: 64.dp transparent margin around the 232.dp
+                            // cover ensures the 28.dp blur decays to 0 before any layer edge.
                             Box(
                                 Modifier
-                                    .matchParentSize()
-                                    .graphicsLayer {
-                                        scaleX = 1.08f
-                                        scaleY = 1.08f
-                                        translationY = 10.dp.toPx()
-                                        alpha = 0.55f
-                                    }
-                                    .blur(32.dp, BlurredEdgeTreatment.Unbounded),
+                                    .requiredSize(artworkSize + 128.dp)
+                                    .offset(y = 8.dp)
+                                    .blur(28.dp, BlurredEdgeTreatment.Unbounded)
+                                    .graphicsLayer { alpha = 0.50f },
+                                contentAlignment = Alignment.Center,
                             ) {
                                 DesktopArtwork(
                                     coverUrl,
-                                    Modifier.fillMaxSize(),
+                                    Modifier.size(artworkSize),
                                 )
                             }
                             Box(
