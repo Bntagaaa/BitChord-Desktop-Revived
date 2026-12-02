@@ -227,6 +227,26 @@ internal object DesktopWindowsNativeCaption {
         }
     }
 
+    @JvmStatic
+    fun onWindowRestored() {
+        val revalidateWindow = Runnable {
+            val window = attachedWindow ?: return@Runnable
+            if (!window.isDisplayable) return@Runnable
+            if (window is javax.swing.JFrame) {
+                window.rootPane?.revalidate()
+            }
+            window.invalidate()
+            window.validate()
+            window.doLayout()
+            window.repaint()
+        }
+        if (java.awt.EventQueue.isDispatchThread()) {
+            revalidateWindow.run()
+        } else {
+            java.awt.EventQueue.invokeLater(revalidateWindow)
+        }
+    }
+
     var hoveredHitTest by mutableStateOf(0)
         private set
     var pressedHitTest by mutableStateOf(0)

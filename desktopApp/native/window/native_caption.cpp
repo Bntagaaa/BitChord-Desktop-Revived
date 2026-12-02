@@ -21,6 +21,7 @@ constexpr wchar_t CHILD_CAPTION_PROPERTY[] = L"BitChord.IntegratedCaptionChild.v
 JavaVM* g_caption_vm = nullptr;
 jclass g_caption_cls = nullptr;
 jmethodID g_state_method = nullptr;
+jmethodID g_restored_method = nullptr;
 
 void notify_caption_state(int hovered, int pressed) {
     if (g_caption_vm == nullptr || g_caption_cls == nullptr || g_state_method == nullptr) return;
@@ -29,6 +30,18 @@ void notify_caption_state(int hovered, int pressed) {
         return;
     }
     env->CallStaticVoidMethod(g_caption_cls, g_state_method, static_cast<jint>(hovered), static_cast<jint>(pressed));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+}
+
+void notify_window_restored() {
+    if (g_caption_vm == nullptr || g_caption_cls == nullptr || g_restored_method == nullptr) return;
+    JNIEnv* env = nullptr;
+    if (g_caption_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || env == nullptr) {
+        return;
+    }
+    env->CallStaticVoidMethod(g_caption_cls, g_restored_method);
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
     }
@@ -52,6 +65,7 @@ struct CaptionState {
     int title_bar_height_px = 0;
     bool fullscreen = false;
     bool overlay_blocked = false;
+    bool was_minimized = false;
     int hovered_button = 0;
     int pressed_button = 0;
     HWND hovered_child = nullptr;
@@ -289,7 +303,7 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_NCCALCSIZE: {
-            if (wParam == TRUE) {
+            if (wParam == TRUE && !IsIconic(hwnd)) {
                 bool is_fullscreen = false;
                 {
                     std::lock_guard<std::mutex> lock(state->mutex);
@@ -298,7 +312,9 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
                 if (!is_fullscreen) {
                     auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
                     if (IsZoomed(hwnd)) {
-                        HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                        HMONITOR monitor = !IsRectEmpty(&params->rgrc[0])
+                            ? MonitorFromRect(&params->rgrc[0], MONITOR_DEFAULTTONEAREST)
+                            : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
                         MONITORINFO mi{};
                         mi.cbSize = sizeof(mi);
                         if (GetMonitorInfoW(monitor, &mi)) {
@@ -316,6 +332,44 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
                         return res;
                     }
                 }
+            }
+            break;
+        }
+
+        case WM_SIZE: {
+            if (wParam == SIZE_MINIMIZED) {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->was_minimized = true;
+            } else if (wParam == SIZE_MAXIMIZED || wParam == SIZE_RESTORED) {
+                bool restored_from_minimized = false;
+                bool is_fullscreen = false;
+                {
+                    std::lock_guard<std::mutex> lock(state->mutex);
+                    restored_from_minimized = state->was_minimized;
+                    state->was_minimized = false;
+                    is_fullscreen = state->fullscreen;
+                }
+                const LRESULT res = CallWindowProcW(original, hwnd, msg, wParam, lParam);
+                if (restored_from_minimized) {
+                    if (wParam == SIZE_MAXIMIZED && !is_fullscreen) {
+                        RECT win_rect{};
+                        if (GetWindowRect(hwnd, &win_rect)) {
+                            SetWindowPos(
+                                hwnd, nullptr,
+                                win_rect.left, win_rect.top,
+                                win_rect.right - win_rect.left, win_rect.bottom - win_rect.top,
+                                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+                            );
+                        } else {
+                            SetWindowPos(
+                                hwnd, nullptr, 0, 0, 0, 0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+                            );
+                        }
+                    }
+                    notify_window_restored();
+                }
+                return res;
             }
             break;
         }
@@ -485,6 +539,11 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeCaption_nativeAttach(
             if (env->ExceptionCheck()) {
                 env->ExceptionClear();
                 g_state_method = nullptr;
+            }
+            g_restored_method = env->GetStaticMethodID(g_caption_cls, "onWindowRestored", "()V");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                g_restored_method = nullptr;
             }
         }
     }
