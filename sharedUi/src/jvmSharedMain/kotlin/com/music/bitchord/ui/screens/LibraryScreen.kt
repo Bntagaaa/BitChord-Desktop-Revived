@@ -61,7 +61,9 @@ import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
+import com.music.bitchord.ui.components.desktopPageGutter
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
@@ -145,13 +147,14 @@ fun LibraryScreen(
         ) {
             if (showTitle) {
                 item {
+                    val gutter = desktopPageGutter()
                     Text(
                         text = stringResource(Res.string.library),
                         style = if (compactHeadings) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(
-                            start = PAGE_GUTTER,
-                            end = PAGE_GUTTER,
+                            start = gutter,
+                            end = gutter,
                             top = if (LocalDesktopIntegratedTitleBar.current) 0.dp else 8.dp,
                             bottom = 8.dp,
                         ),
@@ -403,7 +406,10 @@ internal fun LibraryGridShelf(
     val previewCount = if (isPlaylist) LIBRARY_PLAYLIST_VISIBLE_CARDS else LIBRARY_ROW_MAX_ITEMS
     val visibleItems = if (isPlaylist) shelf.items
         else shelf.items.take((previewCount - leadingCount).coerceAtLeast(0))
-    Column(Modifier.padding(bottom = 26.dp)) {
+    val gutter = desktopPageGutter()
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else LIBRARY_GRID_SPACING
+    val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
+    Column(Modifier.padding(bottom = bottomPadding)) {
         SectionHeader(
             title = shelf.title,
             subtitle = shelf.subtitle,
@@ -412,9 +418,11 @@ internal fun LibraryGridShelf(
         // Compact only the desktop Library playlist row, including its new-playlist tile.
         // Keep fixed sizes and horizontal scrolling instead of stretching with the window.
         ShelfRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-            modifier = Modifier.fillMaxWidth(),
+            contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (desktop) Modifier.padding(horizontal = gutter) else Modifier),
         ) {
             leadingCard?.let { card -> item(key = "leading") { card(cardWidth) } }
             items(visibleItems) { item ->

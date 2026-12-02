@@ -52,7 +52,9 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.ShimmerBox
 import com.music.bitchord.ui.components.feedSkeleton
@@ -85,7 +87,8 @@ fun ExploreScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val compactHeadings = LocalDesktopCompactHeadings.current
             val gutter = if (compactHeadings) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
-            val columns = moodColumns(maxWidth, gutter)
+            val spacing = if (compactHeadings) DESKTOP_SHELF_SPACING else MOOD_SPACING
+            val columns = if (compactHeadings) desktopShelfCardCount(maxWidth) else moodColumns(maxWidth, gutter)
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -110,7 +113,7 @@ fun ExploreScreen(
                     }
                 }
                 when (state) {
-                    UiState.Loading -> item { ExploreSkeletonRows(columns, gutter) }
+                    UiState.Loading -> item { ExploreSkeletonRows(columns, gutter, spacing) }
                     is UiState.Error -> item {
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                     }
@@ -138,7 +141,7 @@ fun ExploreScreen(
                                     rows,
                                     key = { row -> "${section.title}:${row.first().browseId}|${row.first().params}" },
                                 ) { row ->
-                                    MoodGenreRow(row = row, columns = columns, gutter = gutter, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
+                                    MoodGenreRow(row = row, columns = columns, gutter = gutter, spacing = spacing, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
                                 }
                             }
                         } else {
@@ -147,7 +150,7 @@ fun ExploreScreen(
                                 .distinctBy { it.browseId to it.params }
                                 .chunked(columns)
                             items(rows, key = { row -> row.first().let { "${it.browseId}|${it.params}" } }) { row ->
-                                MoodGenreRow(row = row, columns = columns, gutter = gutter, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
+                                MoodGenreRow(row = row, columns = columns, gutter = gutter, spacing = spacing, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
                             }
                         }
                     }
@@ -162,14 +165,15 @@ private fun MoodGenreRow(
     row: List<MoodGenre>,
     columns: Int,
     gutter: Dp,
+    spacing: Dp,
     onCategoryClick: (MoodGenre) -> Unit,
     useOldCards: Boolean,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(MOOD_SPACING),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
         modifier = Modifier
             .padding(horizontal = gutter)
-            .padding(bottom = MOOD_SPACING),
+            .padding(bottom = spacing),
     ) {
         row.forEach { item ->
             MoodGenreCard(
@@ -417,12 +421,12 @@ private fun moodColumns(available: Dp, gutter: Dp = PAGE_GUTTER): Int {
 }
 
 @Composable
-private fun ExploreSkeletonRows(columns: Int, gutter: Dp = PAGE_GUTTER) {
+private fun ExploreSkeletonRows(columns: Int, gutter: Dp = PAGE_GUTTER, spacing: Dp = MOOD_SPACING) {
     Column(Modifier.padding(horizontal = gutter)) {
         repeat(6) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(MOOD_SPACING),
-                modifier = Modifier.padding(bottom = MOOD_SPACING),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                modifier = Modifier.padding(bottom = spacing),
             ) {
                 repeat(columns) {
                     ShimmerBox(Modifier.weight(1f).aspectRatio(MOOD_CARD_ASPECT), MOOD_CARD_SHAPE)

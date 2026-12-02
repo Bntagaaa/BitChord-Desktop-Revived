@@ -125,6 +125,11 @@ val PAGE_GUTTER = 16.dp
 /** Desktop Home and New/Explore page gutter for breathing room against the sidebar and window edge. */
 val DESKTOP_PAGE_GUTTER = 32.dp
 
+/** Active horizontal page gutter: [DESKTOP_PAGE_GUTTER] on desktop, [PAGE_GUTTER] on mobile. */
+@Composable
+fun desktopPageGutter(): Dp =
+    if (com.music.bitchord.ui.screens.LocalDesktopCompactHeadings.current) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+
 /** Desktop horizontal card gap in Home/Explore shelves. */
 val DESKTOP_SHELF_SPACING = 18.dp
 
@@ -587,7 +592,7 @@ private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
                 }
             }
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-            .padding(horizontal = PAGE_GUTTER),
+            .padding(horizontal = desktopPageGutter()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -652,6 +657,7 @@ private fun SongRowContent(
     // has no match: shown, but not something a tap or a menu can act on.
     val matching = song.isMatchPending
     val unavailable = song.isMatchMissing
+    val gutter = desktopPageGutter()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -660,7 +666,7 @@ private fun SongRowContent(
             .background(activeBackground, RoundedCornerShape(8.dp))
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = false)
             .contextClick(onMore ?: onLongPress)
-            .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+            .padding(horizontal = gutter, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (trackNumber != null) {
@@ -714,7 +720,7 @@ private fun SongRowContent(
         // A number is followed by the page gutter again, so the gap from the
         // screen edge to the number and from the number to the title match,
         // whatever its digit count.
-        Spacer(Modifier.width(if (trackNumber == null) 14.dp else PAGE_GUTTER))
+        Spacer(Modifier.width(if (trackNumber == null) 14.dp else gutter))
         Column(Modifier.weight(1f)) {
             ExplicitSongTitle(
                 song = song,
@@ -948,7 +954,7 @@ fun SignInBanner(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+            .padding(horizontal = desktopPageGutter(), vertical = 8.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1010,7 +1016,7 @@ fun MessageState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER + 6.dp, vertical = 48.dp),
+            .padding(horizontal = desktopPageGutter() + 6.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

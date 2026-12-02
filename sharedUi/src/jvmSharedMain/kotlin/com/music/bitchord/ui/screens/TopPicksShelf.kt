@@ -105,6 +105,7 @@ import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.rememberBlurredBackdrop
 import com.music.bitchord.ui.components.ShelfRow
@@ -1552,16 +1553,19 @@ fun MoodGridPage(
     modifier: Modifier = Modifier,
     artworkMotion: Boolean = true,
 ) = CompositionLocalProvider(LocalArtworkMotion provides artworkMotion) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else LIBRARY_GRID_SPACING
     PausedWhileScrolling(gridState) {
         BoxWithConstraints(modifier.fillMaxSize()) {
-            val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+            val columns = if (desktop) desktopShelfCardCount(maxWidth) else libraryGrid(maxWidth - gutter * 2).columns
             LazyVerticalGrid(
-                columns = GridCells.Fixed(grid.columns),
+                columns = GridCells.Fixed(columns),
                 state = gridState,
                 contentPadding = contentPadding,
-                horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalArrangement = Arrangement.spacedBy(if (desktop) 24.dp else 20.dp),
+                modifier = Modifier.padding(horizontal = gutter),
             ) {
                 gridItems(TopPickMood.entries, key = { it.name }) { mood ->
                     MoodTile(mood, onClick, Modifier.fillMaxWidth())

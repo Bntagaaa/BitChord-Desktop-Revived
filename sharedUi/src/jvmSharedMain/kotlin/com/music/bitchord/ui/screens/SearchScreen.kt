@@ -95,6 +95,8 @@ import com.music.bitchord.data.model.isSameTrackAs
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.EntityType
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHover
@@ -104,6 +106,9 @@ import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
+import com.music.bitchord.ui.components.desktopPageGutter
+import com.music.bitchord.ui.components.desktopShelfCardCount
+import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.songListSkeleton
 import com.music.bitchord.ui.haptics.Haptic
@@ -267,7 +272,7 @@ fun SearchScreen(
                         } else {
                             stringResource(Res.string.search_hint)
                         },
-                        modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 4.dp),
+                        modifier = Modifier.padding(start = desktopPageGutter(), end = desktopPageGutter(), bottom = 4.dp),
                     )
                 }
             }
@@ -277,7 +282,7 @@ fun SearchScreen(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
-                    Box(Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 4.dp)) {
+                    Box(Modifier.padding(start = desktopPageGutter(), end = desktopPageGutter(), bottom = 4.dp)) {
                         sourceSwitcher()
                     }
                 }
@@ -633,7 +638,8 @@ private fun SearchAllFeatured(
     onSongLongPress: (Song) -> Unit,
     onSongSwipe: (Song) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER)) {
+    val gutter = desktopPageGutter()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = gutter)) {
         if (maxWidth >= 720.dp && topSong != null && songs.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -686,11 +692,12 @@ private fun SearchAllFeatured(
 
 @Composable
 private fun SearchSectionHeading(title: String, modifier: Modifier = Modifier) {
+    val gutter = desktopPageGutter()
     Text(
         text = title,
         modifier = modifier.padding(
-            start = PAGE_GUTTER,
-            end = PAGE_GUTTER,
+            start = gutter,
+            end = gutter,
             top = 16.dp,
             bottom = 6.dp,
         ),
@@ -707,9 +714,10 @@ private fun SearchTopResultSection(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val gutter = desktopPageGutter()
     Column(modifier) {
         // The column is already inset by SearchAllFeatured.
-        SearchSectionHeading("Top result", Modifier.offset(x = -PAGE_GUTTER))
+        SearchSectionHeading("Top result", Modifier.offset(x = -gutter))
         TopResultCard(
             song = song,
             onPlay = onPlay,
@@ -730,8 +738,9 @@ private fun SearchAllSongsSection(
     onSongSwipe: (Song) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val gutter = desktopPageGutter()
     Column(modifier) {
-        SearchSectionHeading("Songs", Modifier.offset(x = -PAGE_GUTTER))
+        SearchSectionHeading("Songs", Modifier.offset(x = -gutter))
         songs.take(4).forEachIndexed { index, song ->
             SongRow(
                 song = song,
@@ -960,7 +969,7 @@ private fun LazyListScope.searchTypeaheadDropdown(
 ) {
     item(key = "typeahead:divider") {
         HorizontalDivider(
-            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER),
+            modifier = Modifier.padding(start = desktopPageGutter(), end = desktopPageGutter()),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
         )
@@ -1016,7 +1025,7 @@ private fun TypeaheadSongRow(
             .hoverable(rowHoverInteraction)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress)
-            .padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
+            .padding(horizontal = desktopPageGutter(), vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkHover(
@@ -1071,7 +1080,7 @@ private fun LazyListScope.recentSearches(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
+                .padding(horizontal = desktopPageGutter(), vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1127,7 +1136,7 @@ private fun RecentSearchEntityRow(
             .hoverable(rowHoverInteraction)
             .background(rowHoverBackground, RoundedCornerShape(8.dp))
             .clickable(interactionSource = rowHoverInteraction, indication = null, onClick = onClick)
-            .padding(start = PAGE_GUTTER, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = desktopPageGutter(), end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkHover(
@@ -1193,7 +1202,7 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
             .hoverable(rowHoverInteraction)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress)
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+            .padding(horizontal = desktopPageGutter(), vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkHover(
@@ -1242,11 +1251,14 @@ private fun SearchBrowseShelf(
 ) {
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = desktopPageGutter()
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else 12.dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = ((maxWidth - PAGE_GUTTER * 2) / 6f).coerceIn(144.dp, 212.dp)
+        val cardWidth = if (desktop) desktopShelfCardWidth(maxWidth, gutter) else ((maxWidth - gutter * 2) / 6f).coerceIn(144.dp, 212.dp)
         Column {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = PAGE_GUTTER, end = PAGE_GUTTER),
+                modifier = Modifier.fillMaxWidth().padding(start = gutter, end = gutter),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -1277,9 +1289,12 @@ private fun SearchBrowseShelf(
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState)
-                    .padding(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (desktop) Modifier.padding(horizontal = gutter) else Modifier)
+                    .horizontalScroll(scrollState)
+                    .then(if (desktop) Modifier else Modifier.padding(horizontal = gutter)),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 items.forEach { browse ->
                     SearchBrowseCard(
@@ -1300,13 +1315,16 @@ private fun SearchBrowseGrid(
     onBrowseClick: (BrowseItem) -> Unit,
     onBrowseLongPress: ((BrowseItem) -> Unit)?,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER)) {
-        val columns = (maxWidth.value / 164f).toInt().coerceIn(2, 7)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = desktopPageGutter()
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else 12.dp
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = gutter)) {
+        val columns = if (desktop) desktopShelfCardCount(maxWidth + gutter * 2) else (maxWidth.value / 164f).toInt().coerceIn(2, 7)
+        Column(verticalArrangement = Arrangement.spacedBy(if (desktop) 24.dp else 10.dp)) {
             items.chunked(columns).forEach { chunk ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
                 ) {
                     chunk.forEach { browse ->
                         SearchBrowseCard(
@@ -1401,7 +1419,7 @@ private fun SearchFilterTabs(filter: SearchFilter, onFilterChange: (SearchFilter
         Row(
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
+                .padding(horizontal = desktopPageGutter(), vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
