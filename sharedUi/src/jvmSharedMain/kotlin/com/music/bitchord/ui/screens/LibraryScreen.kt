@@ -60,11 +60,14 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
+import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.librarySkeleton
 
@@ -452,16 +455,19 @@ fun LibraryGridPage(
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
     val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else LIBRARY_GRID_SPACING
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+        val columns = if (desktop) desktopShelfCardCount(maxWidth) else libraryGrid(maxWidth - gutter * 2).columns
         LazyVerticalGrid(
-            columns = GridCells.Fixed(grid.columns),
+            columns = GridCells.Fixed(columns),
             state = gridState,
             contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.padding(horizontal = PAGE_GUTTER)
-                .then(if (LocalDesktopCompactHeadings.current) Modifier.desktopTopScrollFade(gridState) else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = Arrangement.spacedBy(if (desktop) 24.dp else 20.dp),
+            modifier = Modifier.padding(horizontal = gutter)
+                .then(if (desktop) Modifier.desktopTopScrollFade(gridState) else Modifier),
         ) {
             if (onNewPlaylist != null) {
                 item(key = "leading") {
