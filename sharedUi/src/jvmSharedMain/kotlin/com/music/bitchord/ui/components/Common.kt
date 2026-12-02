@@ -113,6 +113,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
  * The left and right inset every page's content sits at — the artist page's
@@ -120,6 +121,15 @@ import androidx.compose.foundation.border
  * heading starts at the same place whichever page it is on.
  */
 val PAGE_GUTTER = 16.dp
+
+/** Desktop Home and New/Explore page gutter for breathing room against the sidebar and window edge. */
+val DESKTOP_PAGE_GUTTER = 28.dp
+
+/** Desktop horizontal card gap in Home/Explore shelves. */
+val DESKTOP_SHELF_SPACING = 18.dp
+
+/** Desktop vertical spacing below each Home/Explore shelf. */
+val DESKTOP_SECTION_BOTTOM_PADDING = 32.dp
 
 /** Artwork hover treatment shared by song rows and square music cards. */
 enum class ArtworkHoverMode {
@@ -289,6 +299,27 @@ private val TRACK_COLUMN_MAX_WIDTH = 400.dp
  */
 fun trackColumnWidth(available: Dp): Dp =
     minOf(available * TRACK_COLUMN_FRACTION, TRACK_COLUMN_MAX_WIDTH)
+
+private val DESKTOP_TRACK_COLUMN_MIN = 260.dp
+private val DESKTOP_TRACK_COLUMN_MAX = 305.dp
+
+/**
+ * Desktop track-column width targeting 4 balanced columns across the viewport
+ * without leaving dead whitespace between short track titles and overflow buttons.
+ */
+fun desktopTrackColumnWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * 3).coerceAtLeast(DESKTOP_TRACK_COLUMN_MIN)
+    return (usable / 4f).coerceIn(DESKTOP_TRACK_COLUMN_MIN, DESKTOP_TRACK_COLUMN_MAX)
+}
+
+/**
+ * Desktop square-card width targeting ~5.5–6 cards across the viewport so
+ * playlists and mood tiles fill the row cleanly without crowding.
+ */
+fun desktopShelfCardWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * 5).coerceAtLeast(160.dp)
+    return (usable / 5.75f).coerceIn(176.dp, 210.dp)
+}
 
 /** How many cards sit across a library grid row, and how wide each lands. */
 data class LibraryGridSpec(val columns: Int, val cardWidth: Dp)
@@ -723,6 +754,7 @@ fun RowMoreButton(
     iconSize: Dp = 20.dp,
     /** Full-width rows may overhang into their page gutter; compact columns must pass 0.dp. */
     outset: Dp = ROW_MORE_OUTSET,
+    icon: ImageVector = SfStyleIcons.MoreVertical,
 ) {
     Box(
         modifier = modifier
@@ -733,7 +765,7 @@ fun RowMoreButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            SfStyleIcons.MoreVertical,
+            icon,
             contentDescription = stringResource(Res.string.more),
             tint = tint,
             modifier = Modifier.size(iconSize),
