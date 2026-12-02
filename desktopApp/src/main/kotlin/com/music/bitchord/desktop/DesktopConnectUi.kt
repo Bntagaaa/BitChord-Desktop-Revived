@@ -423,6 +423,11 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     color = DesktopForeground,
                 )
+                state.connectedClients.forEach { peer ->
+                    TextButton(onClick = { DesktopConnectHost.disconnectSession(peer.sessionId) }) {
+                        Text("Disconnect ${peer.clientName}", color = DesktopAccent)
+                    }
+                }
                 if (state.pairedClients.isEmpty()) {
                     Text(
                         "No phones paired yet. Once paired, your phone reconnects automatically without entering the PIN again.",
@@ -533,9 +538,9 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                         },
                                     )
                                 }
-                                if (phone.connected) {
+                                if (phone.connected || (PhoneConnectController.remote.value.active && PhoneConnectController.remote.value.deviceId == phone.id)) {
                                     TextButton(onClick = { PhoneConnectController.disconnect(resumeHere = true) }) {
-                                        Text("Switch to PC", color = DesktopAccent)
+                                        Text("Disconnect and play here", color = DesktopAccent)
                                     }
                                 } else if (phone.connectionState.isInProgress) {
                                     OutlinedButton(onClick = { PhoneConnectController.cancelConnect() }) {

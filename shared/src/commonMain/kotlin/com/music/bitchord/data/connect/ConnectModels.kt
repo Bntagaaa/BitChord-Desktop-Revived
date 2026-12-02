@@ -32,6 +32,8 @@ object ConnectProtocol {
     const val DISCOVERY_ANNOUNCE = "announce"
 
     // Server -> Client frame types
+    const val ACTION_PLAY_ON_CONTROLLER = "play_on_controller"
+    const val ACTION_CLAIM_OUTPUT = "claim_output"
     const val FRAME_WELCOME = "welcome"
     const val FRAME_STATE = "state"
     const val FRAME_QUEUE = "queue"
@@ -247,6 +249,8 @@ data class ConnectServerFrame(
     val sessionEpoch: Long = 0L,
     val protocolVersion: Int = ConnectProtocol.VERSION,
     val commandId: String? = null,
+    val canReturnOutput: Boolean = false,
+    val controlsPeer: Boolean = false,
 )
 
 @Serializable

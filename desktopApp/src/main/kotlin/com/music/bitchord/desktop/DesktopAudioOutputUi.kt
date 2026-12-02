@@ -137,7 +137,7 @@ internal fun DesktopAudioOutputMenu(
                 CrossControlDeviceMenuRow(
                     phone = phone,
                     onConnect = { PhoneConnectController.connect(phone.id) },
-                    onCancel = { PhoneConnectController.cancelConnect() },
+                    onCancel = onDismiss,
                     onAlreadyConnected = onDismiss,
                 )
             }
@@ -190,8 +190,8 @@ internal fun DesktopAudioOutputPage(onBack: () -> Unit) {
 private fun AudioOutputDeviceRows(onDismiss: () -> Unit, page: Boolean = false) {
     val selected by DesktopAudioDevices.selected.collectAsState()
     val changes by DesktopAudioDevices.changes.collectAsState()
-    val phoneConnect by PhoneConnectController.state.collectAsState()
-    val remoteActive = phoneConnect.connected
+    val remote by PhoneConnectController.remote.collectAsState()
+    val remoteActive = remote.active
     val devices = remember(changes) { DesktopAudioDevices.available() }
     var showAdvanced by remember { mutableStateOf(false) }
     val advanced = devices.count(DesktopAudioDevices::isAdvancedDevice)
@@ -204,7 +204,7 @@ private fun AudioOutputDeviceRows(onDismiss: () -> Unit, page: Boolean = false) 
         DesktopIcons.Audio.Speaker,
         systemChosen,
     ) {
-        if (remoteActive) PhoneConnectController.disconnect(resumeHere = true)
+        if (remoteActive) PhoneConnectController.selectLocalOutput()
         DesktopAudioDevices.select(DesktopAudioDevices.SYSTEM_DEFAULT)
         onDismiss()
     }
@@ -219,7 +219,7 @@ private fun AudioOutputDeviceRows(onDismiss: () -> Unit, page: Boolean = false) 
                     icon = audioOutputIcon(device.name),
                     chosen = chosen,
                 ) {
-                    if (remoteActive) PhoneConnectController.disconnect(resumeHere = true)
+                    if (remoteActive) PhoneConnectController.selectLocalOutput()
                     DesktopAudioDevices.select(device.id)
                     onDismiss()
                 }
@@ -294,7 +294,7 @@ private fun CrossControlDeviceMenuRow(
         CrossControlConnectionState.CONNECTING,
         CrossControlConnectionState.AUTHENTICATING,
         CrossControlConnectionState.SYNCHRONIZING,
-        CrossControlConnectionState.RECONNECTING -> "Cancel"
+        CrossControlConnectionState.RECONNECTING -> "Connecting…"
         CrossControlConnectionState.FAILED -> "Retry"
         CrossControlConnectionState.CONNECTED -> null
     }

@@ -234,6 +234,7 @@ internal object PhoneConnectController {
 
     @Volatile private var routeGeneration = 0L
     @Volatile private var pauseReceipt: Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>? = null
+    @Volatile private var canReturnOutput = false
     private val sendMutex = Mutex()
     @Volatile private var session: DefaultClientWebSocketSession? = null
     private var connectionJob: Job? = null
@@ -410,7 +411,7 @@ internal object PhoneConnectController {
             reconnectJob = null
         }
         manualDisconnect = false
-        disconnectInternal(resumeHere = false, preserveReconnect = isReconnect)
+        disconnectInternal(resumeHere = false, preserveReconnect = isReconnect, keepOutput = _remote.value.active)
         manualDisconnect = false
         activeDevice = saved
         val connectionGeneration = routeGeneration
@@ -508,7 +509,10 @@ internal object PhoneConnectController {
                             )
                         }
                         val reason = closeReason.await()
-                        if (reason?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
+                        if (reason?.message == "settings_disconnect" && connectionGeneration == routeGeneration) {
+                            PhoneConnectPlayback.peerDisconnected()
+                            manualDisconnect = true
+                        } else if (reason?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
                             unauthorized = true
                             failureReason = ConnectFailureReason.AUTH_FAILED
                             disconnectError = "Device was unpaired on Phone. Pair again."
@@ -542,7 +546,8 @@ internal object PhoneConnectController {
                     activeDevice = null
                     currentSessionId = null
                     currentSessionEpoch = 0L
-                    _remote.value = PhoneRemotePlaybackState()
+                    if (manualDisconnect || unauthorized) _remote.value = PhoneRemotePlaybackState()
+                    else if (_remote.value.active) _remote.update { it.copy(isLoading = true, isPlaying = false) }
                     if (unauthorized) {
                         synchronized(lock) {
                             savedPhones.remove(saved.deviceId)
@@ -680,6 +685,20 @@ internal object PhoneConnectController {
         }?.let { ConnectPairedClient(it.deviceId, it.name, "android", token) }
     }
 
+    internal fun peerDisconnected() {
+        manualDisconnect = true
+        rememberOutput(null)
+        reconnectJob?.cancel()
+    }
+
+    internal fun returnDevice(clientId: String, advertised: String?, reverse: Boolean, address: String): String? =
+        synchronized(lock) {
+            savedPhones.values.firstOrNull {
+                if (reverse) it.deviceId == clientId else it.deviceId == advertised &&
+                    (it.pairedClientId == clientId || (it.pairedClientId == null && it.host == address))
+            }?.deviceId
+        }
+
     internal fun rememberReturnRoute(clientId: String, id: String, name: String, host: String, port: Int, token: String) {
         if (id.isBlank() || id.length > 128 || port !in 1..65535) return
         synchronized(lock) {
@@ -753,7 +772,7 @@ internal object PhoneConnectController {
 
     // ---- Internals --------------------------------------------------------------
 
-    private fun disconnectInternal(resumeHere: Boolean, preserveReconnect: Boolean = false) {
+    private fun disconnectInternal(resumeHere: Boolean, preserveReconnect: Boolean = false, keepOutput: Boolean = false) {
         val generation = ++routeGeneration
         val pauseFrame = sessionFrame(ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE)).copy(clientMs = generation)
         val prevSession = session
@@ -766,7 +785,7 @@ internal object PhoneConnectController {
         currentSessionEpoch = 0L
 
         fun clearRoute() {
-            _remote.value = PhoneRemotePlaybackState()
+            if (!keepOutput) _remote.value = PhoneRemotePlaybackState()
             _state.update {
                 it.copy(
                     connectedDeviceId = null,
@@ -864,6 +883,7 @@ internal object PhoneConnectController {
                 }
             }
             ConnectProtocol.FRAME_WELCOME -> {
+                canReturnOutput = frame.canReturnOutput
                 val now = System.currentTimeMillis()
                 val offset = if (frame.serverMs > 0L) frame.serverMs - now else 0L
                 CrossControlLog.record(CrossControlLog.CAT_OWNERSHIP, "Phone is the selected playback output")
@@ -923,7 +943,7 @@ internal object PhoneConnectController {
                     val local = service.liveQueue.value
                     val current = local.current
                     val playing = service.engine.playingOrStarting
-                    if (isReconnect || (!playing && s?.track != null)) return@withContext null
+                    if (isReconnect || (!playing && s?.track != null && !frame.controlsPeer)) return@withContext null
                     val playable = local.songs.withIndex().filter { it.value.localPath == null && it.value.localUri == null }
                     val index = playable.indexOfFirst { it.index == local.index }
                     if (index < 0 || current == null) {
@@ -942,7 +962,18 @@ internal object PhoneConnectController {
                         positionMs = position, play = playing, repeatMode = service.repeatState.value,
                     )
                 }
-                if (load != null) sendFrame(load)
+                if (load != null) {
+                    val stopped = withTimeoutOrNull(1500L) {
+                        while (serviceRef?.engine?.let { it.playingOrStarting || it.state.value.isPlaying } == true) delay(20L)
+                        true
+                    } == true
+                    if (stopped) sendFrame(load) else {
+                        disconnect(false)
+                        _state.update { it.copy(error = "PC did not confirm pause. Playback stayed on this output.") }
+                    }
+                } else if (!isReconnect && frame.controlsPeer && session != null) {
+                    sendFrame(ConnectClientFrame.control(ConnectProtocol.ACTION_CLAIM_OUTPUT))
+                }
             }
             ConnectProtocol.FRAME_QUEUE -> {
                 val q = frame.queue ?: return
@@ -1009,6 +1040,15 @@ internal object PhoneConnectController {
                 }
             }
         }.invokeOnCompletion { probing.set(false) }
+    }
+
+    fun selectLocalOutput() {
+        if (session == null) { _state.update { it.copy(error = "Reconnect to the phone or disconnect in Cross Control settings.") }; return }
+        if (!canReturnOutput) {
+            _state.update { it.copy(error = "Enable Cross Control on both updated devices to move playback here.") }
+            return
+        }
+        sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER))
     }
 
     private fun sendControl(frame: ConnectClientFrame) {

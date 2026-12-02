@@ -180,6 +180,8 @@ internal class DesktopConnectServer(
     }
 
     private class ActiveSession(
+        val returnDeviceId: String?,
+        var mayTakeOutput: Boolean = false,
         val info: ConnectConnectedClient,
         val sessionEpoch: Long,
         val session: DefaultWebSocketServerSession,
@@ -342,6 +344,11 @@ internal class DesktopConnectServer(
                 _snapshot.update { it.copy(mdnsActive = ok) }
             }
         }
+    }
+
+    fun disconnectSession(sessionId: String) {
+        val active = sessions[sessionId] ?: return
+        scope.launch { active.session.close(CloseReason(CloseReason.Codes.NORMAL, "settings_disconnect")) }
     }
 
     fun revokeClient(clientId: String) {
@@ -574,6 +581,7 @@ internal class DesktopConnectServer(
                     val epoch = sessionEpochCounter.incrementAndGet()
                     val remoteHost = call.request.origin.remoteHost
                     val active = ActiveSession(
+                        returnDeviceId = PhoneConnectPlayback.returnDevice(client.clientId, receiverId, pairedClient == null, call.request.origin.remoteHost),
                         info = ConnectConnectedClient(
                             sessionId = sessionId,
                             clientId = client.clientId,
@@ -608,8 +616,11 @@ internal class DesktopConnectServer(
                     )
                     try {
                         val now = System.currentTimeMillis()
+                        active.mayTakeOutput = active.returnDeviceId != null && PhoneConnectPlayback.state.value.connectedDeviceId == active.returnDeviceId
                         val welcome = ConnectServerFrame(
                             type = ConnectProtocol.FRAME_WELCOME,
+                            canReturnOutput = active.returnDeviceId != null,
+                            controlsPeer = active.returnDeviceId != null && PhoneConnectController.state.value.connectedDeviceId == active.returnDeviceId,
                             deviceId = deviceId,
                             deviceName = deviceName,
                             serverMs = now,
@@ -715,6 +726,28 @@ internal class DesktopConnectServer(
             }
             ConnectProtocol.FRAME_CONTROL -> {
                 if (!active.markCommandSeen(message.commandId)) return
+                if (message.action == ConnectProtocol.ACTION_PLAY_ON_CONTROLLER) {
+                    val peer = active.returnDeviceId
+                    if (peer == null) {
+                        sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_ERROR, error = "no_return_route", commandId = message.commandId))
+                    } else {
+                        kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectPlayback.connect(peer) }
+                    }
+                    return
+                }
+                if (PhoneConnectPlayback.state.value.connected &&
+                    !(active.mayTakeOutput && message.action in setOf(ConnectProtocol.ACTION_LOAD_QUEUE, ConnectProtocol.ACTION_CLAIM_OUTPUT))
+                ) {
+                    sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_ERROR, error = "owner_changed", commandId = message.commandId))
+                    return
+                }
+                if (message.action == ConnectProtocol.ACTION_LOAD_QUEUE || message.action == ConnectProtocol.ACTION_CLAIM_OUTPUT) {
+                    active.mayTakeOutput = false
+                }
+                if (message.action == ConnectProtocol.ACTION_CLAIM_OUTPUT) {
+                    kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectPlayback.takeLocalOwnership() }
+                    return
+                }
                 delegate.awaitPlaybackReady()
                 kotlinx.coroutines.withContext(Dispatchers.Swing) { handleControl(message) }
                 if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null) {
@@ -1280,6 +1313,8 @@ internal object DesktopConnectHost {
         CrossControlDiagnosticsManager.invalidate()
         server?.refreshAddresses()
     }
+
+    fun disconnectSession(sessionId: String) { server?.disconnectSession(sessionId) }
 
     fun revokeClient(clientId: String) {
         val running = server
