@@ -91,6 +91,7 @@ internal data class ConnectConnectedClient(
     val clientName: String,
     val remoteAddress: String,
     val connectedAtMs: Long,
+    val receiverId: String? = null,
 )
 
 internal data class ConnectPendingPairRequest(
@@ -153,6 +154,7 @@ internal class DesktopConnectServer(
     private val onPeerDiscovered: (ConnectDiscoveredPeer) -> Unit = {},
     private val onPeerLost: (String) -> Unit = {},
     private val delegate: ConnectPlaybackDelegate,
+    private val controlledDeviceId: () -> String? = { PhoneConnectController.remote.value.let { if (it.active) it.deviceId else null } },
 ) {
     data class Snapshot(
         val running: Boolean = false,
@@ -580,14 +582,16 @@ internal class DesktopConnectServer(
                     val sessionId = UUID.randomUUID().toString()
                     val epoch = sessionEpochCounter.incrementAndGet()
                     val remoteHost = call.request.origin.remoteHost
+                    val routeId = PhoneConnectController.returnDevice(client.clientId, receiverId, pairedClient == null, remoteHost)
                     val active = ActiveSession(
-                        returnDeviceId = PhoneConnectController.returnDevice(client.clientId, receiverId, pairedClient == null, call.request.origin.remoteHost),
+                        returnDeviceId = routeId,
                         info = ConnectConnectedClient(
                             sessionId = sessionId,
                             clientId = client.clientId,
                             clientName = client.clientName,
                             remoteAddress = remoteHost,
                             connectedAtMs = System.currentTimeMillis(),
+                            receiverId = routeId,
                         ),
                         sessionEpoch = epoch,
                         session = this,
@@ -616,7 +620,7 @@ internal class DesktopConnectServer(
                     )
                     try {
                         val now = System.currentTimeMillis()
-                        active.handoff.begin(active.returnDeviceId != null && PhoneConnectController.remote.value.deviceId == active.returnDeviceId)
+                        active.handoff.begin(active.returnDeviceId != null && controlledDeviceId() == active.returnDeviceId)
                         val welcome = ConnectServerFrame(
                             type = ConnectProtocol.FRAME_WELCOME,
                             canReturnOutput = active.returnDeviceId != null,
@@ -735,7 +739,7 @@ internal class DesktopConnectServer(
                     }
                     return
                 }
-                if (!active.handoff.accepts(message.action, PhoneConnectController.remote.value.active)) {
+                if (!active.handoff.accepts(message.action, controlledDeviceId() != null)) {
                     sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_ERROR, error = "owner_changed", commandId = message.commandId))
                     return
                 }

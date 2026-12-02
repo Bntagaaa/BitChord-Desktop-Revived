@@ -526,6 +526,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                             phone.connectionState.isInProgress -> phone.connectionState.statusLabel()
                                             phone.connectionState == CrossControlConnectionState.FAILED -> "Connection failed · ${phone.host}"
                                             phone.connected -> "Playing on phone"
+                                            state.connectedClients.any { it.receiverId == phone.id } -> "Connected · Controlling this PC"
                                             phone.paired && phone.online -> "${phone.host} · Paired"
                                             phone.paired -> "${phone.host} · Disconnected"
                                             else -> "${phone.host} · Ready to pair"

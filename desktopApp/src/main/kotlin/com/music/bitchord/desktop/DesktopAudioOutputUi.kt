@@ -136,6 +136,7 @@ internal fun DesktopAudioOutputMenu(
             key(phone.id) {
                 CrossControlDeviceMenuRow(
                     phone = phone,
+                    controlsThisPc = hostState.connectedClients.any { it.receiverId == phone.id },
                     onConnect = { PhoneConnectController.connect(phone.id) },
                     onCancel = onDismiss,
                     onAlreadyConnected = onDismiss,
@@ -270,6 +271,7 @@ private fun AudioOutputSectionLabel(title: String) {
 @Composable
 private fun CrossControlDeviceMenuRow(
     phone: PhoneConnectDevice,
+    controlsThisPc: Boolean,
     onConnect: () -> Unit,
     onCancel: () -> Unit,
     onAlreadyConnected: () -> Unit,
@@ -290,7 +292,7 @@ private fun CrossControlDeviceMenuRow(
     )
     val actionLabel = when (phone.connectionState) {
         CrossControlConnectionState.DISCONNECTED,
-        CrossControlConnectionState.DISCOVERING -> "Connect"
+        CrossControlConnectionState.DISCOVERING -> if (controlsThisPc) "Play here" else "Connect"
         CrossControlConnectionState.CONNECTING,
         CrossControlConnectionState.AUTHENTICATING,
         CrossControlConnectionState.SYNCHRONIZING,
@@ -343,7 +345,7 @@ private fun CrossControlDeviceMenuRow(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             )
             Text(
-                phone.connectionState.statusLabel(),
+                if (controlsThisPc) "Connected · Controlling this PC" else phone.connectionState.statusLabel(),
                 color = if (phone.connectionState == CrossControlConnectionState.FAILED) {
                     Color(0xFFFF6B63)
                 } else if (selected) {

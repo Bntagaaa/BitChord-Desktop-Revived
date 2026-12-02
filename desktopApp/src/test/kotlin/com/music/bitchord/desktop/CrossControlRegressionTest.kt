@@ -192,6 +192,62 @@ class CrossControlRegressionTest {
     }
 
     @Test
+    fun movingOutputKeepsAControlConnectionAndDesktopPlayTargetsOnlyThePhone() = runBlocking {
+        val pcPlayer = FakeDelegate().apply { state = state.copy(isPlaying = false) }
+        val phonePlayer = FakeDelegate().apply { state = state.copy(isPlaying = false) }
+        val token = "pair-for-output-switch"
+        val reverse = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("BitChord reverse route v1/" + token).toByteArray()).joinToString("") { "%02x".format(it) }
+        val phoneId = "phone-switch-" + java.util.UUID.randomUUID()
+        val pc = DesktopConnectServer("pc-switch", "PC", "test", preferredPort = 0, enableMdns = false,
+            initialPairedClients = listOf(ConnectPairedClient("phone-client", "Phone", token = token)), delegate = pcPlayer)
+        val phone = DesktopConnectServer(phoneId, "Phone", "test", preferredPort = 0, enableMdns = false,
+            initialPairedClients = listOf(ConnectPairedClient("pc-client", "PC", token = reverse)), delegate = phonePlayer,
+            controlledDeviceId = { null })
+        val client = HttpClient(CIO) { install(WebSockets) }
+        try {
+            phone.start()
+            pc.start()
+            client.webSocket(urlString = "ws://127.0.0.1:${pc.snapshot.value.port}/connect/ws", request = {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                header("X-BitChord-Receiver-Id", phoneId)
+                header("X-BitChord-Receiver-Port", phone.snapshot.value.port.toString())
+            }) {
+                val welcome = json.decodeFromString<ConnectServerFrame>((incoming.receive() as Frame.Text).readText())
+                assertTrue(welcome.canReturnOutput)
+                send(Frame.Text(json.encodeToString(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER)
+                    .copy(sessionId = welcome.sessionId, sessionEpoch = welcome.sessionEpoch, commandId = "switch"))))
+                withTimeout(5000L) { while (PhoneConnectController.state.value.connectedDeviceId != phoneId) delay(10L) }
+                assertEquals(1, pc.snapshot.value.connectedClients.size)
+                assertEquals(1, phone.snapshot.value.connectedClients.size)
+
+                // A play still in flight on the previous link cannot reactivate the laptop.
+                send(Frame.Text(json.encodeToString(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY).copy(commandId = "late-play"))))
+                withTimeout(3000L) {
+                    var response: ConnectServerFrame
+                    do { response = json.decodeFromString((incoming.receive() as Frame.Text).readText()) }
+                    while (response.commandId != "late-play")
+                    assertEquals("owner_changed", response.error)
+                }
+                PhoneConnectController.play()
+                withTimeout(3000L) { while (!PhoneConnectController.remote.value.isPlaying) delay(10L) }
+                assertTrue(phonePlayer.state.isPlaying)
+                assertFalse(pcPlayer.state.isPlaying)
+                phonePlayer.pause()
+                phone.notifyPlaybackChanged()
+                withTimeout(3000L) { while (PhoneConnectController.remote.value.isPlaying) delay(10L) }
+                assertTrue(pcPlayer.actions.isEmpty())
+            }
+        } finally {
+            PhoneConnectController.disconnect(false)
+            PhoneConnectController.forgetDevice(phoneId)
+            client.close()
+            pc.stop()
+            phone.stop()
+        }
+    }
+
+    @Test
     fun staleSessionEpochAndDuplicateCommandIdsAreRejected() = runBlocking {
         val delegate = FakeDelegate()
         val server = DesktopConnectServer(

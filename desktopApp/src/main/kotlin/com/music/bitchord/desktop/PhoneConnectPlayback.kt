@@ -121,8 +121,7 @@ internal data class PhoneRemotePlaybackState(
  * When a Phone is selected as Desktop's Audio Output:
  * - Desktop's local [DesktopPlaybackEngine] is paused/stopped immediately.
  * - Audio plays on the Phone, while Desktop's player UI remains functional and synced.
- * - Switching back to a local Desktop audio output flushes `ACTION_PAUSE` to the Phone
- *   before closing the WebSocket so both devices never play simultaneously.
+ * - A local output selection asks the peer to establish the return controller before releasing ownership.
  */
 internal object PhoneConnectController {
     private const val KEY_SAVED_PHONES = "connect_saved_phones_v1"
