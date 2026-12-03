@@ -540,8 +540,11 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                     )
                                 }
                                 if (phone.connected || (PhoneConnectController.remote.value.active && PhoneConnectController.remote.value.deviceId == phone.id)) {
-                                    TextButton(onClick = { PhoneConnectController.disconnect(resumeHere = true) }) {
-                                        Text("Disconnect and play here", color = DesktopAccent)
+                                    TextButton(onClick = { PhoneConnectController.selectLocalOutput() }) {
+                                        Text("Play here", color = DesktopAccent)
+                                    }
+                                    TextButton(onClick = { PhoneConnectController.disconnect(resumeHere = false) }) {
+                                        Text("Disconnect", color = DesktopSecondary)
                                     }
                                 } else if (phone.connectionState.isInProgress) {
                                     OutlinedButton(onClick = { PhoneConnectController.cancelConnect() }) {
