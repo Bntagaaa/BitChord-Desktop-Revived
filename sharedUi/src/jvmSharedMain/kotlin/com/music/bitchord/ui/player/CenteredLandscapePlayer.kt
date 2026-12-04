@@ -39,9 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -343,40 +345,59 @@ internal fun CenteredLandscapePlayerColumns(
         val paneTopPadding = if (compact) 12.dp else 24.dp
         val paneBottomPadding = (bottomBarHeight + bottomGap).toDp()
         val rightPane = subcompose(CenteredSlot.Panes) {
-            AnimatedContent(
-                targetState = pane,
-                transitionSpec = {
-                    if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
-                    else fadeIn(tween(180, delayMillis = 180)) togetherWith fadeOut(tween(100))
-                },
-                modifier = Modifier.fillMaxSize(),
-                label = "centeredSidePane",
-            ) { shown ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(
-                            start = inset.toDp(),
-                            end = inset.toDp(),
-                            top = paneTopPadding,
-                            bottom = paneBottomPadding,
-                        )
-                        .testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane")
-                        .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
-                        .then(
-                            if (shown == PlayerPane.Lyrics) {
-                                Modifier.landscapeLyricEdges(
-                                    fadeTop = true,
-                                    fadeBottom = true,
-                                    blendMode = BlendMode.Screen,
-                                )
-                            } else Modifier,
-                        ),
-                ) {
-                    when (shown) {
-                        PlayerPane.Main -> Unit
-                        PlayerPane.Lyrics -> lyricsPane()
-                        PlayerPane.Queue -> queuePane()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (pane == PlayerPane.Lyrics) {
+                            Modifier.drawWithCache {
+                                val layer = obtainGraphicsLayer().apply {
+                                    blendMode = BlendMode.Screen
+                                }
+                                onDrawWithContent {
+                                    layer.record { this@onDrawWithContent.drawContent() }
+                                    drawLayer(layer)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                AnimatedContent(
+                    targetState = pane,
+                    transitionSpec = {
+                        if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                        else fadeIn(tween(180, delayMillis = 180)) togetherWith fadeOut(tween(100))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "centeredSidePane",
+                ) { shown ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(
+                                start = inset.toDp(),
+                                end = inset.toDp(),
+                                top = paneTopPadding,
+                                bottom = paneBottomPadding,
+                            )
+                            .testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane")
+                            .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
+                            .then(
+                                if (shown == PlayerPane.Lyrics) {
+                                    Modifier.landscapeLyricEdges(
+                                        fadeTop = true,
+                                        fadeBottom = true,
+                                    )
+                                } else Modifier,
+                            ),
+                    ) {
+                        when (shown) {
+                            PlayerPane.Main -> Unit
+                            PlayerPane.Lyrics -> lyricsPane()
+                            PlayerPane.Queue -> queuePane()
+                        }
                     }
                 }
             }
