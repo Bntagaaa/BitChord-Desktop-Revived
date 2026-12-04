@@ -2094,14 +2094,11 @@ fun NowPlayingScreen(
                     val backdropModifier = backgroundModifier.hazeSource(playerHaze)
                     Box(backdropModifier) {
                         when (playerBackdropTheme) {
-                            PlayerTheme.DEFAULT ->
-                                if (artMesh != null) {
-                                    ArtworkMeshBackdrop(
-                                        mesh = artMesh,
-                                        seam = 0.dp,
-                                        modifier = Modifier.matchParentSize(),
-                                    )
-                                } else fullArtworkBlurContent(Modifier.matchParentSize())
+                            PlayerTheme.DEFAULT -> ArtworkMeshBackdrop(
+                                mesh = artMesh,
+                                seam = 0.dp,
+                                modifier = Modifier.matchParentSize(),
+                            )
                             PlayerTheme.LEGACY -> MeshGradientBackground(
                                 palette = rememberArtworkColors(remoteArt, canvasFrame),
                                 trackKey = song.videoId,
