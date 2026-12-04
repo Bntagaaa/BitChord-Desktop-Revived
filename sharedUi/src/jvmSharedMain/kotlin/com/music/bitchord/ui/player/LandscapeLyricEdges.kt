@@ -24,6 +24,7 @@ internal fun Modifier.landscapeLyricEdges(
     top: () -> Float = { 0f },
     fadeTop: Boolean = true,
     fadeBottom: Boolean = true,
+    blendMode: BlendMode = BlendMode.SrcOver,
 ): Modifier = drawWithContent {
     val edge = top().coerceIn(0f, size.height)
     if (edge >= size.height) return@drawWithContent
@@ -33,7 +34,7 @@ internal fun Modifier.landscapeLyricEdges(
     // A widened layer avoids cropping the left/right rounded corners, unlike
     // an offscreen graphicsLayer whose surface ends at the lyric text bounds.
     drawIntoCanvas { canvas ->
-        canvas.saveLayer(bounds, Paint())
+        canvas.saveLayer(bounds, Paint().apply { this.blendMode = blendMode })
         clipRect(left = bounds.left, top = edge, right = bounds.right) {
             this@drawWithContent.drawContent()
             fun mask(brush: Brush) = drawRect(brush,

@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
@@ -362,7 +363,15 @@ internal fun CenteredLandscapePlayerColumns(
                         )
                         .testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane")
                         .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
-                        .then(if (shown == PlayerPane.Lyrics) Modifier.landscapeLyricEdges(fadeTop = true, fadeBottom = true) else Modifier),
+                        .then(
+                            if (shown == PlayerPane.Lyrics) {
+                                Modifier.landscapeLyricEdges(
+                                    fadeTop = true,
+                                    fadeBottom = true,
+                                    blendMode = if (BlendMode.Screen.isSupported()) BlendMode.Screen else BlendMode.SrcOver,
+                                )
+                            } else Modifier,
+                        ),
                 ) {
                     when (shown) {
                         PlayerPane.Main -> Unit

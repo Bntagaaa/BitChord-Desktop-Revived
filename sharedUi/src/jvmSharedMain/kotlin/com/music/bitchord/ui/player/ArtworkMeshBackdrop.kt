@@ -146,6 +146,25 @@ fun rememberFullArtworkBlurImage(
  */
 private const val FULL_BLUR_CROSSFADE_MS = 500
 
+private fun ImageBitmap.meanLuminance(): Float {
+    val pixels = argbPixels()
+    if (pixels.isEmpty()) return 0.3f
+    var sum = 0.0
+    val step = (pixels.size / 256).coerceAtLeast(1)
+    var count = 0
+    var i = 0
+    while (i < pixels.size) {
+        val c = pixels[i]
+        val r = (c shr 16 and 0xFF) / 255.0
+        val g = (c shr 8 and 0xFF) / 255.0
+        val b = (c and 0xFF) / 255.0
+        sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+        count++
+        i += step
+    }
+    return (sum / count.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
+}
+
 @Composable
 fun FullArtworkBlurBackdrop(
     image: ImageBitmap?,
@@ -181,6 +200,14 @@ fun FullArtworkBlurBackdrop(
         incoming = null
     }
 
+    val targetLuma = remember(image) { image?.meanLuminance() ?: 0.2f }
+    val lumaFactor by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = ((targetLuma - 0.12f) / 0.42f).coerceIn(0f, 1f),
+        animationSpec = if (reduceAnimation) androidx.compose.animation.core.snap()
+        else tween(FULL_BLUR_CROSSFADE_MS, easing = FastOutSlowInEasing),
+        label = "backdropScrimLuma",
+    )
+
     Box(modifier = modifier.fillMaxSize().background(FallbackBackdrop)) {
         shown?.let { bitmap ->
             val painter = remember(bitmap) { BitmapPainter(bitmap) }
@@ -208,13 +235,17 @@ fun FullArtworkBlurBackdrop(
             )
         }
 
-        // Light legibility scrim matching ArtworkMeshBackdrop so album colors stay bright.
+        // Luminance-adaptive legibility scrim: preserves deep, rich color on dark sleeves
+        // while keeping bright/high-key artwork from washing out white text or blended lyrics.
         Canvas(Modifier.fillMaxSize()) {
+            val topAlpha = 0.16f + 0.18f * lumaFactor
+            val midAlpha = 0.28f + 0.18f * lumaFactor
+            val botAlpha = 0.40f + 0.18f * lumaFactor
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.04f),
-                    0.55f to Color.Black.copy(alpha = 0.14f),
-                    1f to Color.Black.copy(alpha = 0.26f),
+                    0f to Color.Black.copy(alpha = topAlpha),
+                    0.55f to Color.Black.copy(alpha = midAlpha),
+                    1f to Color.Black.copy(alpha = botAlpha),
                 ),
             )
         }

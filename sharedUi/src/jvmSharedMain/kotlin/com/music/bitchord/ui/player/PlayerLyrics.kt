@@ -100,7 +100,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -370,7 +369,7 @@ private val GAP_ROW_SPACING = 16.dp
  * only past that does the panel let go. The last entry stands for everything
  * further out, which is most of the list.
  */
-private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.48f, 0.34f, 0.24f, 0.18f)
+private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.42f, 0.28f, 0.18f, 0.12f)
 private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.3.dp, 2.0.dp, 2.8.dp, 3.4.dp)
 
 /**
@@ -2620,14 +2619,8 @@ private fun PanelVoice(
     // line warms to white as it is reached and cools as it is left. Lyrics
     // with no timing have no line being sung, and stay white throughout.
     val panelColors = LocalLyricsPanelColors.current
-    val playerTint = LocalPlayerTint.current
-    val inactiveColor = if (panelColors.isLight) {
-        panelColors.inactive
-    } else {
-        lerp(playerTint, Color.White, 0.28f)
-    }
     val color by animateColorAsState(
-        targetValue = if (isActive || !synced) panelColors.primary else inactiveColor,
+        targetValue = if (isActive || !synced) panelColors.primary else panelColors.inactive,
         label = "lyricLineColor",
     )
     if (line.isWordSynced && !browsing) {
