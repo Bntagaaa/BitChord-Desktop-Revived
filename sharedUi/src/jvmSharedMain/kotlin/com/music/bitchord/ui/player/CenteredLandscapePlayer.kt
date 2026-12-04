@@ -368,7 +368,7 @@ internal fun CenteredLandscapePlayerColumns(
                                 Modifier.landscapeLyricEdges(
                                     fadeTop = true,
                                     fadeBottom = true,
-                                    blendMode = if (BlendMode.Screen.isSupported()) BlendMode.Screen else BlendMode.SrcOver,
+                                    blendMode = BlendMode.Screen,
                                 )
                             } else Modifier,
                         ),
