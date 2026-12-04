@@ -58,15 +58,14 @@ class CenteredLandscapeLayoutTest {
             maxContentWidth = 1200,
             maxArtSize = 520,
             minControlsWidth = 280,
-            splitMaxArtSize = 380,
         )
         assertEquals(520, g.artworkSize)
-        assertEquals(380, g.splitArtworkSize)
         assertEquals(520, g.stackWidth)
         assertEquals((1600 - 520) / 2, g.centeredStackX)
+        assertEquals(200 + 30, g.leftStackX)
         assertTrue(g.leftStackX < g.centeredStackX, "Left column position must lie left of centered position")
-        assertTrue(g.leftStackX + g.splitStackWidth <= 200 + 480, "Left column stack must stay within 40% left column")
-        assertEquals(200 + 480 + 30, g.rightPaneLeft)
+        assertTrue(g.leftStackX + g.stackWidth <= 800, "Left column stack must stay within left half")
+        assertEquals(200 + 30 + 520 + 30 + 30, g.rightPaneLeft)
     }
 
     @Test
@@ -156,15 +155,17 @@ class CenteredLandscapeLayoutTest {
             val settledControls = onNodeWithTag("centered-stack-controls").getUnclippedBoundsInRoot()
             val lyricsPaneBounds = onNodeWithTag("test-lyrics-pane").getUnclippedBoundsInRoot()
             assertTrue(settledArt.right <= 550.dp, "Settled artwork must sit in the left column")
-            assertTrue(
-                settledArt.right - settledArt.left < mainArt.right - mainArt.left,
-                "Artwork must scale down when split lyrics open",
+            assertEquals(
+                (mainArt.right - mainArt.left).value,
+                (settledArt.right - settledArt.left).value,
+                1f,
+                "Artwork keeps its full size while shifting left",
             )
             onNodeWithTag("centered-lyric-strip").assertDoesNotExist()
             onNodeWithTag("test-lyrics-pane").assertIsDisplayed()
             assertTrue(
                 lyricsPaneBounds.right - lyricsPaneBounds.left > settledArt.right - settledArt.left,
-                "Lyrics pane must be wider than the split artwork column",
+                "Lyrics pane must be wider than the left artwork stack",
             )
             assertTrue(lyricsPaneBounds.top <= settledArt.top, "Lyrics pane spans above or matches split artwork")
             assertTrue(lyricsPaneBounds.bottom >= settledControls.bottom, "Lyrics pane extends down to bottom clearance")

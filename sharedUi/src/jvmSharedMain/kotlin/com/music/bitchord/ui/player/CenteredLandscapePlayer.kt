@@ -59,19 +59,14 @@ import org.jetbrains.compose.resources.stringResource
 
 private enum class CenteredSlot { Artwork, Controls, Panes, BottomLeft, BottomRight, VolumePopup }
 
-private val CENTERED_MAX_CONTENT_WIDTH = 1320.dp
-private val CENTERED_MAX_ART_SIZE = 500.dp
-private val SPLIT_MAX_ART_SIZE = 380.dp
-private const val SPLIT_LEFT_FRACTION = 0.40f
+private val CENTERED_MAX_CONTENT_WIDTH = 1480.dp
+private val CENTERED_MAX_ART_SIZE = 480.dp
 private val CENTERED_MIN_CONTROLS_WIDTH = 280.dp
 
 internal data class CenteredLandscapeGeometry(
     val artworkSize: Int,
-    val splitArtworkSize: Int,
     val stackWidth: Int,
-    val splitStackWidth: Int,
     val stackTop: Int,
-    val splitStackTop: Int,
     val centeredStackX: Int,
     val leftStackX: Int,
     val rightPaneContainerLeft: Int,
@@ -92,40 +87,30 @@ internal fun centeredLandscapeGeometry(
     maxContentWidth: Int,
     maxArtSize: Int,
     minControlsWidth: Int,
-    splitMaxArtSize: Int = maxArtSize,
-    leftFraction: Float = SPLIT_LEFT_FRACTION,
 ): CenteredLandscapeGeometry {
     val contentWidth = minOf(width, maxContentWidth)
     val contentLeft = (width - contentWidth) / 2
     val mainLeftWidth = contentWidth / 2
-    val leftWidth = (contentWidth * leftFraction).roundToInt()
-    val rightWidth = contentWidth - leftWidth
-    val mainContentWidth = (mainLeftWidth - inset * 2).coerceAtLeast(0)
-    val splitContentWidth = (leftWidth - inset * 2).coerceAtLeast(0)
+    val leftContentWidth = (mainLeftWidth - inset * 2).coerceAtLeast(0)
     val stackAreaHeight = (height - bottomBarHeight - bottomGap).coerceAtLeast(0)
     val effectiveControlsHeight = maxOf(controlsHeight, reservedControlsHeight)
     val maxArtHeight = (stackAreaHeight - effectiveControlsHeight - stackGap).coerceAtLeast(0)
-    val artSize = minOf(mainContentWidth, maxArtHeight, maxArtSize)
-    val splitArtSize = minOf(splitContentWidth, maxArtHeight, splitMaxArtSize)
-    val stackWidth = maxOf(artSize, minOf(mainContentWidth, minControlsWidth))
-    val splitStackWidth = maxOf(splitArtSize, minOf(splitContentWidth, minControlsWidth))
+    val artSize = minOf(leftContentWidth, maxArtHeight, maxArtSize)
+    val stackWidth = maxOf(artSize, minOf(leftContentWidth, minControlsWidth))
     val stackHeight = artSize + stackGap + controlsHeight
-    val splitStackHeight = splitArtSize + stackGap + controlsHeight
     val stackTop = ((stackAreaHeight - stackHeight) / 2).coerceAtLeast(0)
-    val splitStackTop = ((stackAreaHeight - splitStackHeight) / 2).coerceAtLeast(0)
     val centeredStackX = ((width - stackWidth) / 2).coerceAtLeast(inset)
-    val leftStackX = contentLeft + inset + ((splitContentWidth - splitStackWidth) / 2).coerceAtLeast(0)
+    val leftStackX = contentLeft + inset
+    val rightPaneContainerLeft = (leftStackX + stackWidth + inset).coerceAtMost(contentLeft + contentWidth)
+    val rightWidth = (contentLeft + contentWidth - rightPaneContainerLeft).coerceAtLeast(0)
     return CenteredLandscapeGeometry(
         artworkSize = artSize,
-        splitArtworkSize = splitArtSize,
         stackWidth = stackWidth,
-        splitStackWidth = splitStackWidth,
         stackTop = stackTop,
-        splitStackTop = splitStackTop,
         centeredStackX = centeredStackX,
         leftStackX = leftStackX,
-        rightPaneContainerLeft = contentLeft + leftWidth,
-        rightPaneLeft = contentLeft + leftWidth + inset,
+        rightPaneContainerLeft = rightPaneContainerLeft,
+        rightPaneLeft = rightPaneContainerLeft + inset,
         rightPaneWidth = (rightWidth - inset * 2).coerceAtLeast(0),
         bottomBarTop = (height - bottomBarHeight).coerceAtLeast(0),
     )
@@ -241,17 +226,13 @@ internal fun CenteredLandscapePlayerColumns(
         val maxContentPx = CENTERED_MAX_CONTENT_WIDTH.roundToPx()
         val contentWidth = minOf(width, maxContentPx)
         val mainLeftWidth = contentWidth / 2
-        val leftWidth = (contentWidth * SPLIT_LEFT_FRACTION).roundToInt()
-        val rightWidth = contentWidth - leftWidth
-        val inset = gutter.roundToPx().coerceAtMost(minOf(leftWidth, rightWidth) / 2)
+        val inset = gutter.roundToPx().coerceAtMost(mainLeftWidth / 2)
         val cornerInset = (if (compact) 16.dp else 24.dp).roundToPx().coerceAtMost(width / 4)
-        val mainContentWidth = (mainLeftWidth - inset * 2).coerceAtLeast(0)
-        val splitContentWidth = (leftWidth - inset * 2).coerceAtLeast(0)
+        val leftContentWidth = (mainLeftWidth - inset * 2).coerceAtLeast(0)
         val stackGap = (if (compact) 10.dp else 22.dp).roundToPx()
         val controlGap = (if (compact) 4.dp else 10.dp).roundToPx()
         val bottomGap = (if (compact) 8.dp else 16.dp).roundToPx()
         val maxArtPx = CENTERED_MAX_ART_SIZE.roundToPx()
-        val splitMaxArtPx = SPLIT_MAX_ART_SIZE.roundToPx()
         val minControlsWidthPx = CENTERED_MIN_CONTROLS_WIDTH.roundToPx()
 
         val bottomLeft = subcompose(CenteredSlot.BottomLeft) {
@@ -268,7 +249,7 @@ internal fun CenteredLandscapePlayerColumns(
                     )
                 }
             }
-        }.single().measure(Constraints(maxWidth = leftWidth, maxHeight = height))
+        }.single().measure(Constraints(maxWidth = mainLeftWidth, maxHeight = height))
 
         val bottomRight = subcompose(CenteredSlot.BottomRight) {
             Row(
@@ -298,17 +279,17 @@ internal fun CenteredLandscapePlayerColumns(
                     )
                 }
             }
-        }.single().measure(Constraints(maxWidth = rightWidth, maxHeight = height))
+        }.single().measure(Constraints(maxWidth = contentWidth - mainLeftWidth, maxHeight = height))
 
         val bottomBarHeight = maxOf(bottomLeft.height, bottomRight.height)
         val stackAreaHeight = (height - bottomBarHeight - bottomGap).coerceAtLeast(0)
         val reservedControlsPx = (if (compact) 204.dp else 238.dp).roundToPx()
-        val maxPrelimArtHeight = (stackAreaHeight - reservedControlsPx - stackGap).coerceAtLeast(0)
-        val prelimMainArtSize = minOf(mainContentWidth, maxPrelimArtHeight, maxArtPx)
-        val prelimSplitArtSize = minOf(splitContentWidth, maxPrelimArtHeight, splitMaxArtPx)
-        val prelimMainStackWidth = maxOf(prelimMainArtSize, minOf(mainContentWidth, minControlsWidthPx))
-        val prelimSplitStackWidth = maxOf(prelimSplitArtSize, minOf(splitContentWidth, minControlsWidthPx))
-        val prelimStackWidth = (prelimMainStackWidth + (prelimSplitStackWidth - prelimMainStackWidth) * paneFraction).roundToInt()
+        val prelimArtSize = minOf(
+            leftContentWidth,
+            (stackAreaHeight - reservedControlsPx - stackGap).coerceAtLeast(0),
+            maxArtPx,
+        )
+        val prelimStackWidth = maxOf(prelimArtSize, minOf(leftContentWidth, minControlsWidthPx))
 
         val controls = subcompose(CenteredSlot.Controls) {
             Column(
@@ -351,17 +332,13 @@ internal fun CenteredLandscapePlayerColumns(
             maxContentWidth = maxContentPx,
             maxArtSize = maxArtPx,
             minControlsWidth = minControlsWidthPx,
-            splitMaxArtSize = splitMaxArtPx,
         )
-
-        val currArtSize = (geometry.artworkSize + (geometry.splitArtworkSize - geometry.artworkSize) * paneFraction).roundToInt()
-        val currStackWidth = (geometry.stackWidth + (geometry.splitStackWidth - geometry.stackWidth) * paneFraction).roundToInt()
-        val currStackTop = (geometry.stackTop + (geometry.splitStackTop - geometry.stackTop) * paneFraction).roundToInt()
 
         val art = subcompose(CenteredSlot.Artwork) {
             Box(Modifier.testTag("landscape-artwork")) { artwork(Modifier.fillMaxSize()) }
-        }.single().measure(Constraints.fixed(currArtSize, currArtSize))
+        }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
 
+        val rightWidth = (geometry.rightPaneWidth + inset * 2).coerceAtLeast(0)
         val paneTopPadding = if (compact) 12.dp else 24.dp
         val paneBottomPadding = (bottomBarHeight + bottomGap).toDp()
         val rightPane = subcompose(CenteredSlot.Panes) {
@@ -429,10 +406,10 @@ internal fun CenteredLandscapePlayerColumns(
         val stackX = (geometry.centeredStackX + (geometry.leftStackX - geometry.centeredStackX) * paneFraction).roundToInt()
 
         layout(width, height) {
-            art.placeRelative(stackX + (currStackWidth - art.width) / 2, currStackTop)
+            art.placeRelative(stackX + (geometry.stackWidth - art.width) / 2, geometry.stackTop)
             controls.placeRelative(
-                stackX + (currStackWidth - controls.width) / 2,
-                currStackTop + art.height + stackGap,
+                stackX + (geometry.stackWidth - controls.width) / 2,
+                geometry.stackTop + art.height + stackGap,
             )
             if (pane != PlayerPane.Main || paneFraction > 0f) {
                 rightPane.placeRelative(geometry.rightPaneContainerLeft, 0)
