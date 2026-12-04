@@ -212,14 +212,13 @@ fun FullArtworkBlurBackdrop(
                 )
             }
 
-            // Adaptive legibility scrim: preserves vibrant album colors while keeping
-            // dense white lyrics and controls crisp over bright sleeves.
+            // Light legibility scrim matching ArtworkMeshBackdrop so album colors stay bright.
             Canvas(Modifier.fillMaxSize()) {
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.18f),
-                        0.55f to Color.Black.copy(alpha = 0.34f),
-                        1f to Color.Black.copy(alpha = 0.48f),
+                        0f to Color.Black.copy(alpha = 0.04f),
+                        0.55f to Color.Black.copy(alpha = 0.14f),
+                        1f to Color.Black.copy(alpha = 0.26f),
                     ),
                 )
             }
