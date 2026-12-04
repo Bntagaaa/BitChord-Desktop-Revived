@@ -8,6 +8,7 @@ import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isForwardPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.snapshotFlow
@@ -607,10 +608,12 @@ internal fun BitChordDesktopApp(
     val spotifyGridState = rememberLazyGridState()
     /** A Library shelf's "Show all", open as a grid in place of the page. */
     var libraryShowAll by remember { mutableStateOf<HomeShelf?>(null) }
-    /** Where the one back button in the top bar goes: every place visited, oldest first. */
+    /** Where the back button goes: every place visited, oldest first. */
     val navHistory = remember { mutableStateListOf<DesktopNavEntry>() }
+    /** Places popped by [goBack] that [goForward] can return to; cleared on new visits. */
+    val navForwardHistory = remember { mutableStateListOf<DesktopNavEntry>() }
     val recentPageUsage = remember { mutableStateListOf(DesktopDestination.LISTEN_NOW) }
-    /** Set while [goBack] puts a place back, so that move is not itself recorded as a visit. */
+    /** Set while [goBack] or [goForward] restores a place, so that move is not itself recorded as a visit. */
     val navRestoring = remember { booleanArrayOf(false) }
     /** Opens a song's menu at the pointer; set by the pages' menu host once it is in place. */
     var pageMenu by remember { mutableStateOf<(Song) -> Unit>({}) }
@@ -3551,6 +3554,7 @@ internal fun BitChordDesktopApp(
                 } else {
                     navHistory.add(before)
                     if (navHistory.size > NAV_HISTORY_LIMIT) navHistory.removeAt(0)
+                    navForwardHistory.clear()
                 }
             }
             // The newest copy of the same place, so an album that has paged in more tracks comes
@@ -3561,10 +3565,7 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** Back to the place before this one — the top bar's arrow, the mouse's back button, Alt+Left. */
-    fun goBack() {
-        val entry = navHistory.removeLastOrNull() ?: return
-        if (entry.key == here().key) return
+    fun restoreNavEntry(entry: DesktopNavEntry) {
         if (overlays.settingsPage != null && overlays.settingsPage != entry.settings) {
             releaseShortcutTextFocus()
         }
@@ -3587,6 +3588,26 @@ internal fun BitChordDesktopApp(
                 artistReloads++
             }
         }
+    }
+
+    /** Back to the place before this one — the top bar's arrow, the mouse's back button, Alt+Left. */
+    fun goBack() {
+        val current = here()
+        val entry = navHistory.removeLastOrNull() ?: return
+        if (entry.key == current.key) return
+        navForwardHistory.add(current)
+        if (navForwardHistory.size > NAV_HISTORY_LIMIT) navForwardHistory.removeAt(0)
+        restoreNavEntry(entry)
+    }
+
+    /** Forward to the place popped by [goBack] — the top bar's arrow, the mouse's forward button, Alt+Right. */
+    fun goForward() {
+        val current = here()
+        val entry = navForwardHistory.removeLastOrNull() ?: return
+        if (entry.key == current.key) return
+        navHistory.add(current)
+        if (navHistory.size > NAV_HISTORY_LIMIT) navHistory.removeAt(0)
+        restoreNavEntry(entry)
     }
 
     fun openMoodGenre(item: MoodGenre) {
@@ -4249,6 +4270,12 @@ internal fun BitChordDesktopApp(
                                 } else {
                                     false
                                 }
+                                Key.DirectionRight -> if (event.isAltPressed && !overlays.nowPlaying) {
+                                    goForward()
+                                    true
+                                } else {
+                                    false
+                                }
                                 // One layer at a time, innermost first. A text editor is a layer too:
                                 // Escape leaves it without navigating away, then keyboard shortcuts
                                 // immediately belong to the app again.
@@ -4408,6 +4435,30 @@ internal fun BitChordDesktopApp(
                                 overlays.toggleSidePanel(DesktopSidePanel.DETAILS)
                             },
                             sidePanel = overlays.sidePanel,
+                        )
+                    }
+                },
+                floatingTopBar = {
+                    if (!oldTopPlayerEnabled) {
+                        val pipOpen by pipController.open.collectAsState()
+                        val current = selectedSong ?: liveQueue.current
+                        DesktopFloatingTopBar(
+                            canGoBack = navHistory.isNotEmpty(),
+                            canGoForward = navForwardHistory.isNotEmpty(),
+                            onBack = ::goBack,
+                            onForward = ::goForward,
+                            sidePanel = overlays.sidePanel,
+                            onOpenLyrics = {
+                                releaseShortcutTextFocus()
+                                overlays.toggleSidePanel(DesktopSidePanel.LYRICS)
+                            },
+                            onOpenQueue = {
+                                releaseShortcutTextFocus()
+                                overlays.toggleSidePanel(DesktopSidePanel.QUEUE)
+                            },
+                            pipOpen = pipOpen,
+                            hasSong = current != null,
+                            onOpenPip = ::openPip,
                         )
                     }
                 },
@@ -5050,9 +5101,12 @@ internal fun BitChordDesktopApp(
                         }
                 },
             ) { contentPadding ->
-                // Desktop pages start at the same top edge as Library. Only preserve space for the
-                // floating player/navigation bar at the bottom in compact windows.
-                val sharedPagePadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())
+                // Reserve space for the floating top pills at the top (when enabled) and the
+                // floating player/navigation bar at the bottom.
+                val sharedPagePadding = PaddingValues(
+                    top = contentPadding.calculateTopPadding(),
+                    bottom = contentPadding.calculateBottomPadding(),
+                )
                 CompositionLocalProvider(
                     LocalPullToRefreshEnabled provides false,
                     LocalShelfRowChrome provides DesktopShelfRowChrome,
@@ -5099,6 +5153,7 @@ internal fun BitChordDesktopApp(
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.type == PointerEventType.Press && event.buttons.isBackPressed) goBack()
+                                    if (event.type == PointerEventType.Press && event.buttons.isForwardPressed) goForward()
                                 }
                             }
                         },
@@ -6897,6 +6952,7 @@ internal fun DesktopFrame(
     sidebar: @Composable (Boolean, () -> Unit, () -> Unit) -> Unit,
     bottomBar: @Composable (Boolean) -> Unit,
     topBar: @Composable (Boolean) -> Unit,
+    floatingTopBar: @Composable () -> Unit = {},
     /** The column on the far side of the page — the lyrics or the queue, when one is open. */
     trailing: @Composable () -> Unit = {},
     overlay: @Composable () -> Unit = {},
@@ -6991,6 +7047,7 @@ internal fun DesktopFrame(
                                             content(
                                                 PaddingValues(
                                                     start = 0.dp,
+                                                    top = if (!oldTopPlayerEnabled && !fullBleedTop) 54.dp else 0.dp,
                                                     end = 0.dp,
                                                     bottom = when {
                                                         oldTopPlayerEnabled -> 16.dp
@@ -7008,6 +7065,16 @@ internal fun DesktopFrame(
                                         val shelfEndInset = LocalDesktopShelfEndInset.current
                                         val density = LocalDensity.current
                                         val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.TopCenter)
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    top = if (fullBleedTop && integratedCaptionActive) integratedTitleBarSpacerHeight else 0.dp,
+                                                    end = playerEndPadding,
+                                                ),
+                                            contentAlignment = Alignment.TopCenter,
+                                        ) { floatingTopBar() }
                                         Box(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
