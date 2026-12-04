@@ -4,10 +4,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
@@ -212,9 +211,9 @@ internal fun CenteredLandscapePlayerColumns(
     val paneFraction by panelTransition.animateFloat(
         transitionSpec = {
             if (reduceMotion) snap()
-            else spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
+            else tween(
+                durationMillis = 440,
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
             )
         },
         label = "centeredPaneFraction",
