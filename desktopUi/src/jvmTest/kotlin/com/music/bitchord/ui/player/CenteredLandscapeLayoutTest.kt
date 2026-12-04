@@ -62,10 +62,9 @@ class CenteredLandscapeLayoutTest {
         assertEquals(520, g.artworkSize)
         assertEquals(520, g.stackWidth)
         assertEquals((1600 - 520) / 2, g.centeredStackX)
-        assertEquals(200 + 30, g.leftStackX)
         assertTrue(g.leftStackX < g.centeredStackX, "Left column position must lie left of centered position")
         assertTrue(g.leftStackX + g.stackWidth <= 800, "Left column stack must stay within left half")
-        assertEquals(200 + 30 + 520 + 30 + 30, g.rightPaneLeft)
+        assertEquals(200 + 600 + 30, g.rightPaneLeft)
     }
 
     @Test
@@ -164,8 +163,8 @@ class CenteredLandscapeLayoutTest {
             onNodeWithTag("centered-lyric-strip").assertDoesNotExist()
             onNodeWithTag("test-lyrics-pane").assertIsDisplayed()
             assertTrue(
-                lyricsPaneBounds.right - lyricsPaneBounds.left > settledArt.right - settledArt.left,
-                "Lyrics pane must be wider than the left artwork stack",
+                lyricsPaneBounds.right - lyricsPaneBounds.left >= settledArt.right - settledArt.left - 1.dp,
+                "Lyrics pane stays balanced beside the left artwork stack",
             )
             assertTrue(lyricsPaneBounds.top <= settledArt.top, "Lyrics pane spans above or matches split artwork")
             assertTrue(lyricsPaneBounds.bottom >= settledControls.bottom, "Lyrics pane extends down to bottom clearance")

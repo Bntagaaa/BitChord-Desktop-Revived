@@ -63,8 +63,8 @@ import org.jetbrains.compose.resources.stringResource
 
 private enum class CenteredSlot { Artwork, Controls, Panes, BottomLeft, BottomRight, VolumePopup }
 
-private val CENTERED_MAX_CONTENT_WIDTH = 1480.dp
-private val CENTERED_MAX_ART_SIZE = 480.dp
+private val CENTERED_MAX_CONTENT_WIDTH = 1200.dp
+private val CENTERED_MAX_ART_SIZE = 500.dp
 private val CENTERED_LYRICS_MAX_WIDTH = 520.dp
 private val CENTERED_MIN_CONTROLS_WIDTH = 280.dp
 
@@ -95,8 +95,9 @@ internal fun centeredLandscapeGeometry(
 ): CenteredLandscapeGeometry {
     val contentWidth = minOf(width, maxContentWidth)
     val contentLeft = (width - contentWidth) / 2
-    val mainLeftWidth = contentWidth / 2
-    val leftContentWidth = (mainLeftWidth - inset * 2).coerceAtLeast(0)
+    val leftWidth = contentWidth / 2
+    val rightWidth = contentWidth - leftWidth
+    val leftContentWidth = (leftWidth - inset * 2).coerceAtLeast(0)
     val stackAreaHeight = (height - bottomBarHeight - bottomGap).coerceAtLeast(0)
     val effectiveControlsHeight = maxOf(controlsHeight, reservedControlsHeight)
     val maxArtHeight = (stackAreaHeight - effectiveControlsHeight - stackGap).coerceAtLeast(0)
@@ -105,17 +106,15 @@ internal fun centeredLandscapeGeometry(
     val stackHeight = artSize + stackGap + controlsHeight
     val stackTop = ((stackAreaHeight - stackHeight) / 2).coerceAtLeast(0)
     val centeredStackX = ((width - stackWidth) / 2).coerceAtLeast(inset)
-    val leftStackX = contentLeft + inset
-    val rightPaneContainerLeft = (leftStackX + stackWidth + inset).coerceAtMost(contentLeft + contentWidth)
-    val rightWidth = (contentLeft + contentWidth - rightPaneContainerLeft).coerceAtLeast(0)
+    val leftStackX = contentLeft + inset + ((leftContentWidth - stackWidth) / 2).coerceAtLeast(0)
     return CenteredLandscapeGeometry(
         artworkSize = artSize,
         stackWidth = stackWidth,
         stackTop = stackTop,
         centeredStackX = centeredStackX,
         leftStackX = leftStackX,
-        rightPaneContainerLeft = rightPaneContainerLeft,
-        rightPaneLeft = rightPaneContainerLeft + inset,
+        rightPaneContainerLeft = contentLeft + leftWidth,
+        rightPaneLeft = contentLeft + leftWidth + inset,
         rightPaneWidth = (rightWidth - inset * 2).coerceAtLeast(0),
         bottomBarTop = (height - bottomBarHeight).coerceAtLeast(0),
     )
