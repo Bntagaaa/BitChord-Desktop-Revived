@@ -100,6 +100,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -369,8 +370,8 @@ private val GAP_ROW_SPACING = 16.dp
  * only past that does the panel let go. The last entry stands for everything
  * further out, which is most of the list.
  */
-private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.58f, 0.44f, 0.34f, 0.28f)
-private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.dp, 1.4.dp, 2.0.dp, 2.8.dp)
+private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.48f, 0.34f, 0.24f, 0.18f)
+private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.3.dp, 2.0.dp, 2.8.dp, 3.4.dp)
 
 /**
  * The shape of the page the lyrics are going to fill.
@@ -403,7 +404,7 @@ private const val SKELETON_PERIOD_MS = 1_400
 private const val BROWSING_ALPHA = 0.8f
 
 /** The playing line sits at 1; the rest sit fractionally back from it. */
-private const val INACTIVE_SCALE = 0.965f
+private const val INACTIVE_SCALE = 0.96f
 
 /** A line under a finger dips, the way a button does. */
 private const val PRESSED_SCALE = 0.96f
@@ -2102,7 +2103,7 @@ internal fun LyricsPanel(
             start = PLAYER_GUTTER - GLOW_ROOM,
             end = PLAYER_GUTTER - GLOW_ROOM,
         ),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (landscapeViewport) 8.dp else 0.dp),
     ) {
         itemsIndexed(lines) { index, line ->
             if (!isSynced && isGeniusSectionHeader(line.text)) {
@@ -2260,16 +2261,16 @@ internal fun LyricsPanel(
                 val alignEnd = duet && line.alignment == LyricAlignment.End
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = if (landscapeViewport) 40.sp else 34.sp,
-                        lineHeight = if (landscapeViewport) 48.sp else 41.sp,
-                        letterSpacing = if (landscapeViewport) (-0.5).sp else TextStyle.Default.letterSpacing,
+                        fontSize = if (landscapeViewport) 42.sp else 34.sp,
+                        lineHeight = if (landscapeViewport) 50.sp else 41.sp,
+                        letterSpacing = if (landscapeViewport) (-0.6).sp else TextStyle.Default.letterSpacing,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = if (landscapeViewport) 34.sp else 30.sp,
-                        lineHeight = if (landscapeViewport) 42.sp else 38.sp,
+                        fontSize = if (landscapeViewport) 36.sp else 30.sp,
+                        lineHeight = if (landscapeViewport) 44.sp else 38.sp,
                         letterSpacing = if (landscapeViewport) (-0.3).sp else TextStyle.Default.letterSpacing,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
@@ -2618,8 +2619,15 @@ private fun PanelVoice(
     // (see [LocalPlayerTint]). Faded across the handover rather than cut, so a
     // line warms to white as it is reached and cools as it is left. Lyrics
     // with no timing have no line being sung, and stay white throughout.
+    val panelColors = LocalLyricsPanelColors.current
+    val playerTint = LocalPlayerTint.current
+    val inactiveColor = if (panelColors.isLight) {
+        panelColors.inactive
+    } else {
+        lerp(playerTint, Color.White, 0.28f)
+    }
     val color by animateColorAsState(
-        targetValue = if (isActive || !synced) LocalLyricsPanelColors.current.primary else LocalLyricsPanelColors.current.inactive,
+        targetValue = if (isActive || !synced) panelColors.primary else inactiveColor,
         label = "lyricLineColor",
     )
     if (line.isWordSynced && !browsing) {

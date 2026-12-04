@@ -58,13 +58,15 @@ class CenteredLandscapeLayoutTest {
             maxContentWidth = 1200,
             maxArtSize = 520,
             minControlsWidth = 280,
+            splitMaxArtSize = 380,
         )
         assertEquals(520, g.artworkSize)
+        assertEquals(380, g.splitArtworkSize)
         assertEquals(520, g.stackWidth)
         assertEquals((1600 - 520) / 2, g.centeredStackX)
         assertTrue(g.leftStackX < g.centeredStackX, "Left column position must lie left of centered position")
-        assertTrue(g.leftStackX + g.stackWidth <= 800, "Left column stack must stay within left half")
-        assertEquals(200 + 600 + 30, g.rightPaneLeft)
+        assertTrue(g.leftStackX + g.splitStackWidth <= 200 + 480, "Left column stack must stay within 40% left column")
+        assertEquals(200 + 480 + 30, g.rightPaneLeft)
     }
 
     @Test
@@ -154,10 +156,18 @@ class CenteredLandscapeLayoutTest {
             val settledControls = onNodeWithTag("centered-stack-controls").getUnclippedBoundsInRoot()
             val lyricsPaneBounds = onNodeWithTag("test-lyrics-pane").getUnclippedBoundsInRoot()
             assertTrue(settledArt.right <= 550.dp, "Settled artwork must sit in the left column")
+            assertTrue(
+                settledArt.right - settledArt.left < mainArt.right - mainArt.left,
+                "Artwork must scale down when split lyrics open",
+            )
             onNodeWithTag("centered-lyric-strip").assertDoesNotExist()
             onNodeWithTag("test-lyrics-pane").assertIsDisplayed()
-            assertEquals(settledArt.top.value, lyricsPaneBounds.top.value, 2f)
-            assertEquals(settledControls.bottom.value, lyricsPaneBounds.bottom.value, 2f)
+            assertTrue(
+                lyricsPaneBounds.right - lyricsPaneBounds.left > settledArt.right - settledArt.left,
+                "Lyrics pane must be wider than the split artwork column",
+            )
+            assertTrue(lyricsPaneBounds.top <= settledArt.top, "Lyrics pane spans above or matches split artwork")
+            assertTrue(lyricsPaneBounds.bottom >= settledControls.bottom, "Lyrics pane extends down to bottom clearance")
 
             onNodeWithContentDescription("Volume").performClick()
             mainClock.advanceTimeBy(200)
