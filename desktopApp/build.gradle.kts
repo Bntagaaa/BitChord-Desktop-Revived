@@ -87,6 +87,8 @@ val desktopModuleIndexUrl = localProperty("MODULE_INDEX_URL")
 val listenTogetherServer = localProperty("LISTEN_TOGETHER_SERVER")
 val lastfmApiKey = localProperty("LASTFM_API_KEY")
 val lastfmSecret = localProperty("LASTFM_SECRET")
+val driveClientId = localProperty("DRIVE_CLIENT_ID")
+val driveClientSecret = localProperty("DRIVE_CLIENT_SECRET")
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -464,6 +466,8 @@ val windowsPortableAssemble by tasks.registering {
     val moduleIndex = desktopModuleIndexUrl
     val lastfmKey = lastfmApiKey
     val lastfmSharedSecret = lastfmSecret
+    val driveOAuthClientId = driveClientId
+    val driveOAuthClientSecret = driveClientSecret
     val mainClass = composeMainClass
     // Declared, not implied.
     inputs.file(appJar)
@@ -471,6 +475,7 @@ val windowsPortableAssemble by tasks.registering {
     inputs.property("version", version)
     inputs.property("moduleIndex", moduleIndex)
     inputs.property("lastfm", lastfmKey.isNotBlank())
+    inputs.property("driveOAuth", driveOAuthClientId.isNotBlank())
     inputs.property("mainClass", mainClass)
     outputs.dir(stage)
     doLast {
@@ -502,6 +507,12 @@ val windowsPortableAssemble by tasks.registering {
                 if (moduleIndex.isNotBlank()) append(" -Dbitchord.module.index=$moduleIndex")
                 if (lastfmKey.isNotBlank() && lastfmSharedSecret.isNotBlank()) {
                     append(" -Dbitchord.lastfm.key=$lastfmKey -Dbitchord.lastfm.secret=$lastfmSharedSecret")
+                }
+                if (driveOAuthClientId.isNotBlank()) {
+                    append(" -Dbitchord.drive.clientId=$driveOAuthClientId")
+                    if (driveOAuthClientSecret.isNotBlank()) {
+                        append(" -Dbitchord.drive.clientSecret=$driveOAuthClientSecret")
+                    }
                 }
                 appendLine(" -cp \"%HERE%lib\\*\" $mainClass %*")
                 appendLine("endlocal")
@@ -581,6 +592,12 @@ compose.desktop {
         }
         if (lastfmApiKey.isNotBlank() && lastfmSecret.isNotBlank()) {
             jvmArgs("-Dbitchord.lastfm.key=$lastfmApiKey", "-Dbitchord.lastfm.secret=$lastfmSecret")
+        }
+        if (driveClientId.isNotBlank()) {
+            jvmArgs("-Dbitchord.drive.clientId=$driveClientId")
+            if (driveClientSecret.isNotBlank()) {
+                jvmArgs("-Dbitchord.drive.clientSecret=$driveClientSecret")
+            }
         }
         if (listenTogetherServer.isNotBlank()) {
             jvmArgs("-Dbitchord.listentogether.server=$listenTogetherServer")
