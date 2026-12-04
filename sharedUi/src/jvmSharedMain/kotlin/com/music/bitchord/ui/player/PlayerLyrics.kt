@@ -423,8 +423,8 @@ private const val GAP_DOT_REST = 0.25f
 private const val GAP_REST_SCALE = 0.76f
 
 /** How long the panel takes to settle on a new line, and how far ahead it starts. */
-private const val SCROLL_LEAD_MIN_MS = 350L
-private const val SCROLL_LEAD_MAX_MS = 500L
+private const val SCROLL_LEAD_MIN_MS = 420L
+private const val SCROLL_LEAD_MAX_MS = 620L
 
 /**
  * The curve every handover runs on: away quickly, in slowly and softly.
@@ -435,7 +435,7 @@ private const val SCROLL_LEAD_MAX_MS = 500L
  */
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
 private val CASCADE_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private const val LYRIC_SETTLE_MS = 400
+private const val LYRIC_SETTLE_MS = 560
 
 /**
  * How the rows fan out as the panel moves between lines.
@@ -1979,11 +1979,11 @@ internal fun LyricsPanel(
             return@LaunchedEffect
         }
         cascadeProgress.snapTo(0f)
-        delay(80)
+        delay(100)
         cascadeFirstIndex = listState.firstVisibleItemIndex
         cascadeProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 440, easing = LinearEasing),
+            animationSpec = tween(durationMillis = 720, easing = LinearEasing),
         )
     }
     // Unsynced text has no line to hold anywhere, and centred it would only
