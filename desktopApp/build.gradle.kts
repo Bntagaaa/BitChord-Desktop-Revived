@@ -571,6 +571,11 @@ compose.desktop {
             "-XX:-ShrinkHeapInSteps",
         )
         jvmArgs("-Dbitchord.version=$appVersion", "-Dbitchord.distribution=installed")
+        // The slim runtime has no jdk.accessibility, so a user-level ~/.accessibility.properties
+        // naming com.sun.java.accessibility.AccessBridge (written by some JDK installers) makes
+        // AWT throw "Assistive Technology not found" on the Swing TimerQueue thread, and the UI
+        // stays on its startup overlay. An explicit empty value stops AWT reading that file.
+        jvmArgs("-Djavax.accessibility.assistive_technologies=")
         if (desktopModuleIndexUrl.isNotBlank()) {
             jvmArgs("-Dbitchord.module.index=$desktopModuleIndexUrl")
         }
