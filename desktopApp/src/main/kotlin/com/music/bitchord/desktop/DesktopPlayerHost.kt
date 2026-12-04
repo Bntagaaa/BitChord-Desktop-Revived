@@ -283,6 +283,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val prioritizeSpotifyCanvas = MutableStateFlow(false)
     override val reduceAnimation = DesktopAppearanceSettings.reduceAnimation
     override val reduceDynamicBlur = DesktopAppearanceSettings.reduceDynamicBlur
+    override val disableBlendEffects = DesktopAppearanceSettings.disableBlendEffects
     override val showNerdStats = MutableStateFlow(false)
     override val smartAnalysis = MutableStateFlow(SmartAnalysis())
     override val smartFadeEnabled = MutableStateFlow(false)

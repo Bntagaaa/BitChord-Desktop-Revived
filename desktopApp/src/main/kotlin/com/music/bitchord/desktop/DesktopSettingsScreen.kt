@@ -637,6 +637,7 @@ internal fun DesktopSettingsScreen(
     sections.section(PERFORMANCE) {
         val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
         val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+        val disableBlendEffects by DesktopAppearanceSettings.disableBlendEffects.collectAsState()
         toggle(
             DesktopStrings["reduce_animation", "Reduce animation"],
             "Limit interface motion and transitions.",
@@ -650,6 +651,12 @@ internal fun DesktopSettingsScreen(
             reduceBlur,
             DesktopAppearanceSettings::setReduceDynamicBlur,
             icon = DesktopIcons.Settings.BlurOn,
+        )
+        toggle(
+            "Disable blend effects",
+            "Shows player icons, text and dark menus in plain white instead of tinting them with the artwork.",
+            disableBlendEffects,
+            DesktopAppearanceSettings::setDisableBlendEffects,
         )
     }
 
