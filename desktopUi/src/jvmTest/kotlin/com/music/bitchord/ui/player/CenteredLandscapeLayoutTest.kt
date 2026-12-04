@@ -166,8 +166,8 @@ class CenteredLandscapeLayoutTest {
                 lyricsPaneBounds.right - lyricsPaneBounds.left >= settledArt.right - settledArt.left - 1.dp,
                 "Lyrics pane stays balanced beside the left artwork stack",
             )
-            assertTrue(lyricsPaneBounds.top <= settledArt.top, "Lyrics pane spans above or matches split artwork")
-            assertTrue(lyricsPaneBounds.bottom >= settledControls.bottom, "Lyrics pane extends down to bottom clearance")
+            assertEquals(settledArt.top.value, lyricsPaneBounds.top.value, 2f)
+            assertEquals(settledControls.bottom.value, lyricsPaneBounds.bottom.value, 2f)
 
             onNodeWithContentDescription("Volume").performClick()
             mainClock.advanceTimeBy(200)

@@ -343,8 +343,9 @@ internal fun CenteredLandscapePlayerColumns(
         }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
 
         val rightWidth = (geometry.rightPaneWidth + inset * 2).coerceAtLeast(0)
-        val paneTopPadding = if (compact) 12.dp else 24.dp
-        val paneBottomPadding = (bottomBarHeight + bottomGap).toDp()
+        val stackBottom = geometry.stackTop + art.height + stackGap + controls.height
+        val paneTopPadding = geometry.stackTop.toDp()
+        val paneBottomPadding = (height - stackBottom).coerceAtLeast(bottomBarHeight + bottomGap).toDp()
         val rightPane = subcompose(CenteredSlot.Panes) {
             Box(
                 modifier = Modifier
