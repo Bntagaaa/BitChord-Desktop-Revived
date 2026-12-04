@@ -40,11 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -350,20 +347,8 @@ internal fun CenteredLandscapePlayerColumns(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (pane == PlayerPane.Lyrics) {
-                            Modifier.drawWithCache {
-                                val layer = obtainGraphicsLayer().apply {
-                                    blendMode = BlendMode.Screen
-                                }
-                                onDrawWithContent {
-                                    layer.record { this@onDrawWithContent.drawContent() }
-                                    drawLayer(layer)
-                                }
-                            }
-                        } else {
-                            Modifier
-                        },
+                    .vibrantDiscChrome(
+                        pane == PlayerPane.Lyrics && desktopVibrantChromeEnabled(LocalPlayerChrome.current),
                     ),
             ) {
                 AnimatedContent(

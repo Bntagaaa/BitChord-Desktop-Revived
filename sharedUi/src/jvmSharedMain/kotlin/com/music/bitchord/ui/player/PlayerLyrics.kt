@@ -369,7 +369,7 @@ private val GAP_ROW_SPACING = 16.dp
  * only past that does the panel let go. The last entry stands for everything
  * further out, which is most of the list.
  */
-private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.42f, 0.28f, 0.18f, 0.12f)
+private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.65f, 0.50f, 0.38f, 0.28f)
 private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.3.dp, 2.0.dp, 2.8.dp, 3.4.dp)
 
 /**
@@ -2619,8 +2619,14 @@ private fun PanelVoice(
     // line warms to white as it is reached and cools as it is left. Lyrics
     // with no timing have no line being sung, and stay white throughout.
     val panelColors = LocalLyricsPanelColors.current
+    val vibrant = !panelColors.isLight && desktopVibrantChromeEnabled(LocalPlayerChrome.current)
+    val inactiveColor = if (vibrant) {
+        if (LocalChromeSoftened.current) Color(0xFFA8A8A8) else Color(0xFFB0B0B0)
+    } else {
+        panelColors.inactive
+    }
     val color by animateColorAsState(
-        targetValue = if (isActive || !synced) panelColors.primary else panelColors.inactive,
+        targetValue = if (isActive || !synced) panelColors.primary else inactiveColor,
         label = "lyricLineColor",
     )
     if (line.isWordSynced && !browsing) {
