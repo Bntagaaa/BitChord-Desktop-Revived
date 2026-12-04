@@ -1973,19 +1973,14 @@ internal fun LyricsPanel(
         Animatable(if (!landscapeViewport || reduceAnimation) 1f else 0f)
     }
     var cascadeFirstIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(landscapeViewport, reduceAnimation) {
-        if (!landscapeViewport || reduceAnimation) {
+    LaunchedEffect(landscapeViewport, reduceAnimation, lines.isEmpty()) {
+        if (!landscapeViewport || reduceAnimation || lines.isEmpty()) {
             cascadeProgress.snapTo(1f)
             return@LaunchedEffect
         }
         cascadeProgress.snapTo(0f)
-        if (active && isSynced && focusLine >= 0 && focusLine in lines.indices) {
-            snapshotFlow { placed }.first { it }
-        } else {
-            snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
-        }
+        delay(80)
         cascadeFirstIndex = listState.firstVisibleItemIndex
-        delay(60)
         cascadeProgress.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 440, easing = LinearEasing),
