@@ -89,7 +89,7 @@ private val LANDSCAPE_COMPACT_HEIGHT = 440.dp
 private val LANDSCAPE_GUTTER_COMPACT = 20.dp
 
 /** The landscape sleeve's corner radius, at rest. */
-internal val LANDSCAPE_ART_CORNER = 10.dp
+internal val LANDSCAPE_ART_CORNER = 12.dp
 
 /** The landscape sleeve's shape at rest, for a caller with no docking to do. */
 private val LandscapeArtShape = RoundedCornerShape(LANDSCAPE_ART_CORNER)
@@ -122,6 +122,7 @@ internal val LANDSCAPE_HANDLE_STRIP = 24.dp
 internal fun LandscapePlayerShell(
     background: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    showDragHandle: Boolean = true,
     content: @Composable (compact: Boolean, gutter: Dp, reduceMotion: Boolean, containerModifier: Modifier) -> Unit,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -150,23 +151,25 @@ internal fun LandscapePlayerShell(
             )
 
             // The sheet closes from a downward drag anywhere nothing else
-            // claims, as it does in portrait; this is only the promise.
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = 8.dp)
-                    .width(38.dp)
-                    .height(5.dp)
-                    .shadow(2.dp, RoundedCornerShape(3.dp), clip = false)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        Color.White.copy(
-                            alpha = if (PlayerPlatform.host.mobileTextChrome) {
-                                DESKTOP_PLAYER_HANDLE_ALPHA
-                            } else 0.70f,
+            // claims, as it does in portrait; hidden on desktop centered player.
+            if (showDragHandle) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = 8.dp)
+                        .width(38.dp)
+                        .height(5.dp)
+                        .shadow(2.dp, RoundedCornerShape(3.dp), clip = false)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            Color.White.copy(
+                                alpha = if (PlayerPlatform.host.mobileTextChrome) {
+                                    DESKTOP_PLAYER_HANDLE_ALPHA
+                                } else 0.70f,
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
         }
     }
 }

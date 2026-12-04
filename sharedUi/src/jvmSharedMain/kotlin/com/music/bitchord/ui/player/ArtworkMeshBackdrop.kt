@@ -144,37 +144,85 @@ fun rememberFullArtworkBlurImage(
  * remains in place under the same legibility scrim rather than falling back to
  * the reflected mesh this composable exists to avoid.
  */
+private const val FULL_BLUR_CROSSFADE_MS = 500
+private val ReduceTransparencySurface = Color(0xFF1E1E1E)
+
 @Composable
 fun FullArtworkBlurBackdrop(
     image: ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
-    val imageAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (image != null) 1f else 0f,
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
-        label = "preparedBackdropImage",
-    )
-    Box(modifier = modifier.fillMaxSize().background(FallbackBackdrop)) {
-        image?.let { bitmap ->
-            val painter = remember(bitmap) { BitmapPainter(bitmap) }
-            Image(
-                painter = painter,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha },
-            )
-        }
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
 
-        // Lyrics and queue are dense white foregrounds. Preserve the cover's
-        // colour and layout, but keep bright sleeves from lowering contrast.
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.34f),
-                    0.55f to Color.Black.copy(alpha = 0.48f),
-                    1f to Color.Black.copy(alpha = 0.64f),
-                ),
-            )
+    var shown by remember { mutableStateOf(image) }
+    var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
+    val fade = remember { Animatable(0f) }
+
+    LaunchedEffect(image, reduceAnimation) {
+        if (image == null) {
+            shown = null
+            incoming = null
+            fade.snapTo(0f)
+            return@LaunchedEffect
+        }
+        incoming?.let { shown = it }
+        incoming = null
+        val current = shown
+        if (image === current) return@LaunchedEffect
+
+        if (current == null || reduceAnimation) {
+            shown = image
+            fade.snapTo(1f)
+            return@LaunchedEffect
+        }
+        incoming = image
+        fade.snapTo(0f)
+        fade.animateTo(1f, tween(FULL_BLUR_CROSSFADE_MS, easing = FastOutSlowInEasing))
+        shown = image
+        incoming = null
+    }
+
+    val surfaceFallback = if (reduceDynamicBlur) ReduceTransparencySurface else FallbackBackdrop
+    Box(modifier = modifier.fillMaxSize().background(surfaceFallback)) {
+        if (!reduceDynamicBlur) {
+            shown?.let { bitmap ->
+                val painter = remember(bitmap) { BitmapPainter(bitmap) }
+                Image(
+                    painter = painter,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                    },
+                )
+            }
+            incoming?.let { bitmap ->
+                val painter = remember(bitmap) { BitmapPainter(bitmap) }
+                Image(
+                    painter = painter,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                        alpha = fade.value
+                    },
+                )
+            }
+
+            // Adaptive legibility scrim: preserves vibrant album colors while keeping
+            // dense white lyrics and controls crisp over bright sleeves.
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.18f),
+                        0.55f to Color.Black.copy(alpha = 0.34f),
+                        1f to Color.Black.copy(alpha = 0.48f),
+                    ),
+                )
+            }
         }
     }
 }

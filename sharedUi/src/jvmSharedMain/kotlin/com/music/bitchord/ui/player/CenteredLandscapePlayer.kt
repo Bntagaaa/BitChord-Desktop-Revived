@@ -4,15 +4,20 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -135,7 +140,11 @@ internal fun CenteredLandscapePlayerLayout(
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LandscapePlayerShell(background = background, modifier = modifier) { compact, gutter, reduceMotion, _ ->
+    LandscapePlayerShell(
+        background = background,
+        showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
+        modifier = modifier,
+    ) { compact, gutter, reduceMotion, _ ->
         CenteredLandscapePlayerColumns(
             pane = pane,
             compact = compact,
@@ -202,7 +211,11 @@ internal fun CenteredLandscapePlayerColumns(
     val panelTransition = updateTransition(pane, label = "centeredPlayerPosition")
     val paneFraction by panelTransition.animateFloat(
         transitionSpec = {
-            if (reduceMotion) snap() else tween(360)
+            if (reduceMotion) snap()
+            else spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            )
         },
         label = "centeredPaneFraction",
     ) { if (it == PlayerPane.Main) 0f else 1f }
@@ -365,15 +378,23 @@ internal fun CenteredLandscapePlayerColumns(
             Box {
                 AnimatedVisibility(
                     visible = volume != null && volumeOpen,
-                    enter = fadeIn(tween(140)),
-                    exit = fadeOut(tween(120)),
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)) + scaleIn(
+                        initialScale = 0.95f,
+                        animationSpec = tween(180),
+                        transformOrigin = TransformOrigin(1f, 1f),
+                    ),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150)) + scaleOut(
+                        targetScale = 0.95f,
+                        animationSpec = tween(150),
+                        transformOrigin = TransformOrigin(1f, 1f),
+                    ),
                 ) {
                     Box(
                         modifier = Modifier
                             .width(236.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                            .background(Color(0xFF1E2028).copy(alpha = 0.78f))
+                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(20.dp))
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                             .testTag("centered-volume-popup"),
                     ) {
