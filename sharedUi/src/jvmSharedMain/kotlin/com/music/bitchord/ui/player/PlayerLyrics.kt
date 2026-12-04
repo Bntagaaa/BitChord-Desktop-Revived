@@ -2260,17 +2260,17 @@ internal fun LyricsPanel(
                 val alignEnd = duet && line.alignment == LyricAlignment.End
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = if (landscapeViewport) 42.sp else 34.sp,
-                        lineHeight = if (landscapeViewport) 50.sp else 41.sp,
-                        letterSpacing = if (landscapeViewport) (-0.6).sp else TextStyle.Default.letterSpacing,
+                        fontSize = if (landscapeViewport) 46.sp else 34.sp,
+                        lineHeight = if (landscapeViewport) 54.sp else 41.sp,
+                        letterSpacing = if (landscapeViewport) (-0.7).sp else TextStyle.Default.letterSpacing,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = if (landscapeViewport) 36.sp else 30.sp,
-                        lineHeight = if (landscapeViewport) 44.sp else 38.sp,
-                        letterSpacing = if (landscapeViewport) (-0.3).sp else TextStyle.Default.letterSpacing,
+                        fontSize = if (landscapeViewport) 38.sp else 30.sp,
+                        lineHeight = if (landscapeViewport) 46.sp else 38.sp,
+                        letterSpacing = if (landscapeViewport) (-0.4).sp else TextStyle.Default.letterSpacing,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )

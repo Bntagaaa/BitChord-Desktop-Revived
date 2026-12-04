@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +65,7 @@ private enum class CenteredSlot { Artwork, Controls, Panes, BottomLeft, BottomRi
 
 private val CENTERED_MAX_CONTENT_WIDTH = 1480.dp
 private val CENTERED_MAX_ART_SIZE = 480.dp
+private val CENTERED_LYRICS_MAX_WIDTH = 520.dp
 private val CENTERED_MIN_CONTROLS_WIDTH = 280.dp
 
 internal data class CenteredLandscapeGeometry(
@@ -381,22 +383,29 @@ internal fun CenteredLandscapePlayerColumns(
                                 end = inset.toDp(),
                                 top = paneTopPadding,
                                 bottom = paneBottomPadding,
-                            )
-                            .testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane")
-                            .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
-                            .then(
-                                if (shown == PlayerPane.Lyrics) {
-                                    Modifier.landscapeLyricEdges(
-                                        fadeTop = true,
-                                        fadeBottom = true,
-                                    )
-                                } else Modifier,
                             ),
+                        contentAlignment = Alignment.TopStart,
                     ) {
-                        when (shown) {
-                            PlayerPane.Main -> Unit
-                            PlayerPane.Lyrics -> lyricsPane()
-                            PlayerPane.Queue -> queuePane()
+                        Box(
+                            Modifier
+                                .widthIn(max = CENTERED_LYRICS_MAX_WIDTH)
+                                .fillMaxSize()
+                                .testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane")
+                                .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
+                                .then(
+                                    if (shown == PlayerPane.Lyrics) {
+                                        Modifier.landscapeLyricEdges(
+                                            fadeTop = true,
+                                            fadeBottom = true,
+                                        )
+                                    } else Modifier,
+                                ),
+                        ) {
+                            when (shown) {
+                                PlayerPane.Main -> Unit
+                                PlayerPane.Lyrics -> lyricsPane()
+                                PlayerPane.Queue -> queuePane()
+                            }
                         }
                     }
                 }
