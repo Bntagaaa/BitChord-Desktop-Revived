@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 
 /**
  * Grey stand-ins for content still on the wire, laid out to the same metrics as
@@ -103,13 +104,15 @@ private fun SkeletonLine(fraction: Float, height: Dp, modifier: Modifier = Modif
  */
 @Composable
 fun SectionHeaderSkeleton(index: Int = 0) {
-    Column(Modifier.padding(horizontal = PAGE_GUTTER, vertical = 10.dp)) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = desktopPageGutter()
+    Column(Modifier.padding(horizontal = gutter, vertical = if (desktop) 8.dp else 10.dp)) {
         SkeletonLine(fraction = TitleWidths[index % TitleWidths.size] * 0.7f, height = 18.dp)
     }
 }
 
 /**
- * Stands in for one `SongRow`, down to the 52dp of artwork and the 20dp gutter.
+ * Stands in for one `SongRow`, down to the 52dp of artwork and the gutter.
  * [circular] matches the browse rows, where artists are drawn as circles.
  */
 @Composable
@@ -117,7 +120,7 @@ fun SongRowSkeleton(index: Int = 0, circular: Boolean = false, modifier: Modifie
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+            .padding(horizontal = desktopPageGutter(), vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShimmerBox(Modifier.size(52.dp), if (circular) CircleShape else RoundedCornerShape(8.dp))
@@ -153,13 +156,18 @@ fun LazyListScope.songListSkeleton(
  */
 @Composable
 private fun HeroShelfSkeleton() {
-    Column(Modifier.padding(bottom = 26.dp)) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = desktopPageGutter()
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
+    val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
+    Column(Modifier.padding(bottom = bottomPadding)) {
         SectionHeaderSkeleton()
         BoxWithConstraints {
             val cardWidth = heroCardWidth(maxWidth)
             LazyRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
                 userScrollEnabled = false,
             ) {
                 items(2) {
@@ -176,16 +184,22 @@ private fun HeroShelfSkeleton() {
 /** Reserved at the top of Play while Recents loads. */
 fun LazyListScope.recentlyPlayedSkeleton() {
     item(key = "skeleton:recently-played") {
-        Column(Modifier.padding(bottom = 26.dp)) {
+        val desktop = LocalDesktopCompactHeadings.current
+        val gutter = desktopPageGutter()
+        val spacing = if (desktop) DESKTOP_SHELF_SPACING else 12.dp
+        val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
+        Column(Modifier.padding(bottom = bottomPadding)) {
             RecentsHeaderSkeleton()
             BoxWithConstraints {
-                val columnWidth = trackColumnWidth(maxWidth)
+                val columnWidth = if (desktop) desktopTrackColumnWidth(maxWidth, gutter) else trackColumnWidth(maxWidth)
+                val cols = if (desktop) desktopTrackColumnCount(maxWidth) else 1
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
                     userScrollEnabled = false,
                 ) {
-                    item {
+                    items(cols) {
                         Column(Modifier.width(columnWidth)) {
                             repeat(4) { index -> CompactSongRowSkeleton(index) }
                         }
@@ -199,10 +213,12 @@ fun LazyListScope.recentlyPlayedSkeleton() {
 /** Recents heading placeholder. */
 @Composable
 private fun RecentsHeaderSkeleton() {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = desktopPageGutter()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
+            .padding(horizontal = gutter, vertical = if (desktop) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
@@ -214,23 +230,33 @@ private fun RecentsHeaderSkeleton() {
 /** The compact carousel of square cards used by every shelf below the first. */
 @Composable
 fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: Dp = 12.dp) {
-    Column(Modifier.padding(bottom = 26.dp)) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = desktopPageGutter()
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
+    val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
+    val corner = if (desktop) 10.dp else cardCorner
+    Column(Modifier.padding(bottom = bottomPadding)) {
         SectionHeaderSkeleton(index = index)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            userScrollEnabled = false,
-        ) {
-            items(3) { card ->
-                Column(Modifier.width(cardWidth)) {
-                    ShimmerBox(
-                        modifier = Modifier.width(cardWidth).aspectRatio(1f),
-                        shape = RoundedCornerShape(cardCorner),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    SkeletonLine(fraction = TitleWidths[card % TitleWidths.size], height = 13.dp)
-                    Spacer(Modifier.height(6.dp))
-                    SkeletonLine(fraction = SubtitleWidths[card % SubtitleWidths.size], height = 11.dp)
+        BoxWithConstraints {
+            val resolvedWidth = if (desktop && cardWidth == SHELF_CARD_WIDTH) desktopShelfCardWidth(maxWidth, gutter) else cardWidth
+            val count = if (desktop) desktopShelfCardCount(maxWidth) else 3
+            LazyRow(
+                modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                userScrollEnabled = false,
+            ) {
+                items(count) { card ->
+                    Column(Modifier.width(resolvedWidth)) {
+                        ShimmerBox(
+                            modifier = Modifier.width(resolvedWidth).aspectRatio(1f),
+                            shape = RoundedCornerShape(corner),
+                        )
+                        Spacer(Modifier.height(if (desktop) 8.dp else 12.dp))
+                        SkeletonLine(fraction = TitleWidths[card % TitleWidths.size], height = 13.dp)
+                        Spacer(Modifier.height(6.dp))
+                        SkeletonLine(fraction = SubtitleWidths[card % SubtitleWidths.size], height = 11.dp)
+                    }
                 }
             }
         }
@@ -263,10 +289,14 @@ fun LazyListScope.feedMoreSkeleton() {
  */
 @Composable
 fun ReplayCardRowSkeleton(modifier: Modifier = Modifier) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = desktopPageGutter()
     LazyRow(
-        modifier = modifier.padding(vertical = 6.dp),
-        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .then(if (desktop) Modifier.padding(horizontal = gutter) else Modifier)
+            .padding(vertical = 6.dp),
+        contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+        horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 12.dp),
         userScrollEnabled = false,
     ) {
         items(2) {
@@ -293,7 +323,7 @@ private fun DetailActionsSkeleton(isArtist: Boolean) {
             .fillMaxWidth()
             // Matches the real pair's inset, height and corner, so the header
             // above them doesn't shift when the track list lands.
-            .padding(horizontal = PAGE_GUTTER + 8.dp),
+            .padding(horizontal = desktopPageGutter() + 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     ) {
         ShimmerBox(Modifier.size(50.dp), CircleShape)
@@ -322,10 +352,13 @@ fun LazyListScope.detailSkeleton(isArtist: Boolean) {
                 // Top songs page four at a time — see [trackColumnWidth] for how
                 // wide a page lands.
                 BoxWithConstraints {
-                    val columnWidth = trackColumnWidth(maxWidth)
+                    val desktop = LocalDesktopCompactHeadings.current
+                    val gutter = desktopPageGutter()
+                    val columnWidth = if (desktop) desktopTrackColumnWidth(maxWidth, gutter) else trackColumnWidth(maxWidth)
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                        contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                        horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 12.dp),
                         userScrollEnabled = false,
                     ) {
                         item {

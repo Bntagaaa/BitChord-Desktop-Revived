@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.sharedui.resources.Res as SharedUiRes
@@ -189,8 +190,8 @@ internal fun DesktopSpotifyLibraryPage(
     Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(
-                start = 24.dp,
-                end = 24.dp,
+                start = DESKTOP_PAGE_GUTTER,
+                end = DESKTOP_PAGE_GUTTER,
                 top = if (integratedTitleBar) 0.dp else 16.dp,
                 bottom = if (integratedTitleBar) 12.dp else 16.dp,
             ),
@@ -217,7 +218,7 @@ internal fun DesktopSpotifyLibraryPage(
         }
         when {
             !connected -> Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -234,7 +235,7 @@ internal fun DesktopSpotifyLibraryPage(
                 CircularProgressIndicator()
             }
             error != null && playlists.isEmpty() -> Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(error, color = MaterialTheme.colorScheme.error)
@@ -248,7 +249,7 @@ internal fun DesktopSpotifyLibraryPage(
                     Text(
                         error,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 4.dp),
                     )
                 }
                 LibraryGridPage(

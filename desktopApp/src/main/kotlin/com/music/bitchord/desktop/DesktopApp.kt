@@ -12,9 +12,18 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateListOf
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHoverMode
+import com.music.bitchord.ui.components.desktopShelfCardCount
+import com.music.bitchord.ui.components.desktopShelfCardWidth
+import com.music.bitchord.ui.components.desktopVideoCardWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.shadow
 import com.music.bitchord.ui.components.trackColumnWidth
+import com.music.bitchord.ui.player.rememberArtworkColors
 import com.music.bitchord.ui.replay.ReplayCreditCard
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -183,12 +192,15 @@ import androidx.compose.ui.Alignment
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -341,7 +353,7 @@ import org.jetbrains.compose.resources.painterResource
  * Desktop-only pages share Library's edge inset so switching destinations does not move the page
  * content sideways.
  */
-internal val DesktopPageGutter = PAGE_GUTTER
+internal val DesktopPageGutter = DESKTOP_PAGE_GUTTER
 
 internal val DesktopBackground: Color get() = DesktopTheme.palette.background
 internal val DesktopSurface: Color get() = DesktopTheme.palette.surface
@@ -5798,12 +5810,13 @@ internal fun BitChordDesktopApp(
                                 // listening to deal them from.
                                 val cards = remember(replaySummary) { replaySummary.heroCards() }
                                 if (!replaySummary.isEmpty && cards.isNotEmpty()) {
-                                    ShelfRow(
-                                        modifier = Modifier.padding(vertical = 6.dp),
-                                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
                                     ) {
-                                        items(cards, key = { it.label }) { card ->
+                                        cards.forEach { card ->
                                             ReplayCreditCard(
                                                 label = card.label,
                                                 value = card.value,
@@ -5812,7 +5825,7 @@ internal fun BitChordDesktopApp(
                                                 holder = replayHolder,
                                                 memberSince = replaySummary.memberSince(),
                                                 onClick = { overlays.replay = true },
-                                                modifier = Modifier.width(300.dp),
+                                                modifier = Modifier.weight(1f),
                                             )
                                         }
                                     }
@@ -5927,6 +5940,7 @@ internal fun DesktopTopBar(
         isWindows = DesktopPlatform.isWindows,
         isFullscreen = fullScreen,
         uiScalePercent = uiScalePercent,
+        isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
     )
 
     // Render the whole bar as a flat, opaque theme surface even if dynamic blur is enabled.
@@ -6898,6 +6912,7 @@ internal fun DesktopFrame(
     val integratedCaptionActive = DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(
         isWindows = DesktopPlatform.isWindows,
         isFullscreen = fullScreen,
+        isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
     )
     val hitTestRegistry = remember { DesktopTitleBarHitTestRegistry() }
     val windowActions = LocalDesktopWindowActions.current
@@ -7796,24 +7811,27 @@ private fun DesktopPlaylistDownloadsContent(
     }
     val showGrid = view == DesktopLibraryView.GRID
     val gridState = rememberLazyGridState()
-    LazyVerticalGrid(
-        columns = if (showGrid) GridCells.Adaptive(minSize = 168.dp) else GridCells.Fixed(1),
-        state = gridState,
-        modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
-        contentPadding = pagePadding(bottom = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (showGrid) 16.dp else 4.dp),
-    ) {
-        gridItems(records, key = DesktopPlaylistDownload::id) { record ->
-            val progress = offlineProgress(record.songs, downloadedIds, downloadInProgress)
-            val stale = record.id in staleIds
-            val open = { onOpen(record) }
-            val update = { onUpdate(record) }.takeIf { stale }
-            val remove = { onRemove(record) }
-            if (showGrid) {
-                DesktopPlaylistDownloadTile(record, progress, stale, open, update, remove)
-            } else {
-                DesktopPlaylistDownloadRow(record, progress, stale, open, update, remove)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = if (showGrid) desktopShelfCardCount(maxWidth + DesktopPageGutter * 2) else 1
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
+            contentPadding = pagePadding(bottom = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
+            verticalArrangement = Arrangement.spacedBy(if (showGrid) 24.dp else 4.dp),
+        ) {
+            gridItems(records, key = DesktopPlaylistDownload::id) { record ->
+                val progress = offlineProgress(record.songs, downloadedIds, downloadInProgress)
+                val stale = record.id in staleIds
+                val open = { onOpen(record) }
+                val update = { onUpdate(record) }.takeIf { stale }
+                val remove = { onRemove(record) }
+                if (showGrid) {
+                    DesktopPlaylistDownloadTile(record, progress, stale, open, update, remove)
+                } else {
+                    DesktopPlaylistDownloadRow(record, progress, stale, open, update, remove)
+                }
             }
         }
     }
@@ -8083,46 +8101,133 @@ private fun DesktopLocalMusicPage(
         Column(
             Modifier.fillMaxSize().padding(horizontal = DesktopPageGutter),
         ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineLarge,
-                color = DesktopForeground,
-                modifier = Modifier.padding(top = 0.dp, bottom = 12.dp),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DesktopSearchField(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    onSearch = {},
-                    modifier = Modifier.weight(1f),
-                    placeholder = DesktopStrings["d_search_your_music", "Search your music"],
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 0.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = DesktopForeground,
                 )
-                Spacer(Modifier.width(10.dp))
-                TextButton(onClick = {
-                    sort = when (sort) {
-                        DesktopLibrarySort.TITLE_ASC -> DesktopLibrarySort.TITLE_DESC
-                        DesktopLibrarySort.TITLE_DESC -> DesktopLibrarySort.DATE_ADDED
-                        DesktopLibrarySort.DATE_ADDED -> DesktopLibrarySort.DATE_MODIFIED
-                        DesktopLibrarySort.DATE_MODIFIED -> DesktopLibrarySort.TITLE_ASC
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    tabs.forEachIndexed { index, tab ->
+                        val selected = selectedTab == index
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                                .selectable(
+                                    selected = selected,
+                                    role = androidx.compose.ui.semantics.Role.Tab,
+                                    onClick = { selectedTab = index },
+                                )
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                    persistence.saveString("${persistenceKey}_sort", sort.name)
-                }) {
-                    Text(sort.label())
                 }
-                IconButton(onClick = {
-                    view = if (view == DesktopLibraryView.LIST) DesktopLibraryView.GRID else DesktopLibraryView.LIST
-                    persistence.saveString(viewKey, view.name)
-                }) {
-                    Icon(if (view == DesktopLibraryView.LIST) BitChordIcons.GridView else BitChordIcons.ListView, "Change view")
+                Spacer(Modifier.weight(1f))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .width(172.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(
+                            imageVector = BitChordIcons.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                )
+                            }
+                            androidx.compose.foundation.text.BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(color = DesktopForeground),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                sort = when (sort) {
+                                    DesktopLibrarySort.TITLE_ASC -> DesktopLibrarySort.TITLE_DESC
+                                    DesktopLibrarySort.TITLE_DESC -> DesktopLibrarySort.DATE_ADDED
+                                    DesktopLibrarySort.DATE_ADDED -> DesktopLibrarySort.DATE_MODIFIED
+                                    DesktopLibrarySort.DATE_MODIFIED -> DesktopLibrarySort.TITLE_ASC
+                                }
+                                persistence.saveString("${persistenceKey}_sort", sort.name)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = "Sort: ${sort.label()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopForeground,
+                            maxLines = 1,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                view = if (view == DesktopLibraryView.LIST) DesktopLibraryView.GRID else DesktopLibraryView.LIST
+                                persistence.saveString(viewKey, view.name)
+                            }
+                            .padding(7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (view == DesktopLibraryView.LIST) BitChordIcons.GridView else BitChordIcons.ListView,
+                            contentDescription = "Change view",
+                            tint = DesktopForeground,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            TabRow(selectedTabIndex = selectedTab, containerColor = Color.Transparent) {
-                tabs.forEachIndexed { index, tab ->
-                    Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = { Text(tab.label) })
-                }
-            }
-            Spacer(Modifier.height(8.dp))
             if (loading) {
                 DesktopLoadingPage("Scanning local music…")
             } else if (songs.isEmpty() && playlistsTab == null) {
@@ -8174,27 +8279,30 @@ private fun DesktopLibrarySongContent(
     if (songs.isEmpty()) {
         DesktopEmptyPage(BitChordIcons.Search, emptyTitle, emptyDescription)
     } else if (view == DesktopLibraryView.GRID) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 150.dp),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
-            contentPadding = pagePadding(bottom = 32.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            gridItems(songs, key = Song::videoId) { song ->
-                val artworkHoverInteraction = remember { MutableInteractionSource() }
-                val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
-                Column(Modifier.fillMaxWidth().hoverable(artworkHoverInteraction).desktopNoHoverClickable { onSongClick(song) }) {
-                    DesktopArtwork(
-                        song.thumbnailUrl,
-                        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(12.dp)),
-                        hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                        hovered = artworkHovered,
-                    )
-                    Spacer(Modifier.height(7.dp))
-                    Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                    Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = desktopShelfCardCount(maxWidth + DesktopPageGutter * 2)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = gridState,
+                modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
+                contentPadding = pagePadding(bottom = 32.dp),
+                horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                gridItems(songs, key = Song::videoId) { song ->
+                    val artworkHoverInteraction = remember { MutableInteractionSource() }
+                    val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
+                    Column(Modifier.fillMaxWidth().hoverable(artworkHoverInteraction).desktopNoHoverClickable { onSongClick(song) }) {
+                        DesktopArtwork(
+                            song.thumbnailUrl,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)),
+                            hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                            hovered = artworkHovered,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -8230,27 +8338,30 @@ private fun DesktopLibraryGroupingContent(
     if (groups.isEmpty()) {
         DesktopEmptyPage(BitChordIcons.Search, "Nothing here yet", "Music will be grouped as it is added.")
     } else if (view == DesktopLibraryView.GRID) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 150.dp),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
-            contentPadding = pagePadding(bottom = 32.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            gridItems(groups, key = { it.key }) { group ->
-                val artworkHoverInteraction = remember { MutableInteractionSource() }
-                val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
-                Column(Modifier.fillMaxWidth().hoverable(artworkHoverInteraction).desktopNoHoverClickable { onGroupClick(group.key to group.value) }) {
-                    DesktopArtwork(
-                        group.value.firstOrNull()?.thumbnailUrl,
-                        Modifier.fillMaxWidth().height(150.dp).clip(CircleShape),
-                        hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                        hovered = artworkHovered,
-                    )
-                    Spacer(Modifier.height(7.dp))
-                    Text(group.key, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                    Text("${group.value.size} songs", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = desktopShelfCardCount(maxWidth + DesktopPageGutter * 2)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = gridState,
+                modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
+                contentPadding = pagePadding(bottom = 32.dp),
+                horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                gridItems(groups, key = { it.key }) { group ->
+                    val artworkHoverInteraction = remember { MutableInteractionSource() }
+                    val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
+                    Column(Modifier.fillMaxWidth().hoverable(artworkHoverInteraction).desktopNoHoverClickable { onGroupClick(group.key to group.value) }) {
+                        DesktopArtwork(
+                            group.value.firstOrNull()?.thumbnailUrl,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape),
+                            hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                            hovered = artworkHovered,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(group.key, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        Text("${group.value.size} songs", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -8357,19 +8468,29 @@ private fun DesktopCollectionPage(
             !it.matches(Regex("\\d{1,2}:\\d{2}(?::\\d{2})?")) &&
             !it.matches(Regex("[0-9,.]+\\s*(?:songs?|tracks?)", RegexOption.IGNORE_CASE))
     }.orEmpty()
+    val appleAlbumInfo by produceState<DesktopAppleAlbumInfo?>(null, collection.title, credit, collection.type) {
+        value = if (collection.type == BrowseType.ALBUM) {
+            DesktopAppleArtistArtRepository.albumInfoFor(
+                album = collection.title,
+                artist = credit.ifBlank { songs.firstOrNull()?.artist.orEmpty() },
+            )
+        } else {
+            null
+        }
+    }
     val typeLabel = when (collection.type) {
         BrowseType.ALBUM -> "Album"
         BrowseType.PLAYLIST -> "Playlist"
         BrowseType.ARTIST -> "Artist"
         BrowseType.OTHER -> "Collection"
     }
+    val totalSeconds = songs.sumOf { it.durationText.durationMillis() / 1_000L }
     val metadata = buildList {
-        add(typeLabel.uppercase())
+        add(appleAlbumInfo?.genre ?: typeLabel)
         subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }?.let(::add)
         if (songs.isNotEmpty()) add("${songs.size} songs")
-        val seconds = songs.sumOf { it.durationText.durationMillis() / 1_000L }
-        if (seconds > 0) add(formatCollectionDuration(seconds))
-    }.joinToString(" • ").uppercase()
+        if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
+    }.joinToString(" · ")
     val collectionListState = remember(collection.browseId) { LazyListState() }
     DesktopPageScaffold(contentPadding) {
         LazyColumn(
@@ -8390,8 +8511,8 @@ private fun DesktopCollectionPage(
                     collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
                 BoxWithConstraints(
                     Modifier.fillMaxWidth().padding(
-                        start = if (compactCollectionHeader) 4.dp else 0.dp,
-                        top = if (compactCollectionHeader) 10.dp else 0.dp,
+                        start = 0.dp,
+                        top = if (compactCollectionHeader) 4.dp else 0.dp,
                         bottom = if (compactCollectionHeader) 24.dp else 36.dp,
                     ),
                 ) {
@@ -8401,7 +8522,7 @@ private fun DesktopCollectionPage(
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
                         stacked -> 132.dp
-                        else -> 180.dp
+                        else -> 232.dp
                     }
                     // The services hang motion artwork off the release, so a page for one asks for
                     // it directly rather than picking a track and hoping it sits on the right
@@ -8418,14 +8539,61 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
+                    val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
+                    val coverPalette = rememberArtworkColors(coverUrl)
+                    val glowColor = coverPalette.colors.firstOrNull() ?: DesktopAccent
+                    val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
-                        Box(Modifier.size(artworkSize).clip(RoundedCornerShape(8.dp))) {
-                            DesktopArtwork(
-                                collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl,
-                                Modifier.fillMaxSize(),
+                        Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
+                            // Soft color-matched radial aura kept slightly narrower than the 32.dp
+                            // page gutter on the left/top so it fades cleanly before the sidebar.
+                            Box(
+                                Modifier
+                                    .requiredSize(artworkSize + 56.dp)
+                                    .offset(y = 8.dp)
+                                    .background(
+                                        Brush.radialGradient(
+                                            0.0f to glowColor.copy(alpha = 0.28f),
+                                            0.62f to glowColor.copy(alpha = 0.10f),
+                                            1.0f to Color.Transparent,
+                                        ),
+                                    ),
                             )
-                            albumCanvas?.let {
-                                DesktopCanvasView(it.url, Modifier.fillMaxSize(), fallbackUrl = it.fallbackUrl)
+                            // Blurred artwork bleed: 0.95x recessed source shifted downward inside a
+                            // generous transparent canvas gives Apple Music's soft side/top fade and
+                            // richer downward spill without touching layer or gutter bounds.
+                            Box(
+                                Modifier
+                                    .requiredSize(artworkSize + 128.dp)
+                                    .offset(y = 10.dp)
+                                    .blur(24.dp, BlurredEdgeTreatment.Unbounded)
+                                    .graphicsLayer { alpha = 0.44f },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                DesktopArtwork(
+                                    coverUrl,
+                                    Modifier.size(artworkSize * 0.95f),
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .shadow(
+                                        elevation = 20.dp,
+                                        shape = artworkShape,
+                                        clip = false,
+                                        ambientColor = glowColor.copy(alpha = 0.45f),
+                                        spotColor = glowColor.copy(alpha = 0.45f),
+                                    )
+                                    .clip(artworkShape),
+                            ) {
+                                DesktopArtwork(
+                                    coverUrl,
+                                    Modifier.fillMaxSize(),
+                                )
+                                albumCanvas?.let {
+                                    DesktopCanvasView(it.url, Modifier.fillMaxSize(), fallbackUrl = it.fallbackUrl)
+                                }
                             }
                         }
                     }
@@ -8461,7 +8629,11 @@ private fun DesktopCollectionPage(
                                     credit,
                                     color = DesktopAccent,
                                     style = if (compactCollectionHeader) {
-                                        MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 18.sp)
+                                        MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = if (stacked) 16.sp else 20.sp,
+                                            lineHeight = if (stacked) 22.sp else 25.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
                                     } else MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -8473,7 +8645,7 @@ private fun DesktopCollectionPage(
                                     metadata,
                                     color = DesktopSecondary,
                                     style = if (compactCollectionHeader) {
-                                        MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp)
+                                        MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp)
                                     } else MaterialTheme.typography.bodySmall,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -8499,40 +8671,58 @@ private fun DesktopCollectionPage(
                     // Keep the original Shuffle / Search / More handlers and menu anchor.
                     // Scale only the compact header controls; other screens stay untouched.
                     val actions: @Composable () -> Unit = {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val buttonSize = if (compactCollectionHeader) 40.dp else 50.dp
-                            DesktopCircleButton(
-                                BitChordIcons.Shuffle,
-                                DesktopStrings["shuffle", "Shuffle"],
-                                onClick = { onShuffle(songs) },
-                                size = buttonSize,
-                            )
-                            DesktopPlayPill(
-                                label = DesktopStrings["play", "Play"],
-                                onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
-                                iconOnly = !compactCollectionHeader,
-                                size = buttonSize,
-                                compact = compactCollectionHeader,
-                            )
-                            DesktopCircleButton(
-                                if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
-                                if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
-                                onClick = {
-                                    searching = !searching
-                                    if (!searching) listQuery = ""
-                                },
-                                size = buttonSize,
-                            )
-                            Box {
+                            val buttonSize = if (compactCollectionHeader) 36.dp else 50.dp
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 DesktopCircleButton(
-                                    DesktopIcons.Actions.More,
-                                    DesktopStrings["more", "More"],
-                                    onClick = { moreOpen = true },
+                                    BitChordIcons.Shuffle,
+                                    DesktopStrings["shuffle", "Shuffle"],
+                                    onClick = { onShuffle(songs) },
                                     size = buttonSize,
                                 )
+                                DesktopPlayPill(
+                                    label = DesktopStrings["play", "Play"],
+                                    onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
+                                    iconOnly = !compactCollectionHeader,
+                                    size = buttonSize,
+                                    compact = compactCollectionHeader,
+                                )
+                                if (playableSongs.isNotEmpty()) {
+                                    DesktopCircleButton(
+                                        BitChordIcons.Download,
+                                        DesktopStrings["download", "Download"],
+                                        onClick = { onDownloadAll(playableSongs) },
+                                        size = buttonSize,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                DesktopCircleButton(
+                                    if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
+                                    if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
+                                    onClick = {
+                                        searching = !searching
+                                        if (!searching) listQuery = ""
+                                    },
+                                    size = buttonSize,
+                                )
+                                Box {
+                                    DesktopCircleButton(
+                                        DesktopIcons.Actions.More,
+                                        DesktopStrings["more", "More"],
+                                        onClick = { moreOpen = true },
+                                        size = buttonSize,
+                                    )
                                 if (moreOpen) {
                                     DesktopCollectionContextMenu(
                                         actions = DesktopCollectionMenuActions(
@@ -8587,6 +8777,7 @@ private fun DesktopCollectionPage(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                     if (stacked) {
@@ -8669,6 +8860,39 @@ private fun DesktopCollectionPage(
                     onRemove = onRemoveFromPlaylist?.takeIf { song.setVideoId != null },
                     menu = { songMenu(song, index) },
                 )
+            }
+            if (collection.type == BrowseType.ALBUM && (songs.isNotEmpty() || appleAlbumInfo != null)) {
+                item(key = "collection-album-footer") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 20.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        appleAlbumInfo?.releaseDate?.let { date ->
+                            Text(
+                                text = date,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DesktopSecondary,
+                            )
+                        }
+                        if (songs.isNotEmpty()) {
+                            val minutes = (totalSeconds / 60L).coerceAtLeast(1L)
+                            Text(
+                                text = "${songs.size} songs, $minutes minutes",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DesktopSecondary,
+                            )
+                        }
+                        appleAlbumInfo?.copyright?.let { copy ->
+                            Text(
+                                text = copy,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DesktopSecondary,
+                            )
+                        }
+                    }
+                }
             }
             if (collection.continuation != null) {
                 // Reaching this row is what asks for the next page, the way the home feed pages.
@@ -8982,11 +9206,16 @@ private fun DesktopShelf(
     onItemClick: (ShelfItem, String?) -> Unit,
     gutter: Dp = DesktopPageGutter,
 ) {
-    Column {
+    Column(Modifier.padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
         SectionTitle(shelf.title, shelf.subtitle, gutter)
-        DesktopScrollableRow(gutter = gutter) {
-            items(shelf.items, key = { it.videoId ?: it.browseId ?: it.title }) { item ->
-                DesktopShelfCard(item) { onItemClick(it, shelf.title) }
+        BoxWithConstraints {
+            val squareWidth = desktopShelfCardWidth(maxWidth, gutter)
+            val videoWidth = desktopVideoCardWidth(maxWidth, gutter)
+            DesktopScrollableRow(gutter = gutter, spacing = DESKTOP_SHELF_SPACING) {
+                items(shelf.items, key = { it.videoId ?: it.browseId ?: it.title }) { item ->
+                    val cardWidth = if (item.isVideo && !DesktopContentPreferences.squareVideos) videoWidth else squareWidth
+                    DesktopShelfCard(item, cardWidth = cardWidth) { onItemClick(it, shelf.title) }
+                }
             }
         }
     }
@@ -9004,14 +9233,15 @@ private fun DesktopShelf(
 @Composable
 internal fun DesktopScrollableRow(
     gutter: Dp = DesktopPageGutter,
-    spacing: Dp = 14.dp,
+    spacing: Dp = DESKTOP_SHELF_SPACING,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     val rowState = rememberLazyListState()
     DesktopShelfRowChrome.Wrap(rowState) {
         LazyRow(
             state = rowState,
-            contentPadding = PaddingValues(horizontal = gutter),
+            modifier = Modifier.padding(horizontal = gutter),
+            contentPadding = PaddingValues(0.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing),
             content = content,
         )
@@ -9031,11 +9261,23 @@ internal object DesktopShelfRowChrome : ShelfRowChrome {
         val hovered by interaction.collectIsHoveredAsState()
         val endInset = LocalDesktopShelfEndInset.current
 
-        /** One screenful, less a sliver so the card at the edge stays in view. */
+        /** Snap cleanly by the number of visible items per page. */
         fun page(forward: Boolean) {
-            val viewport = state.layoutInfo.let { it.viewportEndOffset - it.viewportStartOffset }
-            val distance = (viewport - endInset() - SHELF_PAGE_OVERLAP_PX).coerceAtLeast(SHELF_PAGE_OVERLAP_PX)
-            scope.launch { state.animateScrollBy(if (forward) distance.toFloat() else -distance.toFloat()) }
+            val info = state.layoutInfo
+            val total = info.totalItemsCount
+            if (total == 0) return
+            val viewportStart = info.viewportStartOffset
+            val viewportEnd = info.viewportEndOffset
+            val visibleCount = info.visibleItemsInfo
+                .count { it.offset >= viewportStart - 4 && it.offset + it.size <= viewportEnd + 4 }
+                .coerceAtLeast(1)
+            val current = state.firstVisibleItemIndex
+            val target = if (forward) {
+                (current + visibleCount).coerceAtMost((total - visibleCount).coerceAtLeast(0))
+            } else {
+                (current - visibleCount).coerceAtLeast(0)
+            }
+            scope.launch { state.animateScrollToItem(target, scrollOffset = 0) }
         }
 
         // Whichever row the pointer is in takes the horizontal ticks; the page underneath keeps the
@@ -9110,9 +9352,13 @@ internal fun BoxScope.DesktopShelfArrow(
 }
 
 @Composable
-internal fun DesktopShelfCard(item: ShelfItem, onClick: (ShelfItem) -> Unit) {
-    val width = if (item.isVideo && !DesktopContentPreferences.squareVideos) 252.dp else 158.dp
-    val shape = RoundedCornerShape(12.dp)
+internal fun DesktopShelfCard(
+    item: ShelfItem,
+    cardWidth: Dp? = null,
+    onClick: (ShelfItem) -> Unit,
+) {
+    val width = cardWidth ?: if (item.isVideo && !DesktopContentPreferences.squareVideos) 252.dp else 184.dp
+    val shape = RoundedCornerShape(10.dp)
     val artworkHoverInteraction = remember { MutableInteractionSource() }
     val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
     Column(
@@ -9140,11 +9386,11 @@ internal fun DesktopShelfCard(item: ShelfItem, onClick: (ShelfItem) -> Unit) {
                 hovered = artworkHovered,
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             item.title,
             color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -9152,7 +9398,7 @@ internal fun DesktopShelfCard(item: ShelfItem, onClick: (ShelfItem) -> Unit) {
         Text(
             item.subtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

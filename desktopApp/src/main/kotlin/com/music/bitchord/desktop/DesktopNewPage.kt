@@ -45,7 +45,13 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.ArtworkHover
 import com.music.bitchord.ui.components.ArtworkHoverMode
-import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
+import com.music.bitchord.ui.components.ShelfRow
+import com.music.bitchord.ui.components.desktopShelfCardWidth
+import com.music.bitchord.ui.components.desktopTrackColumnCount
+import com.music.bitchord.ui.components.desktopVideoCardWidth
 import com.music.bitchord.ui.screens.CompactTrackRow
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
@@ -82,8 +88,8 @@ internal fun DesktopNewPage(
             Text(
                 text = "New",
                 modifier = Modifier.padding(
-                    start = PAGE_GUTTER,
-                    end = PAGE_GUTTER,
+                    start = DESKTOP_PAGE_GUTTER,
+                    end = DESKTOP_PAGE_GUTTER,
                     top = if (integratedTitleBar) 0.dp else 8.dp,
                     bottom = 8.dp,
                 ),
@@ -102,7 +108,7 @@ internal fun DesktopNewPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = PAGE_GUTTER, vertical = 28.dp),
+                        .padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     CircularProgressIndicator()
@@ -119,7 +125,7 @@ internal fun DesktopNewPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = PAGE_GUTTER, vertical = 28.dp),
+                        .padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -138,7 +144,7 @@ internal fun DesktopNewPage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = PAGE_GUTTER, vertical = 28.dp),
+                                .padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
@@ -196,7 +202,7 @@ private fun NewSectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+            .padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 8.dp)
             .combinedClickable(
                 enabled = shelf.moreBrowseId != null,
                 onClick = { onOpenMore(shelf) },
@@ -238,60 +244,64 @@ private fun NewAlbumShelf(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 18.dp),
+            .padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING),
     ) {
         NewSectionHeader(shelf, onOpenMore)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(
-                items = shelf.items,
-                key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
-            ) { item ->
-                val hoverInteraction = remember { MutableInteractionSource() }
-                val hovered by hoverInteraction.collectIsHoveredAsState()
-                Column(
-                    modifier = Modifier
-                        .width(208.dp)
-                        .hoverable(hoverInteraction)
-                        .combinedClickable(
-                            interactionSource = hoverInteraction,
-                            indication = null,
-                            onClick = { onItemClick(item, shelf.title) },
-                            onLongClick = { onItemLongPress?.invoke(item) },
-                        ),
-                ) {
-                    ArtworkHover(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        mode = ArtworkHoverMode.DARKEN_ONLY,
-                        hovered = hovered,
+        BoxWithConstraints {
+            val cardWidth = desktopShelfCardWidth(maxWidth, DESKTOP_PAGE_GUTTER)
+            ShelfRow(
+                modifier = Modifier.padding(horizontal = DESKTOP_PAGE_GUTTER),
+                contentPadding = PaddingValues(0.dp),
+                horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
+            ) {
+                items(
+                    items = shelf.items,
+                    key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
+                ) { item ->
+                    val hoverInteraction = remember { MutableInteractionSource() }
+                    val hovered by hoverInteraction.collectIsHoveredAsState()
+                    Column(
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .hoverable(hoverInteraction)
+                            .combinedClickable(
+                                interactionSource = hoverInteraction,
+                                indication = null,
+                                onClick = { onItemClick(item, shelf.title) },
+                                onLongClick = { onItemLongPress?.invoke(item) },
+                            ),
                     ) {
-                        AsyncImage(
-                            model = item.thumbnailUrl,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        ArtworkHover(
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            mode = ArtworkHoverMode.DARKEN_ONLY,
+                            hovered = hovered,
+                        ) {
+                            AsyncImage(
+                                model = item.thumbnailUrl,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = item.title,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = item.subtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = item.title,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = item.subtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -309,34 +319,35 @@ private fun NewTrendingShelf(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 20.dp),
+            .padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING),
     ) {
         NewSectionHeader(shelf, onOpenMore)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PAGE_GUTTER),
+                .padding(horizontal = DESKTOP_PAGE_GUTTER),
         ) {
-            val columnCount = (maxWidth / 290.dp).toInt().coerceIn(1, minOf(4, shelf.items.size))
+            val columnCount = desktopTrackColumnCount(maxWidth + DESKTOP_PAGE_GUTTER * 2).coerceAtMost(shelf.items.size.coerceAtLeast(1))
             val rowsPerColumn = (shelf.items.size + columnCount - 1) / columnCount
             val columns = shelf.items.chunked(rowsPerColumn)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
             ) {
                 columns.forEach { columnItems ->
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        columnItems.forEach { item ->
+                        columnItems.forEachIndexed { idx, item ->
                             CompactTrackRow(
                                 title = item.title,
                                 subtitle = item.subtitle,
                                 thumbnailUrl = item.thumbnailUrl,
                                 onClick = { onItemClick(item, shelf.title) },
                                 onLongPress = onItemLongPress?.let { callback -> { callback(item) } },
+                                showDivider = idx < columnItems.lastIndex,
                             )
                         }
                     }
@@ -357,60 +368,64 @@ private fun NewVideoShelf(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 22.dp),
+            .padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING),
     ) {
         NewSectionHeader(shelf, onOpenMore)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(
-                items = shelf.items,
-                key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
-            ) { item ->
-                val hoverInteraction = remember { MutableInteractionSource() }
-                val hovered by hoverInteraction.collectIsHoveredAsState()
-                Column(
-                    modifier = Modifier
-                        .width(260.dp)
-                        .hoverable(hoverInteraction)
-                        .combinedClickable(
-                            interactionSource = hoverInteraction,
-                            indication = null,
-                            onClick = { onItemClick(item, shelf.title) },
-                            onLongClick = { onItemLongPress?.invoke(item) },
-                        ),
-                ) {
-                    ArtworkHover(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                        shape = RoundedCornerShape(12.dp),
-                        mode = ArtworkHoverMode.DARKEN_ONLY,
-                        hovered = hovered,
+        BoxWithConstraints {
+            val cardWidth = desktopVideoCardWidth(maxWidth, DESKTOP_PAGE_GUTTER)
+            ShelfRow(
+                modifier = Modifier.padding(horizontal = DESKTOP_PAGE_GUTTER),
+                contentPadding = PaddingValues(0.dp),
+                horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
+            ) {
+                items(
+                    items = shelf.items,
+                    key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
+                ) { item ->
+                    val hoverInteraction = remember { MutableInteractionSource() }
+                    val hovered by hoverInteraction.collectIsHoveredAsState()
+                    Column(
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .hoverable(hoverInteraction)
+                            .combinedClickable(
+                                interactionSource = hoverInteraction,
+                                indication = null,
+                                onClick = { onItemClick(item, shelf.title) },
+                                onLongClick = { onItemLongPress?.invoke(item) },
+                            ),
                     ) {
-                        AsyncImage(
-                            model = item.thumbnailUrl,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        ArtworkHover(
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                            shape = RoundedCornerShape(10.dp),
+                            mode = ArtworkHoverMode.DARKEN_ONLY,
+                            hovered = hovered,
+                        ) {
+                            AsyncImage(
+                                model = item.thumbnailUrl,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = item.title,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = item.subtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = item.title,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = item.subtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
