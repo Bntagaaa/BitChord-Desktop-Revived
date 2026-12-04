@@ -354,8 +354,11 @@ internal fun CenteredLandscapePlayerColumns(
                 AnimatedContent(
                     targetState = pane,
                     transitionSpec = {
-                        if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
-                        else fadeIn(tween(180, delayMillis = 180)) togetherWith fadeOut(tween(100))
+                        when {
+                            reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                            targetState == PlayerPane.Lyrics -> fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                            else -> fadeIn(tween(180, delayMillis = 180)) togetherWith fadeOut(tween(100))
+                        }
                     },
                     modifier = Modifier.fillMaxSize(),
                     label = "centeredSidePane",

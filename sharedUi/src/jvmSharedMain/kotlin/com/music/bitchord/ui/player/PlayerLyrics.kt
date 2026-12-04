@@ -434,6 +434,7 @@ private const val SCROLL_LEAD_MAX_MS = 500L
  * start together.
  */
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
+private val CASCADE_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private const val LYRIC_SETTLE_MS = 400
 
 /**
@@ -1968,6 +1969,28 @@ internal fun LyricsPanel(
     // every line while the reader's place in the song is unchanged, and a reset
     // here would snap the panel back to the top mid-read.
     var placed by remember(trackKey) { mutableStateOf(false) }
+    val cascadeProgress = remember {
+        Animatable(if (!landscapeViewport || reduceAnimation) 1f else 0f)
+    }
+    var cascadeFirstIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(landscapeViewport, reduceAnimation) {
+        if (!landscapeViewport || reduceAnimation) {
+            cascadeProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        cascadeProgress.snapTo(0f)
+        if (active && isSynced && focusLine >= 0 && focusLine in lines.indices) {
+            snapshotFlow { placed }.first { it }
+        } else {
+            snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+        }
+        cascadeFirstIndex = listState.firstVisibleItemIndex
+        delay(60)
+        cascadeProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 440, easing = LinearEasing),
+        )
+    }
     // Unsynced text has no line to hold anywhere, and centred it would only
     // open with half a screen of nothing above the first verse.
     val centered = centerFocus && isSynced
@@ -2331,10 +2354,20 @@ internal fun LyricsPanel(
                         end = if (duet && !alignEnd) DUET_LANE else 0.dp,
                     )
                     .graphicsLayer {
+                        val cascade = cascadeProgress.value
+                        val cascadeEase = if (cascade >= 1f) {
+                            1f
+                        } else {
+                            val visibleOrder = (index - cascadeFirstIndex).coerceIn(0, 7)
+                            val rowStart = visibleOrder * 0.08f
+                            val rowWindow = (1f - rowStart).coerceAtLeast(0.28f)
+                            val t = ((cascade - rowStart) / rowWindow).coerceIn(0f, 1f)
+                            CASCADE_EASING.transform(t)
+                        }
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
-                        alpha = lineAlpha
+                        alpha = lineAlpha * cascadeEase
                         // Held back against the list's own movement: the list
                         // has already taken this row part of the way, so giving
                         // back what it has not earned yet is what leaves it
@@ -2345,7 +2378,7 @@ internal fun LyricsPanel(
                         // Rows with nothing to catch up on never read the clock
                         // at all, so a handover only invalidates the handful of
                         // layers that are actually fanning out.
-                        translationY = if (staggerDelay <= 0f) {
+                        val staggerOffset = if (staggerDelay <= 0f) {
                             0f
                         } else {
                             val elapsed = since.floatValue
@@ -2358,6 +2391,7 @@ internal fun LyricsPanel(
                                 )
                                 )
                         }
+                        translationY = staggerOffset + (1f - cascadeEase) * 20.dp.toPx()
                     }
                     .blur(blur, BlurredEdgeTreatment.Unbounded)
                     .clip(RoundedCornerShape(10.dp))
