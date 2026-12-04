@@ -481,8 +481,8 @@ fun ArtworkMeshBackdrop(
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.Black.copy(alpha = 0.06f),
-                    Color.Black.copy(alpha = 0.30f),
+                    Color.Black.copy(alpha = 0.14f),
+                    Color.Black.copy(alpha = 0.36f),
                 ),
             ),
         )

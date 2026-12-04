@@ -2095,7 +2095,7 @@ fun NowPlayingScreen(
                     Box(backdropModifier) {
                         when (playerBackdropTheme) {
                             PlayerTheme.DEFAULT ->
-                                if (selectedPlayerLayout != PlayerLayout.CENTERED && artMesh != null) {
+                                if (artMesh != null) {
                                     ArtworkMeshBackdrop(
                                         mesh = artMesh,
                                         seam = 0.dp,
