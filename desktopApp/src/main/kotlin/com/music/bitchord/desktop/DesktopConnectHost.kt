@@ -12,6 +12,7 @@ import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.connect.ConnectQueueState
 import com.music.bitchord.data.connect.ConnectServerFrame
 import com.music.bitchord.data.connect.ConnectTrack
+import com.music.bitchord.data.connect.CrossControlLog
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import io.ktor.http.ContentType
@@ -90,6 +91,7 @@ internal data class ConnectConnectedClient(
     val clientName: String,
     val remoteAddress: String,
     val connectedAtMs: Long,
+    val receiverId: String? = null,
 )
 
 internal data class ConnectPendingPairRequest(
@@ -112,6 +114,8 @@ internal data class ConnectDiscoveredPeer(
 /** Bridge from incoming LAN remote commands to the desktop playback engine/service. */
 internal interface ConnectPlaybackDelegate {
     fun currentPlaybackState(): ConnectPlaybackState
+    suspend fun awaitPlaybackReady() {}
+    fun pauseComplete(): Boolean = !currentPlaybackState().isPlaying
     fun currentQueueState(): ConnectQueueState
     fun play()
     fun pause()
@@ -150,6 +154,7 @@ internal class DesktopConnectServer(
     private val onPeerDiscovered: (ConnectDiscoveredPeer) -> Unit = {},
     private val onPeerLost: (String) -> Unit = {},
     private val delegate: ConnectPlaybackDelegate,
+    private val controlledDeviceId: () -> String? = { PhoneConnectController.remote.value.let { if (it.active) it.deviceId else null } },
 ) {
     data class Snapshot(
         val running: Boolean = false,
@@ -177,10 +182,26 @@ internal class DesktopConnectServer(
     }
 
     private class ActiveSession(
+        val returnDeviceId: String?,
+        val handoff: com.music.bitchord.data.connect.IncomingOutputHandoff = com.music.bitchord.data.connect.IncomingOutputHandoff(),
         val info: ConnectConnectedClient,
+        val sessionEpoch: Long,
         val session: DefaultWebSocketServerSession,
         val sendMutex: Mutex = Mutex(),
-    )
+        private val recentCommandIds: LinkedHashSet<String> = LinkedHashSet(),
+    ) {
+        fun markCommandSeen(commandId: String?): Boolean {
+            if (commandId.isNullOrBlank()) return true
+            synchronized(recentCommandIds) {
+                if (!recentCommandIds.add(commandId)) return false
+                if (recentCommandIds.size > 64) {
+                    val first = recentCommandIds.firstOrNull()
+                    if (first != null) recentCommandIds.remove(first)
+                }
+                return true
+            }
+        }
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -199,6 +220,7 @@ internal class DesktopConnectServer(
     private val pendingApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val stateSeq = AtomicLong(0L)
     private val queueSeq = AtomicLong(0L)
+    private val sessionEpochCounter = AtomicLong(0L)
 
     @Volatile private var deviceName: String = initialDeviceName.ifBlank { defaultDesktopDeviceName() }
     @Volatile private var currentPin: String = normalizePin(initialPin) ?: generatePin()
@@ -326,6 +348,11 @@ internal class DesktopConnectServer(
         }
     }
 
+    fun disconnectSession(sessionId: String) {
+        val active = sessions[sessionId] ?: return
+        scope.launch { active.session.close(CloseReason(CloseReason.Codes.NORMAL, "settings_disconnect")) }
+    }
+
     fun revokeClient(clientId: String) {
         val updated = synchronized(pairedLock) {
             if (paired.remove(clientId) == null) return
@@ -373,10 +400,28 @@ internal class DesktopConnectServer(
     private fun startHeartbeat() {
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
+            var tickCount = 0
             while (isActive) {
                 delay(HEARTBEAT_MS)
+                tickCount++
                 if (sessions.isNotEmpty()) {
                     broadcast(buildStateFrame(bumpSeq = false))
+                }
+                // Periodically check for IP / interface changes (e.g., sleep/wake or Wi-Fi switch).
+                if (tickCount % 5 == 0 && server != null) {
+                    val latest = discoverLocalIpv4Addresses()
+                    if (latest != _snapshot.value.addresses) {
+                        CrossControlLog.record(
+                            CrossControlLog.CAT_CONNECTION,
+                            "Network addresses changed: ${latest.joinToString()}",
+                        )
+                        _snapshot.update { it.copy(addresses = latest) }
+                        if (enableMdns && latest.isNotEmpty()) {
+                            stopMdns()
+                            val ok = startMdns(boundPort)
+                            _snapshot.update { it.copy(mdnsActive = ok) }
+                        }
+                    }
                 }
             }
         }
@@ -524,6 +569,7 @@ internal class DesktopConnectServer(
                     val pairedClient = authenticateToken(bearer)
                     val client = pairedClient ?: PhoneConnectController.reverseClient(bearer)
                     if (client == null) {
+                        CrossControlLog.record(CrossControlLog.CAT_AUTH, "Rejected unauthorized WebSocket connection")
                         close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "unauthorized"))
                         return@webSocket
                     }
@@ -534,30 +580,66 @@ internal class DesktopConnectServer(
                             call.request.origin.remoteHost, receiverPort, bearer)
                     }
                     val sessionId = UUID.randomUUID().toString()
+                    val epoch = sessionEpochCounter.incrementAndGet()
                     val remoteHost = call.request.origin.remoteHost
+                    val routeId = PhoneConnectController.returnDevice(client.clientId, receiverId, pairedClient == null, remoteHost)
                     val active = ActiveSession(
+                        returnDeviceId = routeId,
                         info = ConnectConnectedClient(
                             sessionId = sessionId,
                             clientId = client.clientId,
                             clientName = client.clientName,
                             remoteAddress = remoteHost,
                             connectedAtMs = System.currentTimeMillis(),
+                            receiverId = routeId,
                         ),
+                        sessionEpoch = epoch,
                         session = this,
                     )
+                    // Close any stale duplicate session for the same clientId so only one session is active per peer.
+                    val staleSessions = sessions.values.filter { it.info.clientId == client.clientId }
+                    staleSessions.forEach { stale ->
+                        sessions.remove(stale.info.sessionId)
+                        CrossControlLog.record(
+                            CrossControlLog.CAT_SESSION,
+                            "Replaced stale session for ${client.clientName}",
+                            sessionId = stale.info.sessionId,
+                        )
+                        scope.launch {
+                            runCatching {
+                                stale.session.close(CloseReason(CloseReason.Codes.GOING_AWAY, "session_replaced"))
+                            }
+                        }
+                    }
                     sessions[sessionId] = active
                     publishConnectedClients()
+                    CrossControlLog.record(
+                        CrossControlLog.CAT_CONNECTION,
+                        "Connection established from ${client.clientName} ($remoteHost)",
+                        sessionId = sessionId,
+                    )
                     try {
                         val now = System.currentTimeMillis()
+                        active.handoff.begin(active.returnDeviceId != null && controlledDeviceId() == active.returnDeviceId)
                         val welcome = ConnectServerFrame(
                             type = ConnectProtocol.FRAME_WELCOME,
+                            canReturnOutput = active.returnDeviceId != null,
+                            controlsPeer = active.returnDeviceId != null && PhoneConnectController.state.value.connectedDeviceId == active.returnDeviceId,
                             deviceId = deviceId,
                             deviceName = deviceName,
                             serverMs = now,
-                            state = snapshotPlaybackState(now),
+                            state = snapshotPlaybackState(now, sessionId = sessionId, epoch = epoch),
                             queue = delegate.currentQueueState().copy(seq = queueSeq.get()),
+                            sessionId = sessionId,
+                            sessionEpoch = epoch,
+                            protocolVersion = ConnectProtocol.VERSION,
                         )
                         sendFrame(active, welcome)
+                        CrossControlLog.record(
+                            CrossControlLog.CAT_SESSION,
+                            "Initial synchronization sent (epoch=$epoch)",
+                            sessionId = sessionId,
+                        )
 
                         for (frame in incoming) {
                             if (frame !is Frame.Text) continue
@@ -570,10 +652,21 @@ internal class DesktopConnectServer(
                     } catch (_: CancellationException) {
                         // Normal shutdown
                     } catch (error: Exception) {
+                        CrossControlLog.record(
+                            CrossControlLog.CAT_CONNECTION,
+                            "WebSocket session ended (${error.javaClass.simpleName})",
+                            sessionId = sessionId,
+                        )
                         DesktopTrackLog.log("connect: ws session ended (${error.javaClass.simpleName})")
                     } finally {
-                        sessions.remove(sessionId)
-                        publishConnectedClients()
+                        if (sessions.remove(sessionId, active)) {
+                            publishConnectedClients()
+                            CrossControlLog.record(
+                                CrossControlLog.CAT_SESSION,
+                                "Session closed for ${client.clientName}",
+                                sessionId = sessionId,
+                            )
+                        }
                     }
                 }
             }
@@ -591,6 +684,23 @@ internal class DesktopConnectServer(
     }
 
     private suspend fun handleClientMessage(active: ActiveSession, message: ConnectClientFrame) {
+        if (message.protocolVersion < ConnectProtocol.MIN_SUPPORTED_VERSION) {
+            sendFrame(
+                active,
+                ConnectServerFrame(
+                    type = ConnectProtocol.FRAME_ERROR,
+                    error = "protocol_incompatible",
+                    message = "Incompatible Cross Control protocol version.",
+                    sessionId = active.info.sessionId,
+                    sessionEpoch = active.sessionEpoch,
+                ),
+            )
+            return
+        }
+        // Reject stale session callbacks if the client explicitly tagged an older session/epoch.
+        if (message.sessionId != null && message.sessionId != active.info.sessionId) return
+        if (message.sessionEpoch != null && message.sessionEpoch != active.sessionEpoch) return
+
         when (message.type) {
             ConnectProtocol.FRAME_PING -> {
                 sendFrame(
@@ -599,6 +709,8 @@ internal class DesktopConnectServer(
                         type = ConnectProtocol.FRAME_PONG,
                         clientMs = message.clientMs,
                         serverMs = System.currentTimeMillis(),
+                        sessionId = active.info.sessionId,
+                        sessionEpoch = active.sessionEpoch,
                     ),
                 )
             }
@@ -610,16 +722,51 @@ internal class DesktopConnectServer(
                         type = ConnectProtocol.FRAME_QUEUE,
                         serverMs = now,
                         queue = delegate.currentQueueState().copy(seq = queueSeq.get()),
+                        sessionId = active.info.sessionId,
+                        sessionEpoch = active.sessionEpoch,
                     ),
                 )
-                sendFrame(active, buildStateFrame(bumpSeq = false))
+                sendFrame(active, buildStateFrame(bumpSeq = false, sessionId = active.info.sessionId, epoch = active.sessionEpoch))
             }
             ConnectProtocol.FRAME_CONTROL -> {
+                if (!active.markCommandSeen(message.commandId)) return
+                if (message.action == ConnectProtocol.ACTION_PLAY_ON_CONTROLLER) {
+                    val peer = active.returnDeviceId
+                    if (peer == null) {
+                        sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_ERROR, error = "no_return_route", commandId = message.commandId))
+                    } else {
+                        kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectController.connect(peer) }
+                    }
+                    return
+                }
+                if (!active.handoff.accepts(message.action, controlledDeviceId() != null)) {
+                    sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_ERROR, error = "owner_changed", commandId = message.commandId))
+                    return
+                }
+                if (message.action == ConnectProtocol.ACTION_CLAIM_OUTPUT) {
+                    kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectController.takeLocalOwnership() }
+                    return
+                }
+                delegate.awaitPlaybackReady()
                 kotlinx.coroutines.withContext(Dispatchers.Swing) { handleControl(message) }
-                if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null &&
-                    !delegate.currentPlaybackState().isPlaying
-                ) {
-                    sendFrame(active, ConnectServerFrame(type = ConnectProtocol.FRAME_PAUSED, clientMs = message.clientMs))
+                if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null) {
+                    val paused = kotlinx.coroutines.withTimeoutOrNull(1500L) {
+                        while (!kotlinx.coroutines.withContext(Dispatchers.Swing) { delegate.pauseComplete() }) delay(25L)
+                        true
+                    } == true
+                    sendFrame(
+                        active,
+                        ConnectServerFrame(
+                            type = if (paused) ConnectProtocol.FRAME_PAUSED else ConnectProtocol.FRAME_ERROR,
+                            error = if (paused) null else "pause_timeout",
+                            clientMs = message.clientMs,
+                            sessionId = active.info.sessionId,
+                            sessionEpoch = active.sessionEpoch,
+                            commandId = message.commandId,
+                        ),
+                    )
+                } else if (message.commandId != null) {
+                    sendFrame(active, buildStateFrame(true, active.info.sessionId, active.sessionEpoch).copy(commandId = message.commandId))
                 }
             }
         }
@@ -664,21 +811,34 @@ internal class DesktopConnectServer(
         }
     }
 
-    private fun buildStateFrame(bumpSeq: Boolean): ConnectServerFrame {
+    private fun buildStateFrame(
+        bumpSeq: Boolean,
+        sessionId: String? = null,
+        epoch: Long = sessionEpochCounter.get(),
+    ): ConnectServerFrame {
         val now = System.currentTimeMillis()
         val seq = if (bumpSeq) stateSeq.incrementAndGet() else stateSeq.get()
         return ConnectServerFrame(
             type = ConnectProtocol.FRAME_STATE,
             serverMs = now,
-            state = snapshotPlaybackState(now).copy(seq = seq),
+            state = snapshotPlaybackState(now, sessionId = sessionId, epoch = epoch).copy(seq = seq),
+            sessionId = sessionId,
+            sessionEpoch = epoch,
         )
     }
 
-    private fun snapshotPlaybackState(nowMs: Long): ConnectPlaybackState =
+    private fun snapshotPlaybackState(
+        nowMs: Long,
+        sessionId: String? = null,
+        epoch: Long = sessionEpochCounter.get(),
+    ): ConnectPlaybackState =
         delegate.currentPlaybackState().copy(
             seq = stateSeq.get(),
             queueSeq = queueSeq.get(),
             anchorMs = nowMs,
+            sessionId = sessionId,
+            sessionEpoch = epoch,
+            ownerDeviceId = deviceId,
         )
 
     private fun broadcast(frame: ConnectServerFrame) {
@@ -1092,6 +1252,7 @@ internal object DesktopConnectHost {
 
     @Synchronized
     fun attach(service: DesktopPlaybackService) {
+        CrossControlLog.sink = { DesktopTrackLog.log(it) }
         attachedService = service
         PhoneConnectController.attachService(service)
         if (_enabled.value) {
@@ -1148,8 +1309,11 @@ internal object DesktopConnectHost {
     }
 
     fun refreshNetwork() {
+        CrossControlDiagnosticsManager.invalidate()
         server?.refreshAddresses()
     }
+
+    fun disconnectSession(sessionId: String) { server?.disconnectSession(sessionId) }
 
     fun revokeClient(clientId: String) {
         val running = server
@@ -1291,15 +1455,19 @@ internal object DesktopConnectHost {
             } else {
                 engineState.positionMs.coerceAtLeast(0L)
             }
+            val track = song?.toConnectTrack(engineState.durationMs)
+            val effectiveDuration = engineState.durationMs.takeIf { it > 0L }
+                ?: track?.durationMs?.takeIf { it > 0L }
+                ?: 0L
             return ConnectPlaybackState(
                 queueIndex = queue.index.takeIf { it in queue.songs.indices } ?: -1,
-                track = song?.toConnectTrack(engineState.durationMs),
+                track = track,
                 isPlaying = service.engine.playingOrStarting,
                 isLoading = engineState.isLoading,
                 buffering = engineState.awaitingAudio,
                 positionMs = positionMs,
                 anchorMs = System.currentTimeMillis(),
-                durationMs = engineState.durationMs.coerceAtLeast(0L),
+                durationMs = effectiveDuration,
                 volume = DesktopPlayerHost.volumeLevel.value.coerceIn(0f, 1f),
                 repeatMode = service.repeatState.value,
                 shuffle = service.shuffleState.value,
@@ -1327,12 +1495,14 @@ internal object DesktopConnectHost {
         }
 
         override fun play() {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.play()
         }
+        override suspend fun awaitPlaybackReady() = service.awaitRestored()
+        override fun pauseComplete() = !service.engine.state.value.isPlaying && !service.engine.playingOrStarting
         override fun pause() = service.pause()
         override fun togglePlayPause() {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.togglePlayPause()
         }
         override fun seek(positionMs: Long) = service.seek(positionMs)
@@ -1356,14 +1526,14 @@ internal object DesktopConnectHost {
             play: Boolean,
             repeatMode: String?,
         ) {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.loadRemoteQueue(tracks, index, positionMs, play, repeatMode)
         }
 
         override fun updateUpcoming(tracks: List<ConnectTrack>) = service.updateRemoteUpcoming(tracks)
 
         override fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean) {
-            if (PhoneConnectController.state.value.run { connected || connectingDeviceId != null }) PhoneConnectController.disconnect(resumeHere = false)
+            PhoneConnectController.takeLocalOwnership()
             service.jumpToRemote(videoId, index, positionMs, play)
         }
     }

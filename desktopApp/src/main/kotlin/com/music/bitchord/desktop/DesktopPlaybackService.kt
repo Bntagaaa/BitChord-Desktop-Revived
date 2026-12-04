@@ -247,18 +247,21 @@ internal class DesktopPlaybackService(
 
     fun play() = transport {
         if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        if (PhoneConnectController.remote.value.active) return@transport PhoneConnectController.play()
         activeUi?.onPlay?.invoke() ?: playHeadless(toggle = false)
         DesktopConnectHost.onPlaybackChanged()
     }
 
     fun pause() = transport {
         if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        if (PhoneConnectController.remote.value.active) return@transport PhoneConnectController.pause()
         activeUi?.onPause?.invoke() ?: engine.pause()
         DesktopConnectHost.onPlaybackChanged()
     }
 
     fun togglePlayPause() = transport {
         if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        if (PhoneConnectController.remote.value.active) return@transport PhoneConnectController.togglePlayPause()
         activeUi?.onPlayPause?.invoke() ?: playHeadless(toggle = true)
     }
 
@@ -272,11 +275,18 @@ internal class DesktopPlaybackService(
         }
     }
 
-    fun next() = transport { activeUi?.onNext?.invoke() ?: nextHeadless() }
-    fun previous() = transport { activeUi?.onPrevious?.invoke() ?: previousHeadless() }
+    fun next() = transport {
+        if (PhoneConnectController.remote.value.active) return@transport PhoneConnectController.next()
+        activeUi?.onNext?.invoke() ?: nextHeadless()
+    }
+    fun previous() = transport {
+        if (PhoneConnectController.remote.value.active) return@transport PhoneConnectController.previous()
+        activeUi?.onPrevious?.invoke() ?: previousHeadless()
+    }
 
     fun seek(positionMs: Long) = transport {
         if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        if (PhoneConnectController.remote.value.active) return@transport PhoneConnectController.seek(positionMs)
         activeUi?.onSeek?.invoke(positionMs) ?: engine.seekTo(positionMs.coerceAtLeast(0L))
     }
 

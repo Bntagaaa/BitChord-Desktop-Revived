@@ -15,6 +15,7 @@ import kotlinx.serialization.Serializable
  */
 object ConnectProtocol {
     const val VERSION = 1
+    const val MIN_SUPPORTED_VERSION = 1
     const val DEFAULT_PORT = 17420
     const val DISCOVERY_PORT = 17421
     const val MDNS_SERVICE_TYPE = "_bitchord-connect._tcp"
@@ -31,6 +32,8 @@ object ConnectProtocol {
     const val DISCOVERY_ANNOUNCE = "announce"
 
     // Server -> Client frame types
+    const val ACTION_PLAY_ON_CONTROLLER = "play_on_controller"
+    const val ACTION_CLAIM_OUTPUT = "claim_output"
     const val FRAME_WELCOME = "welcome"
     const val FRAME_STATE = "state"
     const val FRAME_QUEUE = "queue"
@@ -124,6 +127,72 @@ data class ConnectApiError(
 )
 
 @Serializable
+enum class CrossControlConnectionState {
+    DISCONNECTED,
+    DISCOVERING,
+    CONNECTING,
+    AUTHENTICATING,
+    SYNCHRONIZING,
+    CONNECTED,
+    RECONNECTING,
+    FAILED;
+
+    val isInProgress: Boolean
+        get() = this == CONNECTING || this == AUTHENTICATING || this == SYNCHRONIZING || this == RECONNECTING
+
+    fun statusLabel(): String = when (this) {
+        DISCONNECTED -> "Disconnected"
+        DISCOVERING -> "Searching…"
+        CONNECTING -> "Connecting…"
+        AUTHENTICATING -> "Authenticating…"
+        SYNCHRONIZING -> "Synchronizing…"
+        CONNECTED -> "Connected"
+        RECONNECTING -> "Reconnecting…"
+        FAILED -> "Connection failed"
+    }
+}
+
+@Serializable
+enum class ConnectFailureReason {
+    NONE,
+    FIREWALL_BLOCKED,
+    DEVICE_OFFLINE,
+    APP_CLOSED,
+    AUTH_FAILED,
+    PROTOCOL_INCOMPATIBLE,
+    TIMEOUT,
+    BIND_FAILED,
+    PORT_IN_USE,
+    NETWORK_UNREACHABLE,
+    IP_CHANGED,
+    CLIENT_ISOLATION_OR_VPN,
+    DISCOVERY_FAILED,
+    CANCELLED,
+    UNKNOWN;
+
+    fun userMessage(deviceName: String? = null): String {
+        val target = deviceName?.takeIf { it.isNotBlank() } ?: "Device"
+        return when (this) {
+            NONE -> ""
+            FIREWALL_BLOCKED -> "Firewall may be blocking Cross Control on $target."
+            DEVICE_OFFLINE -> "$target is currently unavailable. Make sure it is powered on and connected to the same network."
+            APP_CLOSED -> "$target is not running BitChord or Cross Control is disabled."
+            AUTH_FAILED -> "Authentication failed for $target. Pair again with the PIN."
+            PROTOCOL_INCOMPATIBLE -> "Incompatible Cross Control version. Update BitChord on both devices and try connecting again."
+            TIMEOUT -> "Cross Control connection timed out. A firewall or network configuration may be preventing the connection."
+            BIND_FAILED -> "Could not start the local Cross Control listener."
+            PORT_IN_USE -> "The Cross Control port is already in use by another application."
+            NETWORK_UNREACHABLE -> "Network is unreachable. Check your Wi-Fi or local network connection."
+            IP_CHANGED -> "$target's IP address changed. Re-discovering on the local network."
+            CLIENT_ISOLATION_OR_VPN -> "Unable to reach $target. Check for Wi-Fi client isolation, guest network restrictions, or VPN routing."
+            DISCOVERY_FAILED -> "Could not discover nearby devices on this network."
+            CANCELLED -> "Connection cancelled."
+            UNKNOWN -> "Couldn't reach $target. Check that both devices are on the same network."
+        }
+    }
+}
+
+@Serializable
 data class ConnectPlaybackState(
     val seq: Long = 0L,
     val queueSeq: Long = 0L,
@@ -139,13 +208,22 @@ data class ConnectPlaybackState(
     val volume: Float = 1f,
     val repeatMode: String = ConnectProtocol.REPEAT_OFF,
     val shuffle: Boolean = false,
+    val sessionId: String? = null,
+    val sessionEpoch: Long = 0L,
+    val ownerDeviceId: String? = null,
+    val isLive: Boolean = false,
 ) {
+    /** Returns [durationMs] if valid, falling back to [track.durationMs] when engine duration is not yet available. */
+    fun effectiveDurationMs(): Long =
+        durationMs.takeIf { it > 0L } ?: track?.durationMs?.takeIf { it > 0L } ?: 0L
+
     /** Extrapolates the current playhead on the server clock without requiring continuous polling. */
     fun positionAt(serverNowMs: Long): Long {
         if (!isPlaying || isLoading || buffering) return positionMs.coerceAtLeast(0L)
         val elapsed = (serverNowMs - anchorMs).coerceAtLeast(0L)
         val estimated = positionMs.coerceAtLeast(0L) + elapsed
-        return if (durationMs > 0L) estimated.coerceAtMost(durationMs) else estimated
+        val cap = effectiveDurationMs()
+        return if (cap > 0L) estimated.coerceAtMost(cap) else estimated
     }
 }
 
@@ -167,6 +245,12 @@ data class ConnectServerFrame(
     val queue: ConnectQueueState? = null,
     val error: String? = null,
     val message: String? = null,
+    val sessionId: String? = null,
+    val sessionEpoch: Long = 0L,
+    val protocolVersion: Int = ConnectProtocol.VERSION,
+    val commandId: String? = null,
+    val canReturnOutput: Boolean = false,
+    val controlsPeer: Boolean = false,
 )
 
 @Serializable
@@ -182,6 +266,10 @@ data class ConnectClientFrame(
     val index: Int? = null,
     val videoId: String? = null,
     val play: Boolean? = null,
+    val sessionId: String? = null,
+    val sessionEpoch: Long? = null,
+    val commandId: String? = null,
+    val protocolVersion: Int = ConnectProtocol.VERSION,
 ) {
     companion object {
         fun ping(clientMs: Long) = ConnectClientFrame(type = ConnectProtocol.FRAME_PING, clientMs = clientMs)
@@ -352,5 +440,27 @@ data class ConnectPairLink(
         }
 
         private const val HEX = "0123456789ABCDEF"
+    }
+}
+
+/** Resume only the output the user selected before the controller went away. */
+fun canRestoreRemoteOutput(
+    savedOutputId: String?, autoReconnect: Boolean, connectionState: CrossControlConnectionState,
+    locallyBusy: Boolean, hasIncomingController: Boolean,
+): Boolean = !savedOutputId.isNullOrBlank() && autoReconnect && !locallyBusy && !hasIncomingController &&
+    (connectionState == CrossControlConnectionState.DISCONNECTED || connectionState == CrossControlConnectionState.FAILED)
+
+/** An old inbound socket can overlap a new controller socket during an output move. */
+class IncomingOutputHandoff {
+    var pending: Boolean = false
+        private set
+
+    fun begin(controlsConnectingPeer: Boolean) { pending = controlsConnectingPeer }
+
+    fun accepts(action: String?, controllingRemote: Boolean): Boolean {
+        val transfer = action == ConnectProtocol.ACTION_LOAD_QUEUE || action == ConnectProtocol.ACTION_CLAIM_OUTPUT
+        if (controllingRemote && !(pending && transfer)) return false
+        if (transfer) pending = false
+        return true
     }
 }
