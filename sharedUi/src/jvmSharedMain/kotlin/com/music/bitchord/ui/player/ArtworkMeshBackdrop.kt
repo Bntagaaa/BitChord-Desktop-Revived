@@ -145,7 +145,6 @@ fun rememberFullArtworkBlurImage(
  * the reflected mesh this composable exists to avoid.
  */
 private const val FULL_BLUR_CROSSFADE_MS = 500
-private val ReduceTransparencySurface = Color(0xFF1E1E1E)
 
 @Composable
 fun FullArtworkBlurBackdrop(
@@ -153,7 +152,6 @@ fun FullArtworkBlurBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
 
     var shown by remember { mutableStateOf(image) }
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -183,45 +181,42 @@ fun FullArtworkBlurBackdrop(
         incoming = null
     }
 
-    val surfaceFallback = if (reduceDynamicBlur) ReduceTransparencySurface else FallbackBackdrop
-    Box(modifier = modifier.fillMaxSize().background(surfaceFallback)) {
-        if (!reduceDynamicBlur) {
-            shown?.let { bitmap ->
-                val painter = remember(bitmap) { BitmapPainter(bitmap) }
-                Image(
-                    painter = painter,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = 1.08f
-                        scaleY = 1.08f
-                    },
-                )
-            }
-            incoming?.let { bitmap ->
-                val painter = remember(bitmap) { BitmapPainter(bitmap) }
-                Image(
-                    painter = painter,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = 1.08f
-                        scaleY = 1.08f
-                        alpha = fade.value
-                    },
-                )
-            }
+    Box(modifier = modifier.fillMaxSize().background(FallbackBackdrop)) {
+        shown?.let { bitmap ->
+            val painter = remember(bitmap) { BitmapPainter(bitmap) }
+            Image(
+                painter = painter,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                },
+            )
+        }
+        incoming?.let { bitmap ->
+            val painter = remember(bitmap) { BitmapPainter(bitmap) }
+            Image(
+                painter = painter,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                    alpha = fade.value
+                },
+            )
+        }
 
-            // Light legibility scrim matching ArtworkMeshBackdrop so album colors stay bright.
-            Canvas(Modifier.fillMaxSize()) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.04f),
-                        0.55f to Color.Black.copy(alpha = 0.14f),
-                        1f to Color.Black.copy(alpha = 0.26f),
-                    ),
-                )
-            }
+        // Light legibility scrim matching ArtworkMeshBackdrop so album colors stay bright.
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.04f),
+                    0.55f to Color.Black.copy(alpha = 0.14f),
+                    1f to Color.Black.copy(alpha = 0.26f),
+                ),
+            )
         }
     }
 }
