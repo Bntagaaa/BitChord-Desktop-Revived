@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /** Exercise the real slot contents; a one-box control placeholder missed the overlap. */
 @OptIn(ExperimentalTestApi::class)
@@ -46,7 +47,10 @@ class DesktopLandscapePlayerTest {
 
     private fun verify(width: Int, height: Int, density: Float = 1f, reduceBlur: Boolean = true,
         verifyTrackChange: Boolean = false, verifyScroll: Boolean = true, verifyOutputMenu: Boolean = false,
-        verifyBestPart: Boolean = false) = runDesktopComposeUiTest(width = width, height = height) {
+        verifyBestPart: Boolean = false) = kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
+        val uiTest = createDesktopComposeUiTest(width = width, height = height)
+        uiTest.runTest {
+            with(uiTest) {
         mainClock.autoAdvance = false
         val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
         val host = object : PlayerHost by DesktopPlayerHost {
@@ -140,7 +144,7 @@ class DesktopLandscapePlayerTest {
                 mainClock.advanceTimeBy(500)
                 button.assertDoesNotExist()
                 runOnIdle { assertEquals(listOf(90_000L), bestPartSeeks) }
-                return@runDesktopComposeUiTest
+                return@runTest
             }
             if (verifyOutputMenu) {
                 val title = DesktopStrings["audio_output", "Audio output"]
@@ -176,7 +180,7 @@ class DesktopLandscapePlayerTest {
                 mainClock.advanceTimeBy(240)
                 menu.assertDoesNotExist()
                 runOnIdle { assertEquals(1, openedConnect) }
-                return@runDesktopComposeUiTest
+                return@runTest
             }
             val artwork = onNodeWithTag("landscape-artwork").getUnclippedBoundsInRoot()
             val header = onNodeWithTag("landscape-track-header").getUnclippedBoundsInRoot()
@@ -254,7 +258,7 @@ class DesktopLandscapePlayerTest {
                 onNodeWithText("Landscape Track A").assertDoesNotExist()
                 onNodeWithText("Test Artist").assertDoesNotExist()
                 assertEquals(viewport, onNodeWithTag("landscape-lyrics-viewport").getUnclippedBoundsInRoot())
-                return@runDesktopComposeUiTest
+                return@runTest
             }
 
             onNodeWithTag("landscape-lyrics-frame").performMouseInput { enter(center) }
@@ -347,7 +351,30 @@ class DesktopLandscapePlayerTest {
             if (verifyOutputMenu) DesktopPlayerHost.onOpenConnect = previousOpenConnect
             previewArtwork?.delete()
         }
+            }
+        }
     }
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun createDesktopComposeUiTest(width: Int, height: Int): DesktopComposeUiTest {
+    val ctor = DesktopComposeUiTest::class.java.constructors.first {
+        it.parameterCount >= 8 &&
+            it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+            it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+            it.parameterTypes[it.parameterCount - 2] == Int::class.javaPrimitiveType
+    }
+    val args = arrayOfNulls<Any?>(ctor.parameterCount)
+    args[0] = width
+    args[1] = height
+    args[2] = null
+    args[3] = null
+    args[4] = 0L
+    args[5] = null
+    if (ctor.parameterCount >= 9) args[6] = false
+    args[ctor.parameterCount - 2] = 0b1111100
+    args[ctor.parameterCount - 1] = null
+    return ctor.newInstance(*args) as DesktopComposeUiTest
 }
 
 internal fun saveLandscapePlayerScreenshot(bitmap: androidx.compose.ui.graphics.ImageBitmap, name: String) {
