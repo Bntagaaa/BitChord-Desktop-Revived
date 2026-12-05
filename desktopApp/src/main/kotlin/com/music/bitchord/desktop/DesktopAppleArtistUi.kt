@@ -64,10 +64,17 @@ internal val DesktopAppleSecondary = Color(0xFFAAAAAD)
  * into the range that stays a ground rather than a glare. With nothing to keep,
  * the plain surface comes back.
  */
-internal fun appleArtistWash(argb: Int?): Color {
-    if (argb == null) return DesktopSurface
+internal fun appleArtistWash(
+    argb: Int?,
+    isLightTheme: Boolean = DesktopTheme.isLight,
+    fallbackSurface: Color = DesktopSurface,
+): Color {
+    val darkFallback = if (isLightTheme) Color(0xFF18181A) else fallbackSurface
+    if (argb == null) return darkFallback
     val hsl = FloatArray(3).also { com.music.bitchord.ui.graphics.ColorUtils.colorToHSL(argb, it) }
-    if (hsl[1] < 0.08f) return DesktopSurface
+    if (hsl[1] < 0.08f) {
+        return if (hsl[2] <= 0.16f && !isLightTheme) Color(argb) else darkFallback
+    }
     hsl[1] = hsl[1].coerceIn(0.30f, 0.65f)
     hsl[2] = hsl[2].coerceIn(0.08f, 0.18f)
     return Color(com.music.bitchord.ui.graphics.ColorUtils.HSLToColor(hsl))

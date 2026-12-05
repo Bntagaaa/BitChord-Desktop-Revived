@@ -1,25 +1,106 @@
 package com.music.bitchord.desktop
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal data class OpaqueBounds(
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int,
+)
+
+internal fun computeOpaqueBounds(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    alphaThreshold: Int = 12,
+): OpaqueBounds {
+    if (width <= 0 || height <= 0 || pixels.size < width * height) {
+        return OpaqueBounds(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
+    }
+    var minX = width
+    var minY = height
+    var maxX = -1
+    var maxY = -1
+    for (y in 0 until height) {
+        val rowOffset = y * width
+        for (x in 0 until width) {
+            val alpha = (pixels[rowOffset + x] ushr 24) and 0xFF
+            if (alpha > alphaThreshold) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+        }
+    }
+    if (maxX < minX || maxY < minY) {
+        return OpaqueBounds(0, 0, width, height)
+    }
+    return OpaqueBounds(
+        left = minX,
+        top = minY,
+        width = maxX - minX + 1,
+        height = maxY - minY + 1,
+    )
+}
+
 /**
- * Revived's original full-bleed Apple artist art + logo fallbacks.
- *
- * Kept separate from Continued's metadata repository so a missing motion video
- * always shows a wide Apple still, then YouTube Music artwork. Never render a
- * circular portrait-only artist header.
+ * Scales an artist wordmark proportionally inside ([maxBoxWidthDp], [maxBoxHeightDp]) using its
+ * trimmed opaque bounds so wide horizontal pill logos stay compact while tall monograms keep balanced height.
  */
-@androidx.compose.runtime.Composable
+internal fun computeAppleLogoDisplaySize(
+    trimmedWidth: Int,
+    trimmedHeight: Int,
+    maxBoxWidthDp: Float,
+    maxBoxHeightDp: Float,
+): Pair<Float, Float> {
+    val safeW = trimmedWidth.coerceAtLeast(1).toFloat()
+    val safeH = trimmedHeight.coerceAtLeast(1).toFloat()
+    val aspect = safeW / safeH
+    val safeMaxW = maxBoxWidthDp.coerceAtLeast(1f)
+    val safeMaxH = maxBoxHeightDp.coerceAtLeast(1f)
+    val widthDp = minOf(safeMaxW, safeMaxH * aspect)
+    val heightDp = widthDp / aspect
+    return widthDp to heightDp
+}
+
+private data class ResolvedArtistLogo(
+    val bitmap: ImageBitmap? = null,
+    val bounds: OpaqueBounds? = null,
+    val isSignature: Boolean = false,
+    val settled: Boolean = false,
+)
+
+/**
+ * Revived's full-bleed Apple artist still + YouTube Music artwork fallback.
+ */
+@Composable
 internal fun DesktopAppleArtistHero(
     fallbackUrl: String?,
     appleUrl: String?,
     fallbackPx: Int,
-    modifier: androidx.compose.ui.Modifier,
+    modifier: Modifier,
 ) {
-    val appleBitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+    val appleBitmap by produceState<ImageBitmap?>(
         initialValue = null,
         key1 = appleUrl,
     ) {
@@ -29,10 +110,10 @@ internal fun DesktopAppleArtistHero(
     }
     DesktopArtwork(fallbackUrl, modifier, px = fallbackPx)
     if (appleBitmap != null) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.graphics.painter.BitmapPainter(appleBitmap!!),
+        Image(
+            painter = BitmapPainter(appleBitmap!!),
             contentDescription = null,
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            contentScale = ContentScale.Crop,
             modifier = modifier,
         )
     }
@@ -42,24 +123,60 @@ internal fun DesktopAppleArtistHero(
 internal fun DesktopAppleArtistLogo(
     url: String?,
     contentDescription: String,
-    modifier: androidx.compose.ui.Modifier,
+    modifier: Modifier = Modifier,
+    artistName: String = contentDescription,
+    maxBoxWidthDp: Float = 256f,
+    maxBoxHeightDp: Float = 100f,
     fallback: @Composable () -> Unit,
 ) {
-    val bitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = null,
+    val resolved by produceState(
+        initialValue = ResolvedArtistLogo(settled = url.isNullOrBlank()),
         key1 = url,
+        key2 = artistName,
     ) {
-        value = if (url.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+        value = ResolvedArtistLogo(settled = url.isNullOrBlank())
+        val loaded = if (url.isNullOrBlank()) null else withContext(Dispatchers.IO) {
             DesktopArtworkCache.load(url)
         }
+        if (loaded != null) {
+            val bounds = withContext(Dispatchers.Default) {
+                val pixels = IntArray(loaded.width * loaded.height)
+                loaded.readPixels(pixels, 0, 0, loaded.width, loaded.height)
+                computeOpaqueBounds(pixels, loaded.width, loaded.height)
+            }
+            value = ResolvedArtistLogo(bitmap = loaded, bounds = bounds, isSignature = false, settled = true)
+            return@produceState
+        }
+        val sig = if (artistName.isNotBlank()) DesktopArtistSignatures.signatureFor(artistName) else null
+        if (sig != null) {
+            val bounds = withContext(Dispatchers.Default) {
+                val pixels = IntArray(sig.width * sig.height)
+                sig.readPixels(pixels, 0, 0, sig.width, sig.height)
+                computeOpaqueBounds(pixels, sig.width, sig.height)
+            }
+            value = ResolvedArtistLogo(bitmap = sig, bounds = bounds, isSignature = true, settled = true)
+            return@produceState
+        }
+        value = ResolvedArtistLogo(settled = true)
     }
-    if (bitmap != null) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.graphics.painter.BitmapPainter(bitmap!!),
+
+    val bitmap = resolved.bitmap
+    val bounds = resolved.bounds
+    if (bitmap != null && bounds != null) {
+        val (w, h) = computeAppleLogoDisplaySize(bounds.width, bounds.height, maxBoxWidthDp, maxBoxHeightDp)
+        Image(
+            painter = BitmapPainter(
+                image = bitmap,
+                srcOffset = IntOffset(bounds.left, bounds.top),
+                srcSize = IntSize(bounds.width, bounds.height),
+            ),
             contentDescription = contentDescription,
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = modifier,
+            contentScale = ContentScale.Fit,
+            colorFilter = if (resolved.isSignature) ColorFilter.tint(Color.White, BlendMode.SrcIn) else null,
+            modifier = modifier.size(w.dp, h.dp),
         )
+    } else if (!resolved.settled) {
+        Spacer(Modifier.height(64.dp))
     } else {
         fallback()
     }
