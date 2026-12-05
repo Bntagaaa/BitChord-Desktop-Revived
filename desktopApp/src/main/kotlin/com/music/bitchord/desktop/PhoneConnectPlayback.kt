@@ -890,6 +890,18 @@ internal object PhoneConnectController {
         if (!_state.value.connected) probeSavedPhones()
     }
 
+    internal fun onPeerHandoffToPhone(deviceId: String) {
+        if (serviceRef == null) return
+        if (_state.value.connected || _state.value.connectionState.isInProgress) return
+        if (DesktopConnectHost.state.value.connectedClients.isNotEmpty()) return
+        scope.launch(Dispatchers.Swing) {
+            if (serviceRef?.engine?.playingOrStarting == true) return@launch
+            if (_state.value.connected || _state.value.connectionState.isInProgress) return@launch
+            if (DesktopConnectHost.state.value.connectedClients.isNotEmpty()) return@launch
+            connect(deviceId, isReconnect = true)
+        }
+    }
+
     fun clearError() {
         _state.update { it.copy(error = null) }
     }

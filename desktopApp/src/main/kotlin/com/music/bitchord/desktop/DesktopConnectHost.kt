@@ -666,6 +666,7 @@ internal class DesktopConnectServer(
                         "Encrypted v2 connection established from ${client.clientName} ($remoteHost)",
                         sessionId = sessionId,
                     )
+                    var handedOffToPeer = false
                     try {
                         val now = System.currentTimeMillis()
                         val controlled = controlledDeviceId()
@@ -698,6 +699,8 @@ internal class DesktopConnectServer(
                                 ?: continue
                             handleClientMessage(active, message)
                         }
+                        val reason = runCatching { closeReason.await() }.getOrNull()
+                        handedOffToPeer = reason?.message == "handoff_to_phone" && active.returnDeviceId != null
                     } catch (_: CancellationException) {
                         // Normal shutdown
                     } catch (error: Exception) {
@@ -710,7 +713,11 @@ internal class DesktopConnectServer(
                     } finally {
                         if (sessions.remove(sessionId, active)) {
                             publishConnectedClients()
-                            PhoneConnectController.refreshPeerReachability()
+                            if (handedOffToPeer && active.returnDeviceId != null) {
+                                PhoneConnectController.onPeerHandoffToPhone(active.returnDeviceId)
+                            } else {
+                                PhoneConnectController.refreshPeerReachability()
+                            }
                             CrossControlLog.record(
                                 CrossControlLog.CAT_SESSION,
                                 "Session closed for ${client.clientName}",
