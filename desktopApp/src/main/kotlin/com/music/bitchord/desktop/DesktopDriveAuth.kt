@@ -1,18 +1,17 @@
 package com.music.bitchord.desktop
 
-import com.sun.net.httpserver.HttpServer
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.awt.Desktop
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -92,37 +91,11 @@ internal object DesktopDriveAuth {
             MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(StandardCharsets.US_ASCII)),
         )
         val state = randomUrlSafe(24)
-        val codeFuture = CompletableDeferred<Result<String>>()
-
-        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
-        val port = server.address.port
-        val redirectUri = "http://127.0.0.1:$port/callback"
-
-        server.createContext("/callback") { exchange ->
-            val params = parseQuery(exchange.requestURI.rawQuery.orEmpty())
-            val error = params["error"]
-            val returnedState = params["state"]
-            val code = params["code"]
-            val html = when {
-                error != null -> {
-                    codeFuture.complete(Result.failure(IllegalStateException("Google sign-in cancelled ($error)")))
-                    "<html><body><h3>Sign-in cancelled</h3><p>You can close this tab and return to BitChord.</p></body></html>"
-                }
-                returnedState != state || code.isNullOrBlank() -> {
-                    codeFuture.complete(Result.failure(IllegalStateException("Invalid OAuth callback state")))
-                    "<html><body><h3>Sign-in failed</h3><p>Invalid response. Please try again in BitChord.</p></body></html>"
-                }
-                else -> {
-                    codeFuture.complete(Result.success(code))
-                    "<html><body><h3>Signed in to BitChord</h3><p>You can close this tab and return to BitChord.</p></body></html>"
-                }
-            }
-            val bytes = html.toByteArray(StandardCharsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "text/html; charset=UTF-8")
-            exchange.sendResponseHeaders(200, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
+        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress()).apply {
+            soTimeout = 180_000
         }
-        server.start()
+        val port = server.localPort
+        val redirectUri = "http://127.0.0.1:$port/callback"
 
         try {
             val authUri = buildString {
@@ -142,12 +115,58 @@ internal object DesktopDriveAuth {
             }
             onAuthUrl(authUri)
             openBrowser(authUri)
-            val codeResult = withTimeoutOrNull(180_000L) { codeFuture.await() }
-                ?: error("Timed out waiting for Google sign-in in your browser")
-            val code = codeResult.getOrThrow()
+
+            val code = waitForOAuthCallback(server, state)
             exchangeCode(cid, clientSecret(), code, verifier, redirectUri, accountHint)
         } finally {
-            server.stop(0)
+            runCatching { server.close() }
+        }
+    }
+
+    private fun waitForOAuthCallback(server: ServerSocket, expectedState: String): String {
+        val deadline = System.currentTimeMillis() + 180_000L
+        while (true) {
+            val remaining = (deadline - System.currentTimeMillis()).toInt()
+            if (remaining <= 0) error("Timed out waiting for Google sign-in in your browser")
+            server.soTimeout = remaining
+            val socket = runCatching { server.accept() }.getOrElse {
+                error("Timed out waiting for Google sign-in in your browser")
+            }
+            socket.use { s ->
+                val reader = BufferedReader(InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8))
+                val requestLine = reader.readLine().orEmpty()
+                val target = requestLine.split(' ').getOrNull(1).orEmpty()
+                // Ignore browser favicon or preflight requests.
+                if (!target.startsWith("/callback")) {
+                    val body = "Not found"
+                    val resp = "HTTP/1.1 404 Not Found\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                    s.getOutputStream().write(resp.toByteArray(StandardCharsets.UTF_8))
+                    s.getOutputStream().flush()
+                    return@use
+                }
+                val query = target.substringAfter('?', "")
+                val params = parseQuery(query)
+                val error = params["error"]
+                val returnedState = params["state"]
+                val code = params["code"]
+                val html = when {
+                    error != null ->
+                        "<html><body><h3>Sign-in cancelled</h3><p>You can close this tab and return to BitChord.</p></body></html>"
+                    returnedState != expectedState || code.isNullOrBlank() ->
+                        "<html><body><h3>Sign-in failed</h3><p>Invalid response. Please try again in BitChord.</p></body></html>"
+                    else ->
+                        "<html><body><h3>Signed in to BitChord</h3><p>You can close this tab and return to BitChord.</p></body></html>"
+                }
+                val bodyBytes = html.toByteArray(StandardCharsets.UTF_8)
+                val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: ${bodyBytes.size}\r\nConnection: close\r\n\r\n"
+                s.getOutputStream().write(headers.toByteArray(StandardCharsets.UTF_8))
+                s.getOutputStream().write(bodyBytes)
+                s.getOutputStream().flush()
+
+                if (error != null) error("Google sign-in cancelled ($error)")
+                if (returnedState != expectedState || code.isNullOrBlank()) error("Invalid OAuth callback state")
+                return code
+            }
         }
     }
 

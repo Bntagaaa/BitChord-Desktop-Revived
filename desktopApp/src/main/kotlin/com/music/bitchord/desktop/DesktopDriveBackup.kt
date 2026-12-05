@@ -165,7 +165,7 @@ internal object DesktopDriveBackup {
                 signedIn(token)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 _result.value = Result.Failed(e.message ?: e.javaClass.simpleName, restoring = false)
             } finally {
                 _authUrl.value = null
