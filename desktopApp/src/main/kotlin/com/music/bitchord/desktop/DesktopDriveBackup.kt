@@ -3,6 +3,7 @@ package com.music.bitchord.desktop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +103,11 @@ internal object DesktopDriveBackup {
     private val _signingIn = MutableStateFlow(false)
     val signingIn: StateFlow<Boolean> = _signingIn.asStateFlow()
 
+    private val _authUrl = MutableStateFlow<String?>(null)
+    val authUrl: StateFlow<String?> = _authUrl.asStateFlow()
+
+    private var signInJob: Job? = null
+
     private var initialized = false
 
     fun init() {
@@ -145,13 +151,16 @@ internal object DesktopDriveBackup {
 
     fun signIn() {
         if (_signingIn.value) return
-        scope.launch {
+        signInJob = scope.launch {
             _signingIn.value = true
+            _authUrl.value = null
             try {
                 val hint = _settings.value.account
                 val token = when (val existing = DesktopDriveAuth.authorize(hint)) {
                     is DesktopDriveAuth.Outcome.Granted -> existing.accessToken
-                    is DesktopDriveAuth.Outcome.NeedsConsent -> DesktopDriveAuth.signInInteractive(hint)
+                    is DesktopDriveAuth.Outcome.NeedsConsent -> DesktopDriveAuth.signInInteractive(hint) { url ->
+                        _authUrl.value = url
+                    }
                 }
                 signedIn(token)
             } catch (e: CancellationException) {
@@ -159,9 +168,17 @@ internal object DesktopDriveBackup {
             } catch (e: Exception) {
                 _result.value = Result.Failed(e.message ?: e.javaClass.simpleName, restoring = false)
             } finally {
+                _authUrl.value = null
                 _signingIn.value = false
             }
         }
+    }
+
+    fun cancelSignIn() {
+        signInJob?.cancel()
+        signInJob = null
+        _authUrl.value = null
+        _signingIn.value = false
     }
 
     private suspend fun signedIn(token: String) {

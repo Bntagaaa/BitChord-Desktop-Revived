@@ -45,6 +45,8 @@ internal fun DesktopDriveBackupPage(
     val devices by DesktopDriveBackup.devices.collectAsState()
     val result by DesktopDriveBackup.result.collectAsState()
     val signingIn by DesktopDriveBackup.signingIn.collectAsState()
+    val authUrl by DesktopDriveBackup.authUrl.collectAsState()
+    var copiedSignInLink by remember { mutableStateOf(false) }
 
     var showDisconnectConfirm by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -88,11 +90,36 @@ internal fun DesktopDriveBackupPage(
                     if (settings.account == null) {
                         DesktopSettingsRow(
                             if (signingIn) "Waiting for browser sign-in…" else "Connect Google Drive",
-                            subtitle = "Back up settings and sync Replay across your devices",
+                            subtitle = if (signingIn) {
+                                "Finish signing in with your browser, or copy the sign-in link below"
+                            } else {
+                                "Back up settings and sync Replay across your devices"
+                            },
                             icon = DesktopIcons.Settings.Account,
                             enabled = DesktopDriveAuth.isConfigured() && !signingIn,
-                            onClick = { DesktopDriveBackup.signIn() },
+                            onClick = {
+                                copiedSignInLink = false
+                                DesktopDriveBackup.signIn()
+                            },
                         )
+                        if (signingIn) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 52.dp, end = 16.dp, bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                authUrl?.let { url ->
+                                    TextButton(onClick = {
+                                        DesktopExternalLinks.copy(url)
+                                        copiedSignInLink = true
+                                    }) {
+                                        Text(if (copiedSignInLink) "Copied link" else "Copy sign-in link")
+                                    }
+                                }
+                                TextButton(onClick = { DesktopDriveBackup.cancelSignIn() }) {
+                                    Text("Cancel")
+                                }
+                            }
+                        }
                     } else {
                         DesktopSettingsRow(
                             settings.accountName?.takeIf(String::isNotBlank) ?: settings.account!!,

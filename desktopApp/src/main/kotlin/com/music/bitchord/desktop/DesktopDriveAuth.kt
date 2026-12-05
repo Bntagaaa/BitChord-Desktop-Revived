@@ -81,7 +81,10 @@ internal object DesktopDriveAuth {
         refreshAccessToken(refresh, account) ?: Outcome.NeedsConsent
     }
 
-    suspend fun signInInteractive(accountHint: String? = null): String = withContext(Dispatchers.IO) {
+    suspend fun signInInteractive(
+        accountHint: String? = null,
+        onAuthUrl: (String) -> Unit = {},
+    ): String = withContext(Dispatchers.IO) {
         val cid = clientId().takeIf(String::isNotBlank)
             ?: error("Google Drive OAuth client ID is not configured in this build")
         val verifier = randomUrlSafe(64)
@@ -137,6 +140,7 @@ internal object DesktopDriveAuth {
                     append("&login_hint=").append(enc(accountHint))
                 }
             }
+            onAuthUrl(authUri)
             openBrowser(authUri)
             val codeResult = withTimeoutOrNull(180_000L) { codeFuture.await() }
                 ?: error("Timed out waiting for Google sign-in in your browser")
@@ -299,10 +303,35 @@ internal object DesktopDriveAuth {
         "${PREF_REFRESH_FALLBACK}_${account ?: "default"}"
 
     private fun openBrowser(url: String) {
+        val os = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT)
+        if ("linux" in os) {
+            val launched = listOf(listOf("xdg-open", url), listOf("gio", "open", url)).any { cmd ->
+                runCatching {
+                    val pb = ProcessBuilder(cmd)
+                    val env = pb.environment()
+                    listOf(
+                        "APPIMAGE",
+                        "APPDIR",
+                        "OWD",
+                        "ARGV0",
+                        "LD_LIBRARY_PATH",
+                        "LD_PRELOAD",
+                        "LD_AUDIT",
+                        "QT_PLUGIN_PATH",
+                        "GIO_MODULE_DIR",
+                    ).forEach(env::remove)
+                    pb.redirectInput(ProcessBuilder.Redirect.DISCARD)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .start()
+                    true
+                }.getOrDefault(false)
+            }
+            if (launched) return
+        }
         if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
             if (runCatching { Desktop.getDesktop().browse(URI(url)) }.isSuccess) return
         }
-        val os = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT)
         val cmd = when {
             "mac" in os -> listOf("open", url)
             "win" in os -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
