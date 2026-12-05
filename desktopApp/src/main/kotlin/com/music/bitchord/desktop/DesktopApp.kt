@@ -7243,7 +7243,7 @@ private fun DesktopArtistPage(
                                         val heroHeight = if (circular) {
                                             if (maxWidth < 650.dp) 392.dp else 446.dp
                                         } else {
-                                            (maxWidth / 2.02f).coerceIn(500.dp, 720.dp)
+                                            (maxWidth / 1.72f).coerceIn(580.dp, 820.dp)
                                         }
                                         DesktopArtistBanner(
                                             fallbackUrl = artist.thumbnailUrl,
@@ -7440,114 +7440,112 @@ private fun DesktopArtistBanner(
                 ),
             )
         } else {
+            val heroHaze = remember { HazeState() }
             val stillGround = if (letterboxFeather && videoAspect != null && videoAspect >= 2.35f) {
                 Color.Black
             } else {
                 background
             }
-            Box(Modifier.matchParentSize().background(stillGround))
-            if (!letterboxFeather || (appleArt?.wideVideoUrl == null && appleArt?.squareVideoUrl != null)) {
-                DesktopAppleArtistHero(
-                    fallbackUrl = fallbackUrl,
-                    appleUrl = appleArt?.heroUrl,
-                    fallbackPx = HEADER_ART_PX,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
-                )
-            }
+            Box(Modifier.matchParentSize().hazeSource(heroHaze)) {
+                Box(Modifier.matchParentSize().background(stillGround))
+                if (!letterboxFeather || (appleArt?.wideVideoUrl == null && appleArt?.squareVideoUrl != null)) {
+                    DesktopAppleArtistHero(
+                        fallbackUrl = fallbackUrl,
+                        appleUrl = appleArt?.heroUrl,
+                        fallbackPx = HEADER_ART_PX,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
+                    )
+                }
 
-            motionUrl?.let { url ->
-                if (letterboxFeather) {
-                    val isSquareOnly = appleArt?.wideVideoUrl == null && appleArt?.squareVideoUrl != null
-                    val insetModifier = if (isSquareOnly) {
-                        Modifier
-                            .align(Alignment.Center)
-                            .fillMaxHeight(0.86f)
-                            .aspectRatio(1f)
+                motionUrl?.let { url ->
+                    if (letterboxFeather) {
+                        val isSquareOnly = appleArt?.wideVideoUrl == null && appleArt?.squareVideoUrl != null
+                        val insetModifier = if (isSquareOnly) {
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxHeight(0.86f)
+                                .aspectRatio(1f)
+                        } else {
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth()
+                                .padding(horizontal = if (compact) 20.dp else 56.dp, vertical = 28.dp)
+                                .fillMaxHeight()
+                        }
+                        DesktopContinuedArtistMotionView(
+                            url = url,
+                            modifier = insetModifier
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            0.08f to Color.White,
+                                            0.92f to Color.White,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                    drawRect(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.10f to Color.White,
+                                            0.86f to Color.White,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                },
+                            fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
+                            maxEdge = 1440,
+                            contentScale = ContentScale.Fit,
+                            publishBackdrop = false,
+                            onVideoSize = { videoSize = it },
+                        )
                     } else {
-                        Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .padding(horizontal = if (compact) 20.dp else 56.dp, vertical = 28.dp)
-                            .fillMaxHeight()
+                        DesktopContinuedArtistMotionView(
+                            url = url,
+                            modifier = Modifier.matchParentSize(),
+                            fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
+                            maxEdge = 1440,
+                            contentScale = ContentScale.Crop,
+                            publishBackdrop = false,
+                            onVideoSize = { videoSize = it },
+                        )
                     }
-                    DesktopContinuedArtistMotionView(
-                        url = url,
-                        modifier = insetModifier
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    Brush.horizontalGradient(
-                                        0f to Color.Transparent,
-                                        0.08f to Color.White,
-                                        0.92f to Color.White,
-                                        1f to Color.Transparent,
-                                    ),
-                                    blendMode = BlendMode.DstIn,
-                                )
-                                drawRect(
-                                    Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        0.10f to Color.White,
-                                        0.86f to Color.White,
-                                        1f to Color.Transparent,
-                                    ),
-                                    blendMode = BlendMode.DstIn,
-                                )
-                            },
-                        fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
-                        maxEdge = 640,
-                        contentScale = ContentScale.Fit,
-                        publishBackdrop = false,
-                        onVideoSize = { videoSize = it },
-                    )
-                } else {
-                    DesktopContinuedArtistMotionView(
-                        url = url,
-                        modifier = Modifier.matchParentSize(),
-                        fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
-                        maxEdge = 640,
-                        contentScale = ContentScale.Crop,
-                        publishBackdrop = false,
-                        onVideoSize = { videoSize = it },
-                    )
                 }
             }
 
-            // Smooth Apple-style bottom blur & multi-stop gradient fade so motion dissolves cleanly
-            // into the adaptive dark wash with zero hard horizontal seam.
+            // Live Apple-style bottom blur over the playing video frames (only behind the lower
+            // ~30% where the logo & controls sit, keeping the upper motion crisp and wide).
             if (!reducedBlur && !letterboxFeather) {
-                DesktopAppleArtistHero(
-                    fallbackUrl = fallbackUrl,
-                    appleUrl = appleArt?.heroUrl,
-                    fallbackPx = HEADER_ART_PX,
-                    modifier = Modifier
+                Box(
+                    Modifier
                         .matchParentSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.60f to Color.Transparent,
-                                    1f to Color.White,
-                                ),
-                                blendMode = BlendMode.DstIn,
+                        .hazeEffect(state = heroHaze) {
+                            blurEnabled = true
+                            backgroundColor = background
+                            blurRadius = 32.dp
+                            tints = listOf(HazeTint(background.copy(alpha = 0.22f)))
+                            mask = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.68f to Color.Transparent,
+                                0.86f to Color.White.copy(alpha = 0.72f),
+                                1f to Color.White,
                             )
-                        }
-                        .blur(28.dp),
+                        },
                 )
             }
             Box(
                 Modifier.matchParentSize().background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.38f to Color.Transparent,
-                        0.56f to background.copy(alpha = 0.16f),
-                        0.72f to background.copy(alpha = 0.50f),
-                        0.86f to background.copy(alpha = 0.84f),
+                        0.66f to Color.Transparent,
+                        0.78f to background.copy(alpha = 0.30f),
+                        0.90f to background.copy(alpha = 0.76f),
                         1f to background,
                     ),
                 ),
