@@ -44,8 +44,8 @@ object ConnectSecureChannel {
         private val sendMutex = Mutex()
 
         suspend fun sendEncrypted(plaintextJson: String) {
-            val encrypted = cipher.encryptString(plaintextJson)
             sendMutex.withLock {
+                val encrypted = cipher.encryptString(plaintextJson)
                 raw.send(Frame.Binary(true, encrypted))
             }
         }

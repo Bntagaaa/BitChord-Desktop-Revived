@@ -800,7 +800,13 @@ internal object PhoneConnectController {
         reconnectJob?.cancel()
     }
 
-    internal fun returnDevice(clientId: String, advertised: String?, reverse: Boolean, address: String): String? =
+    internal fun returnDevice(
+        clientId: String,
+        advertised: String?,
+        reverse: Boolean,
+        address: String,
+        peerFingerprint: String? = null,
+    ): String? =
         synchronized(lock) {
             savedPhones.values.firstOrNull {
                 if (reverse) {
@@ -808,7 +814,10 @@ internal object PhoneConnectController {
                 } else if (advertised != null) {
                     it.deviceId == advertised && (it.pairedClientId == clientId || it.pairedClientId == null)
                 } else {
-                    it.pairedClientId == clientId
+                    it.pairedClientId == clientId ||
+                        (!peerFingerprint.isNullOrBlank() &&
+                            it.identityFingerprint.isNotBlank() &&
+                            ConnectCrypto.constantTimeEquals(it.identityFingerprint, peerFingerprint))
                 }
             }?.deviceId
         }

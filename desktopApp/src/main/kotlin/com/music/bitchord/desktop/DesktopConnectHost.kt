@@ -406,8 +406,7 @@ internal class DesktopConnectServer(
             queue = rawQueue,
         )
         val stateFrame = buildStateFrame(bumpSeq = true)
-        broadcast(queueFrame)
-        broadcast(stateFrame)
+        broadcast(queueFrame, stateFrame)
     }
 
     private fun startHeartbeat() {
@@ -625,7 +624,13 @@ internal class DesktopConnectServer(
                     }
                     val sessionId = UUID.randomUUID().toString()
                     val epoch = sessionEpochCounter.incrementAndGet()
-                    val routeId = PhoneConnectController.returnDevice(client.clientId, receiverId, authenticatedIsReverse, remoteHost)
+                    val routeId = PhoneConnectController.returnDevice(
+                        clientId = client.clientId,
+                        advertised = receiverId,
+                        reverse = authenticatedIsReverse,
+                        address = remoteHost,
+                        peerFingerprint = handshake.clientFingerprint,
+                    )
                     val active = ActiveSession(
                         returnDeviceId = routeId,
                         info = ConnectConnectedClient(
@@ -663,11 +668,14 @@ internal class DesktopConnectServer(
                     )
                     try {
                         val now = System.currentTimeMillis()
-                        active.handoff.begin(active.returnDeviceId != null && controlledDeviceId() == active.returnDeviceId)
+                        val controlled = controlledDeviceId()
+                        val controlsConnectingPeer = controlled != null &&
+                            (active.returnDeviceId == controlled || active.returnDeviceId == null)
+                        active.handoff.begin(controlsConnectingPeer)
                         val welcome = ConnectServerFrame(
                             type = ConnectProtocol.FRAME_WELCOME,
                             canReturnOutput = active.returnDeviceId != null,
-                            controlsPeer = active.returnDeviceId != null && PhoneConnectController.state.value.connectedDeviceId == active.returnDeviceId,
+                            controlsPeer = controlsConnectingPeer,
                             deviceId = deviceId,
                             deviceName = deviceName,
                             serverMs = now,
@@ -884,11 +892,14 @@ internal class DesktopConnectServer(
             ownerDeviceId = deviceId,
         )
 
-    private fun broadcast(frame: ConnectServerFrame) {
-        val encoded = json.encodeToString(frame)
+    private fun broadcast(vararg frames: ConnectServerFrame) {
+        if (frames.isEmpty()) return
+        val payloads = frames.map { json.encodeToString(it) }
         sessions.values.forEach { active ->
             scope.launch {
-                sendRaw(active, encoded)
+                for (encoded in payloads) {
+                    sendRaw(active, encoded)
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.music.bitchord.data.connect
 
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -157,5 +158,54 @@ class ConnectSecurityTest {
         assertFalse(ConnectCrypto.isValidPin("12345a"))
         val generated = ConnectCrypto.generatePin()
         assertTrue(ConnectCrypto.isValidPin(generated))
+    }
+
+    @Test
+    fun concurrentSendEncryptedPreservesStrictSequenceOrdering() = kotlinx.coroutines.runBlocking {
+        val clientEph = ConnectCrypto.generateEcKeyPair()
+        val hostEph = ConnectCrypto.generateEcKeyPair()
+        val secret = ConnectCrypto.ecdhSharedSecret(clientEph.private, hostEph.public.encoded)
+        val transcript = ConnectCrypto.sha256("concurrent-order-test".toByteArray())
+        val keys = ConnectCrypto.deriveSessionKeys(secret, transcript)
+
+        val outgoing = kotlinx.coroutines.channels.Channel<io.ktor.websocket.Frame>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val incoming = kotlinx.coroutines.channels.Channel<io.ktor.websocket.Frame>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val fakeWs = object : io.ktor.websocket.WebSocketSession {
+            override val coroutineContext = kotlin.coroutines.EmptyCoroutineContext
+            override val incoming: kotlinx.coroutines.channels.ReceiveChannel<io.ktor.websocket.Frame> = incoming
+            override val outgoing: kotlinx.coroutines.channels.SendChannel<io.ktor.websocket.Frame> = outgoing
+            override val extensions: List<io.ktor.websocket.WebSocketExtension<*>> = emptyList()
+            override var masking: Boolean = false
+            override var maxFrameSize: Long = Long.MAX_VALUE
+            override suspend fun flush() {}
+            @Deprecated("Deprecated in Ktor")
+            override fun terminate() {}
+        }
+
+        val sender = ConnectSecureChannel.SecureSession(fakeWs, ConnectCrypto.SessionCipher(keys, isClient = true))
+        val receiverCipher = ConnectCrypto.SessionCipher(keys, isClient = false)
+
+        // Launch 32 coroutines on Dispatchers.Default sending 20 frames each concurrently (640 frames total).
+        val jobs = kotlinx.coroutines.coroutineScope {
+            (0 until 32).map { worker ->
+                launch(kotlinx.coroutines.Dispatchers.Default) {
+                    repeat(20) { idx ->
+                        sender.sendEncrypted("""{"w":$worker,"i":$idx}""")
+                    }
+                }
+            }
+        }
+        jobs.forEach { it.join() }
+        outgoing.close()
+
+        var count = 0
+        for (frame in outgoing) {
+            val bytes = (frame as io.ktor.websocket.Frame.Binary).data
+            // Must never throw Out-of-order or replayed frame!
+            val plain = receiverCipher.decryptString(bytes)
+            assertTrue(plain.startsWith("{\"w\":"))
+            count++
+        }
+        assertEquals(640, count)
     }
 }
