@@ -385,6 +385,9 @@ internal val LocalDesktopShelfEndInset = staticCompositionLocalOf<() -> Int> { {
 /** How much a page's scrollable should keep clear of the floating bars. */
 private val LocalDesktopBottomInset = staticCompositionLocalOf { 0.dp }
 
+/** Measured height of the floating mini-player dock at the bottom of the viewport (0.dp when disabled). */
+private val LocalDesktopFloatingPlayerHeight = staticCompositionLocalOf { 0.dp }
+
 /** Android's own edge on these bars: `Color.White.copy(alpha = 0.10f)`. */
 internal val DesktopBarEdge: Color get() = DesktopTheme.palette.barEdge
 internal val DesktopAccent: Color get() = DesktopTheme.palette.accent
@@ -7013,32 +7016,46 @@ internal fun DesktopFrame(
                                     panel = trailing,
                                 ) {
                                     Box(Modifier.fillMaxSize()) {
-                                        Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                                            content(
-                                                PaddingValues(
-                                                    start = 0.dp,
-                                                    end = 0.dp,
-                                                    bottom = when {
-                                                        oldTopPlayerEnabled -> 16.dp
-                                                        narrow && hasFloatingPlayer -> 132.dp
-                                                        narrow -> 24.dp
-                                                        else -> 132.dp
-                                                    },
-                                                ),
-                                            )
+                                        var floatingPlayerDockHeightPx by remember { mutableStateOf(0) }
+                                        val density = LocalDensity.current
+                                        val floatingPlayerHeight = if (hasFloatingPlayer) {
+                                            val measured = with(density) { floatingPlayerDockHeightPx.toDp() }
+                                            // Match the default dock height (8.dp top + 58.dp pill + 20.dp bottom)
+                                            // on the initial frame before onSizeChanged reports to avoid any jump.
+                                            if (measured > 0.dp) measured else 86.dp
+                                        } else {
+                                            0.dp
+                                        }
+                                        CompositionLocalProvider(
+                                            LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
+                                        ) {
+                                            Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                                                content(
+                                                    PaddingValues(
+                                                        start = 0.dp,
+                                                        end = 0.dp,
+                                                        bottom = when {
+                                                            oldTopPlayerEnabled -> 16.dp
+                                                            narrow && hasFloatingPlayer -> 132.dp
+                                                            narrow -> 24.dp
+                                                            else -> 132.dp
+                                                        },
+                                                    ),
+                                                )
+                                            }
                                         }
                                         // Home paints beneath the frosted panel, but the floating player
                                         // must be laid out within the uncovered area just like Search.
                                         // Read the panel's animated measured width to avoid overlap
                                         // while opening, closing, or resizing the desktop window.
                                         val shelfEndInset = LocalDesktopShelfEndInset.current
-                                        val density = LocalDensity.current
                                         val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
                                         Box(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .padding(end = playerEndPadding),
+                                                .padding(end = playerEndPadding)
+                                                .onSizeChanged { floatingPlayerDockHeightPx = it.height },
                                             contentAlignment = Alignment.BottomCenter,
                                         ) { bottomBar(false) }
                                     }
@@ -7256,7 +7273,9 @@ private fun DesktopArtistPage(
 
                 MaterialTheme(colorScheme = artistScheme) {
                     CompositionLocalProvider(LocalContentColor provides artistForeground) {
-                        Box(Modifier.fillMaxSize().background(artistBackground)) {
+                        val floatingPlayerHeight = LocalDesktopFloatingPlayerHeight.current
+                        BoxWithConstraints(Modifier.fillMaxSize().background(artistBackground)) {
+                            val viewportHeight = maxHeight
                             LazyColumn(
                                 state = artistListState,
                                 modifier = Modifier.fillMaxSize().desktopTopScrollFade(artistListState),
@@ -7270,6 +7289,12 @@ private fun DesktopArtistPage(
                                         } else {
                                             (maxWidth / 1.72f).coerceIn(580.dp, 820.dp)
                                         }
+                                        val controlsBottomLift = computeArtistHeroControlsLiftDp(
+                                            heroHeightDp = heroHeight.value,
+                                            viewportHeightDp = viewportHeight.value,
+                                            floatingPlayerHeightDp = floatingPlayerHeight.value,
+                                            circular = circular,
+                                        ).dp
                                         DesktopArtistBanner(
                                             fallbackUrl = artist.thumbnailUrl,
                                             name = name,
@@ -7280,6 +7305,7 @@ private fun DesktopArtistPage(
                                             headerWidth = maxWidth,
                                             circular = circular,
                                             collapseProgress = collapseProgress,
+                                            controlsBottomLift = controlsBottomLift,
                                             onPlay = { if (top.isNotEmpty()) onPlaySongs(top, 0) },
                                             onShuffle = { if (top.isNotEmpty()) onShuffle(top) },
                                             onToggleSubscription = toggleSubscription,
@@ -7414,6 +7440,31 @@ internal fun shouldUseLetterboxFeatherMotion(
     (art?.wideVideoUrl == null && art?.squareVideoUrl != null) ||
         (videoAspect != null && videoAspect >= 2.35f)
 
+internal const val ARTIST_HERO_DEFAULT_BOTTOM_PADDING_DP = 24f
+internal const val ARTIST_HERO_FLOATING_PLAYER_GAP_DP = 16f
+
+/**
+ * Computes extra upward lift (in dp) for the artist hero's bottom-center identity & action row
+ * (Subscribe / Play / Shuffle) when it would otherwise overlap or fall behind the floating player.
+ */
+internal fun computeArtistHeroControlsLiftDp(
+    heroHeightDp: Float,
+    viewportHeightDp: Float,
+    floatingPlayerHeightDp: Float,
+    circular: Boolean,
+    defaultBottomPaddingDp: Float = ARTIST_HERO_DEFAULT_BOTTOM_PADDING_DP,
+    clearanceGapDp: Float = ARTIST_HERO_FLOATING_PLAYER_GAP_DP,
+): Float {
+    if (floatingPlayerHeightDp <= 0f || viewportHeightDp <= 0f || heroHeightDp <= 0f) return 0f
+    val controlsBottomY = heroHeightDp - defaultBottomPaddingDp
+    val safeBottomY = viewportHeightDp - (floatingPlayerHeightDp + clearanceGapDp)
+    val overlap = controlsBottomY - safeBottomY
+    if (overlap <= 0f) return 0f
+    val minTopReserveDp = if (circular) 340f else 240f
+    val maxLift = (heroHeightDp - defaultBottomPaddingDp - minTopReserveDp).coerceAtLeast(0f)
+    return overlap.coerceAtMost(maxLift)
+}
+
 /**
  * Apple Music-style artist hero: full-screen motion when the artist has a looping clip
  * (with feathered letterbox/inset framing for ultra-wide or square-only clips), or a
@@ -7430,6 +7481,7 @@ private fun DesktopArtistBanner(
     headerWidth: Dp,
     circular: Boolean,
     collapseProgress: Float,
+    controlsBottomLift: Dp = 0.dp,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onToggleSubscription: (() -> Unit)?,
@@ -7682,6 +7734,7 @@ private fun DesktopArtistBanner(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .padding(bottom = controlsBottomLift)
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
