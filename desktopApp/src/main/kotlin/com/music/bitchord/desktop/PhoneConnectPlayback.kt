@@ -126,6 +126,7 @@ internal object PhoneConnectController {
     private const val KEY_AUTO_RECONNECT = "connect_auto_reconnect"
     private const val PING_INTERVAL_MS = 6_000L
     private const val PONG_TIMEOUT_NS = 18_000_000_000L
+    private const val RETURN_OUTPUT_FALLBACK_MS = 2_500L
     private const val MAX_RECONNECT_ATTEMPTS = 5
     private val RECONNECT_BACKOFF_MS = longArrayOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L)
 
@@ -236,6 +237,7 @@ internal object PhoneConnectController {
     @Volatile private var session: ConnectSecureChannel.SecureSession? = null
     private var connectionJob: Job? = null
     private var reconnectJob: Job? = null
+    private var returnOutputFallbackJob: Job? = null
     @Volatile private var activeDevice: SavedPhoneDevice? = null
     @Volatile private var serviceRef: DesktopPlaybackService? = null
     @Volatile private var lastSeq: Long = -1L
@@ -334,7 +336,7 @@ internal object PhoneConnectController {
         }
         _state.update { it.copy(pairing = true, error = null) }
         scope.launch {
-            val hostSnap = DesktopConnectHost.state.value
+            val hostSnap = DesktopConnectHost.awaitRunningSnapshot()
             val clientIdentity = DesktopConnectHost.identity
             val result = runCatching {
                 var pairedDevice: SavedPhoneDevice? = null
@@ -470,7 +472,7 @@ internal object PhoneConnectController {
             var failureReason = ConnectFailureReason.NONE
             var unauthorized = false
             var wasConnected = false
-            val hostSnap = DesktopConnectHost.state.value
+            val hostSnap = DesktopConnectHost.awaitRunningSnapshot()
             val clientIdentity = DesktopConnectHost.identity
             try {
                 _state.update {
@@ -965,6 +967,8 @@ internal object PhoneConnectController {
 
     private fun disconnectInternal(resumeHere: Boolean, preserveReconnect: Boolean = false, keepOutput: Boolean = false) {
         val generation = ++routeGeneration
+        returnOutputFallbackJob?.cancel()
+        returnOutputFallbackJob = null
         val pauseFrame = sessionFrame(ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE)).copy(clientMs = generation)
         val prevSession = session
         val prevJob = connectionJob
@@ -1244,12 +1248,36 @@ internal object PhoneConnectController {
     }
 
     fun selectLocalOutput() {
-        if (session == null) { _state.update { it.copy(error = "Reconnect to the phone or disconnect in Cross Control settings.") }; return }
-        if (!canReturnOutput) {
-            _state.update { it.copy(error = "Enable Cross Control on both updated devices to move playback here.") }
+        if (session == null) {
+            takeLocalOwnership()
             return
         }
+        val remoteId = _remote.value.deviceId
+        if (!canReturnOutput || (remoteId != null && DesktopConnectHost.hasActiveSessionFor(remoteId))) {
+            CrossControlLog.record(
+                CrossControlLog.CAT_OWNERSHIP,
+                "Switching to PC via direct local resume (canReturnOutput=$canReturnOutput)",
+            )
+            disconnect(resumeHere = true)
+            return
+        }
+        val targetGeneration = routeGeneration
         sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER))
+        returnOutputFallbackJob?.cancel()
+        returnOutputFallbackJob = scope.launch {
+            delay(RETURN_OUTPUT_FALLBACK_MS)
+            if (routeGeneration == targetGeneration && _remote.value.active) {
+                CrossControlLog.record(
+                    CrossControlLog.CAT_OWNERSHIP,
+                    "Phone did not establish return controller in time; falling back to local resume",
+                )
+                kotlinx.coroutines.withContext(Dispatchers.Swing) {
+                    if (routeGeneration == targetGeneration && _remote.value.active) {
+                        disconnect(resumeHere = true)
+                    }
+                }
+            }
+        }
     }
 
     private fun sendControl(frame: ConnectClientFrame) {

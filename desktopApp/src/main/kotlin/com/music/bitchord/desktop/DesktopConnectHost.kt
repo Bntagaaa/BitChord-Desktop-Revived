@@ -47,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -161,6 +162,7 @@ internal class DesktopConnectServer(
     private val identity: ConnectCrypto.IdentityKeyPair = ConnectCrypto.IdentityKeyPair.generate(),
     private val autoRotatePinOnPair: () -> Boolean = { true },
     private val onPeerHandoffToPhone: (String) -> Unit = { PhoneConnectController.onPeerHandoffToPhone(it) },
+    private val onReleaseRemoteControl: () -> Unit = { PhoneConnectController.takeLocalOwnership() },
 ) {
     data class Snapshot(
         val running: Boolean = false,
@@ -365,6 +367,9 @@ internal class DesktopConnectServer(
     }
 
     fun hasActiveSessions(): Boolean = sessions.isNotEmpty()
+
+    fun hasActiveSessionFor(deviceId: String): Boolean =
+        sessions.values.any { it.returnDeviceId == deviceId || it.info.clientId == deviceId }
 
     fun disconnectSession(sessionId: String) {
         val active = sessions[sessionId] ?: return
@@ -692,6 +697,18 @@ internal class DesktopConnectServer(
                             protocolVersion = ConnectProtocol.VERSION,
                         )
                         sendFrame(active, welcome)
+                        if (controlsConnectingPeer) {
+                            // The peer Desktop was controlling just opened a fresh control session
+                            // to Desktop. Release Desktop's outbound remote ownership immediately so
+                            // both sides cannot deadlock if the peer adopts Desktop's state without
+                            // sending loadQueue or claim_output.
+                            CrossControlLog.record(
+                                CrossControlLog.CAT_OWNERSHIP,
+                                "Peer ${client.clientName} connected to control PC; releasing outbound phone ownership",
+                                sessionId = sessionId,
+                            )
+                            kotlinx.coroutines.withContext(Dispatchers.Swing) { onReleaseRemoteControl() }
+                        }
                         CrossControlLog.record(
                             CrossControlLog.CAT_SESSION,
                             "Initial synchronization sent (epoch=$epoch)",
@@ -1435,7 +1452,7 @@ internal object DesktopConnectHost {
     private val _pendingPairRequest = MutableStateFlow<ConnectPendingPairRequest?>(null)
     val pendingPairRequest: StateFlow<ConnectPendingPairRequest?> = _pendingPairRequest.asStateFlow()
 
-    private var server: DesktopConnectServer? = null
+    @Volatile private var server: DesktopConnectServer? = null
     private var snapshotForwardJob: Job? = null
     private var pairForwardJob: Job? = null
     private var attachedService: DesktopPlaybackService? = null
@@ -1444,10 +1461,10 @@ internal object DesktopConnectHost {
     fun attach(service: DesktopPlaybackService) {
         CrossControlLog.sink = { DesktopTrackLog.log(it) }
         attachedService = service
-        PhoneConnectController.attachService(service)
         if (_enabled.value) {
             startInternal(service)
         }
+        PhoneConnectController.attachService(service)
     }
 
     @Synchronized
@@ -1513,7 +1530,18 @@ internal object DesktopConnectHost {
         server?.refreshAddresses()
     }
 
+    internal suspend fun awaitRunningSnapshot(timeoutMs: Long = 2_000L): DesktopConnectServer.Snapshot {
+        val current = _state.value
+        if (!_enabled.value || current.running || server == null) return current
+        withTimeoutOrNull(timeoutMs) {
+            _state.first { it.running || it.error != null || !_enabled.value || server == null }
+        }
+        return _state.value
+    }
+
     internal fun hasActiveSessions(): Boolean = server?.hasActiveSessions() == true
+
+    internal fun hasActiveSessionFor(deviceId: String): Boolean = server?.hasActiveSessionFor(deviceId) == true
 
     fun disconnectSession(sessionId: String) { server?.disconnectSession(sessionId) }
 
