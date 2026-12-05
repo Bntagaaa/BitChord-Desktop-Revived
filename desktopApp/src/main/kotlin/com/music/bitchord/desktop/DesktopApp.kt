@@ -3558,9 +3558,16 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** Back to the place before this one — the top bar's arrow, the mouse's back button, Alt+Left. */
+    /** Back to the place before this one — the sidebar's back arrow, the mouse's back button, Alt+Left. */
     fun goBack() {
-        val entry = navHistory.removeLastOrNull() ?: return
+        val entry = navHistory.removeLastOrNull()
+        if (entry == null) {
+            if (overlays.settingsPage != null) {
+                releaseShortcutTextFocus()
+                overlays.settingsPage = null
+            }
+            return
+        }
         if (entry.key == here().key) return
         if (overlays.settingsPage != null && overlays.settingsPage != entry.settings) {
             releaseShortcutTextFocus()
@@ -4330,6 +4337,11 @@ internal fun BitChordDesktopApp(
                     DesktopSidebar(
                         collapsed = collapsed,
                         onToggleCollapse = onToggleCollapse,
+                        canGoBack = navHistory.isNotEmpty() || overlays.settingsPage != null,
+                        onBack = {
+                            dismissDrawer()
+                            goBack()
+                        },
                         destination = destination,
                         settingsOpen = overlays.settingsPage != null,
                         accountPlaylists = sidebarAccountPlaylists,
@@ -6294,9 +6306,130 @@ internal fun DesktopToolbarButton(
 }
 
 @Composable
+private fun DesktopSidebarBackButton(
+    canGoBack: Boolean,
+    interactiveKey: String,
+    size: Dp,
+    onBack: () -> Unit,
+) {
+    IconButton(
+        onClick = onBack,
+        enabled = canGoBack,
+        modifier = Modifier
+            .size(size)
+            .testTag("sidebar_back_button")
+            .registerTitleBarInteractive(interactiveKey),
+    ) {
+        Icon(
+            DesktopIcons.Navigation.ArrowBack,
+            DesktopStrings["back", "Back"],
+            tint = if (canGoBack) DesktopForeground else DesktopSecondary.copy(alpha = 0.35f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/**
+ * Apple Music-inspired sidebar header: Back on the left, BitChord brand in the middle, and
+ * sidebar collapse on the right; when collapsed, shows the BitChord logo above Back.
+ */
+@Composable
+internal fun DesktopSidebarHeader(
+    collapsed: Boolean,
+    canGoBack: Boolean,
+    wordmarkScaleCompensation: Float = 1f,
+    onBack: () -> Unit,
+    onToggleCollapse: () -> Unit,
+) {
+    if (collapsed) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth().height(35.dp), contentAlignment = Alignment.Center) {
+                IconButton(
+                    onClick = onToggleCollapse,
+                    modifier = Modifier
+                        .testTag("sidebar_toggle_button")
+                        .registerTitleBarInteractive("sidebar_toggle_collapsed"),
+                ) {
+                    Image(
+                        painter = painterResource(Res.drawable.bitchord_logo_original),
+                        contentDescription = "Expand sidebar",
+                        colorFilter = ColorFilter.tint(DesktopForeground),
+                        modifier = Modifier.width(28.dp).height(18.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            DesktopSidebarBackButton(
+                canGoBack = canGoBack,
+                interactiveKey = "sidebar_back_collapsed",
+                size = 34.dp,
+                onBack = onBack,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 2.dp, top = 1.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DesktopSidebarBackButton(
+                canGoBack = canGoBack,
+                interactiveKey = "sidebar_back_expanded",
+                size = 28.dp,
+                onBack = onBack,
+            )
+            Spacer(Modifier.width(6.dp))
+            Image(
+                painter = painterResource(Res.drawable.bitchord_logo_original),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(DesktopForeground),
+                modifier = Modifier.width(26.dp).height(17.dp),
+            )
+            // Keep the compact, proportional wordmark clear at 80% through 125%
+            // UI zoom. The SVG also has breathing room around its glyph outlines.
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Image(
+                    painter = painterResource(Res.drawable.bitchord_wordmark),
+                    contentDescription = "BitChord",
+                    modifier = Modifier
+                        .widthIn(max = 84.dp * wordmarkScaleCompensation)
+                        .height(18.dp * wordmarkScaleCompensation),
+                    alignment = Alignment.CenterStart,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(DesktopForeground),
+                )
+            }
+            IconButton(
+                onClick = onToggleCollapse,
+                modifier = Modifier
+                    .size(28.dp)
+                    .testTag("sidebar_toggle_button")
+                    .registerTitleBarInteractive("sidebar_toggle_expanded"),
+            ) {
+                Icon(
+                    DesktopIcons.Navigation.ChevronLeft,
+                    "Collapse sidebar",
+                    tint = DesktopSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DesktopSidebar(
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
+    canGoBack: Boolean,
+    onBack: () -> Unit,
     destination: DesktopDestination,
     settingsOpen: Boolean,
     accountPlaylists: List<ShelfItem>,
@@ -6348,52 +6481,13 @@ private fun DesktopSidebar(
         Column(
             Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 16.dp),
         ) {
-            if (collapsed) {
-                Box(Modifier.fillMaxWidth().height(35.dp), contentAlignment = Alignment.Center) {
-                    IconButton(
-                        onClick = onToggleCollapse,
-                        modifier = Modifier.registerTitleBarInteractive("sidebar_toggle_collapsed"),
-                    ) {
-                        Image(
-                            painter = painterResource(Res.drawable.bitchord_logo_original),
-                            contentDescription = "Expand sidebar",
-                            colorFilter = ColorFilter.tint(DesktopForeground),
-                            modifier = Modifier.width(28.dp).height(18.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            } else Row(
-                Modifier.fillMaxWidth().padding(start = 9.dp, top = 1.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(Res.drawable.bitchord_logo_original),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(DesktopForeground),
-                    modifier = Modifier.width(28.dp).height(18.dp),
-                )
-                // Keep the compact, proportional wordmark clear at 80% through 125%
-                // UI zoom. The SVG also has breathing room around its glyph outlines.
-                Spacer(Modifier.width(13.dp))
-                Image(
-                    painter = painterResource(Res.drawable.bitchord_wordmark),
-                    contentDescription = "BitChord",
-                    modifier = Modifier
-                        .width(84.dp * wordmarkScaleCompensation)
-                        .height(18.dp * wordmarkScaleCompensation),
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                    colorFilter = ColorFilter.tint(DesktopForeground),
-                )
-                Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp).registerTitleBarInteractive("sidebar_toggle_expanded"),
-                ) {
-                    Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
-                }
-            }
+            DesktopSidebarHeader(
+                collapsed = collapsed,
+                canGoBack = canGoBack,
+                wordmarkScaleCompensation = wordmarkScaleCompensation,
+                onBack = onBack,
+                onToggleCollapse = onToggleCollapse,
+            )
             DesktopSidebarItem(
                 DesktopPrimaryNavigationIcons.Home,
                 DesktopStrings["home", "Home"],
