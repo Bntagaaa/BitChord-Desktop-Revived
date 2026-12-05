@@ -85,7 +85,11 @@ internal fun DesktopDriveBackupPage(
             item("account") {
                 DesktopSettingsGroup(
                     title = "Google Account",
-                    footer = "Backups live in a hidden app folder in your Google Drive. BitChord cannot see any other files.",
+                    footer = if (settings.sessionOnly && !settings.needsSignIn) {
+                        "Secure credential storage is unavailable. You are connected for this session only and will need to sign in again after restarting BitChord."
+                    } else {
+                        "Backups live in a hidden app folder in your Google Drive. BitChord cannot see any other files."
+                    },
                 ) {
                     if (settings.account == null) {
                         DesktopSettingsRow(
@@ -125,7 +129,11 @@ internal fun DesktopDriveBackupPage(
                             settings.accountName?.takeIf(String::isNotBlank) ?: settings.account!!,
                             subtitle = settings.account,
                             icon = DesktopIcons.Settings.Account,
-                            value = if (settings.needsSignIn) "Sign in again" else "Connected",
+                            value = when {
+                                settings.needsSignIn -> "Sign in again"
+                                settings.sessionOnly -> "Session only"
+                                else -> "Connected"
+                            },
                             onClick = if (settings.needsSignIn) {
                                 { DesktopDriveBackup.signIn() }
                             } else null,

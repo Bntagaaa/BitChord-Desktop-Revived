@@ -1,6 +1,9 @@
 package com.music.bitchord.desktop
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -24,7 +27,6 @@ import java.security.SecureRandom
 import java.time.Duration
 import java.util.Base64
 import java.util.Locale
-import java.util.prefs.Preferences
 
 /**
  * Desktop OAuth 2.0 + PKCE loopback flow for Google Drive's hidden `appDataFolder`.
@@ -35,20 +37,17 @@ internal object DesktopDriveAuth {
     private const val AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
     private const val TOKEN_URL = "https://oauth2.googleapis.com/token"
     private const val REVOKE_URL = "https://oauth2.googleapis.com/revoke"
-    private const val SECRET_SERVICE = "bitchord-drive"
-    private const val PREF_REFRESH_FALLBACK = "drive_refresh_token_fallback"
-
     private val json = Json { ignoreUnknownKeys = true }
-    private val prefs: Preferences = Preferences.userRoot().node("com.music.bitchord.desktop/drive-auth")
+    private val tokens = DesktopDriveTokenStore.platform()
+    private val authLock = Mutex()
     private val httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(15))
         .build()
 
-    @Volatile
-    private var cachedAccessToken: String? = null
+    private class CachedAccess(val key: String, val token: String, val expiresAtMs: Long)
 
     @Volatile
-    private var cachedExpiresAtMs: Long = 0L
+    private var cachedAccess: CachedAccess? = null
 
     @Volatile
     private var activeCallbackServer: ServerSocket? = null
@@ -72,59 +71,94 @@ internal object DesktopDriveAuth {
 
     fun isConfigured(): Boolean = clientId().isNotBlank()
 
+    private fun tokenKey(account: String): String = DesktopDriveTokenStore.key(clientId(), account)
+
+    suspend fun prepareStorage() = withContext(Dispatchers.IO) {
+        if (!DesktopDriveTokenStore.purgeLegacyOnDisk()) {
+            DesktopTrackLog.log("Google Drive: could not remove legacy token preferences")
+        }
+        // Old keyring entries used an unverified login hint or a shared default.
+        // Never read them into the new account-bound store.
+        if (System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("linux")) {
+            DesktopSecretStore.remove(mapOf("service" to "bitchord-drive"))
+        }
+    }
+
+    suspend fun hasRefreshToken(account: String): Boolean = withContext(Dispatchers.IO) {
+        authLock.withLock { tokens.get(tokenKey(account)) != null }
+    }
+
+    fun isSessionOnly(account: String): Boolean = tokens.isSessionOnly(tokenKey(account))
+
     suspend fun authorize(account: String?): Outcome = withContext(Dispatchers.IO) {
         if (!isConfigured()) error("Google Drive OAuth client ID is not configured in this build")
-        val now = System.currentTimeMillis()
-        val cached = cachedAccessToken
-        if (cached != null && now < cachedExpiresAtMs - 60_000L) {
-            return@withContext Outcome.Granted(cached)
+        authLock.withLock {
+            val key = account?.let(::tokenKey) ?: return@withLock Outcome.NeedsConsent
+            val cached = cachedAccess
+            if (cached != null && cached.key == key && System.currentTimeMillis() < cached.expiresAtMs - 60_000L) {
+                return@withLock Outcome.Granted(cached.token)
+            }
+            val refresh = tokens.get(key) ?: return@withLock Outcome.NeedsConsent
+            refreshAccessToken(refresh, key) ?: Outcome.NeedsConsent
         }
-        val refresh = readRefreshToken(account) ?: return@withContext Outcome.NeedsConsent
-        refreshAccessToken(refresh, account) ?: Outcome.NeedsConsent
     }
 
     suspend fun signInInteractive(
         accountHint: String? = null,
         onAuthUrl: (String) -> Unit = {},
     ): String = withContext(Dispatchers.IO) {
-        val cid = clientId().takeIf(String::isNotBlank)
-            ?: error("Google Drive OAuth client ID is not configured in this build")
-        val verifier = randomUrlSafe(64)
-        val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(StandardCharsets.US_ASCII)),
-        )
-        val state = randomUrlSafe(24)
-        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress()).apply {
-            soTimeout = 180_000
-        }
-        activeCallbackServer = server
-        val port = server.localPort
-        val redirectUri = "http://127.0.0.1:$port/callback"
-
-        try {
-            val authUri = buildString {
-                append(AUTH_URL)
-                append("?client_id=").append(enc(cid))
-                append("&redirect_uri=").append(enc(redirectUri))
-                append("&response_type=code")
-                append("&scope=").append(enc(SCOPE_APPDATA))
-                append("&code_challenge=").append(enc(challenge))
-                append("&code_challenge_method=S256")
-                append("&state=").append(enc(state))
-                append("&access_type=offline")
-                append("&prompt=consent")
-                if (!accountHint.isNullOrBlank()) {
-                    append("&login_hint=").append(enc(accountHint))
-                }
+        authLock.withLock {
+            val cid = clientId().takeIf(String::isNotBlank)
+                ?: error("Google Drive OAuth client ID is not configured in this build")
+            val verifier = randomUrlSafe(64)
+            val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(StandardCharsets.US_ASCII)),
+            )
+            val state = randomUrlSafe(24)
+            val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress()).apply {
+                soTimeout = 180_000
             }
-            onAuthUrl(authUri)
-            openBrowser(authUri)
+            activeCallbackServer = server
+            val port = server.localPort
+            val redirectUri = "http://127.0.0.1:$port/callback"
 
-            val code = waitForOAuthCallback(server, state)
-            exchangeCode(cid, clientSecret(), code, verifier, redirectUri, accountHint)
-        } finally {
-            if (activeCallbackServer === server) activeCallbackServer = null
-            runCatching { server.close() }
+            try {
+                val authUri = buildString {
+                    append(AUTH_URL)
+                    append("?client_id=").append(enc(cid))
+                    append("&redirect_uri=").append(enc(redirectUri))
+                    append("&response_type=code")
+                    append("&scope=").append(enc(SCOPE_APPDATA))
+                    append("&code_challenge=").append(enc(challenge))
+                    append("&code_challenge_method=S256")
+                    append("&state=").append(enc(state))
+                    append("&access_type=offline")
+                    append("&prompt=consent")
+                    if (!accountHint.isNullOrBlank()) {
+                        append("&login_hint=").append(enc(accountHint))
+                    }
+                }
+                onAuthUrl(authUri)
+                openBrowser(authUri)
+
+                val code = waitForOAuthCallback(server, state)
+                val grant = exchangeCode(cid, clientSecret(), code, verifier, redirectUri)
+                val profile = DesktopDriveApi.profile(grant.accessToken)
+                val account = profile.email?.takeIf(String::isNotBlank)
+                    ?: error("Couldn't tell which Google account that was")
+                if (accountHint != null && !account.equals(accountHint, ignoreCase = true)) {
+                    error("Sign in with the connected Google account, or disconnect it first to switch accounts")
+                }
+                ensureActive()
+                if (activeCallbackServer !== server) error("Google sign-in cancelled")
+                val key = DesktopDriveTokenStore.key(cid, account)
+                grant.refreshToken?.takeIf(String::isNotBlank)?.let { tokens.put(key, it) }
+                cachedAccess = CachedAccess(key, grant.accessToken, grant.expiresAtMs)
+                grant.accessToken
+            } finally {
+                if (activeCallbackServer === server) activeCallbackServer = null
+                runCatching { server.close() }
+            }
         }
     }
 
@@ -181,31 +215,31 @@ internal object DesktopDriveAuth {
     }
 
     fun clearCachedToken() {
-        cachedAccessToken = null
-        cachedExpiresAtMs = 0L
+        cachedAccess = null
     }
 
     suspend fun revoke(account: String?) = withContext(Dispatchers.IO) {
-        val refresh = readRefreshToken(account)
-        val tokenToRevoke = refresh ?: cachedAccessToken
-        if (!tokenToRevoke.isNullOrBlank()) {
-            runCatching {
-                val form = "token=${enc(tokenToRevoke)}"
-                val req = HttpRequest.newBuilder(URI(REVOKE_URL))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/x-www-form-urlencoded")
-                    .POST(HttpRequest.BodyPublishers.ofString(form))
-                    .build()
-                httpClient.send(req, HttpResponse.BodyHandlers.discarding())
+        authLock.withLock {
+            val key = account?.let(::tokenKey) ?: return@withLock
+            val tokenToRevoke = tokens.get(key) ?: cachedAccess?.takeIf { it.key == key }?.token
+            // Clear locally even if offline or remote revocation fails.
+            if (cachedAccess?.key == key) clearCachedToken()
+            tokens.remove(key)
+            if (!tokenToRevoke.isNullOrBlank()) {
+                runCatching {
+                    val form = "token=${enc(tokenToRevoke)}"
+                    val req = HttpRequest.newBuilder(URI(REVOKE_URL))
+                        .timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(form))
+                        .build()
+                    httpClient.send(req, HttpResponse.BodyHandlers.discarding())
+                }
             }
         }
-        clearCachedToken()
-        clearRefreshToken(account)
     }
 
-    internal fun saveRefreshTokenForAccount(account: String, refreshToken: String) {
-        storeRefreshToken(account, refreshToken)
-    }
+    private class Grant(val accessToken: String, val refreshToken: String?, val expiresAtMs: Long)
 
     private fun exchangeCode(
         cid: String,
@@ -213,8 +247,7 @@ internal object DesktopDriveAuth {
         code: String,
         verifier: String,
         redirectUri: String,
-        accountHint: String?,
-    ): String {
+    ): Grant {
         val form = buildString {
             append("client_id=").append(enc(cid))
             if (secret.isNotBlank()) append("&client_secret=").append(enc(secret))
@@ -240,15 +273,10 @@ internal object DesktopDriveAuth {
             ?: error("Google didn't return an access token")
         val expiresIn = obj["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600L
         val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull
-        cachedAccessToken = accessToken
-        cachedExpiresAtMs = System.currentTimeMillis() + expiresIn * 1000L
-        if (!refreshToken.isNullOrBlank()) {
-            storeRefreshToken(accountHint, refreshToken)
-        }
-        return accessToken
+        return Grant(accessToken, refreshToken, System.currentTimeMillis() + expiresIn * 1000L)
     }
 
-    private fun refreshAccessToken(refreshToken: String, account: String?): Outcome? {
+    private fun refreshAccessToken(refreshToken: String, key: String): Outcome? {
         val cid = clientId().takeIf(String::isNotBlank) ?: return null
         val secret = clientSecret()
         val form = buildString {
@@ -268,8 +296,8 @@ internal object DesktopDriveAuth {
             val obj = runCatching { json.parseToJsonElement(resp.body()).jsonObject }.getOrNull()
             val err = obj?.get("error")?.jsonPrimitive?.contentOrNull
             if (err == "invalid_grant") {
-                clearCachedToken()
-                clearRefreshToken(account)
+                if (cachedAccess?.key == key) clearCachedToken()
+                tokens.remove(key)
                 return Outcome.NeedsConsent
             }
             error(obj?.get("error_description")?.jsonPrimitive?.contentOrNull ?: "Google refused token refresh")
@@ -280,56 +308,10 @@ internal object DesktopDriveAuth {
         val obj = json.parseToJsonElement(resp.body()).jsonObject
         val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull ?: return Outcome.NeedsConsent
         val expiresIn = obj["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600L
-        cachedAccessToken = accessToken
-        cachedExpiresAtMs = System.currentTimeMillis() + expiresIn * 1000L
+        obj["refresh_token"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)?.let { tokens.put(key, it) }
+        cachedAccess = CachedAccess(key, accessToken, System.currentTimeMillis() + expiresIn * 1000L)
         return Outcome.Granted(accessToken)
     }
-
-    private fun secretAttrs(account: String?): Map<String, String> = mapOf(
-        "service" to SECRET_SERVICE,
-        "account" to (account ?: "default"),
-    )
-
-    private fun storeRefreshToken(account: String?, token: String) {
-        val storedInKeyring = DesktopSecretStore.store(
-            label = "BitChord Google Drive (${account ?: "default"})",
-            attributes = secretAttrs(account),
-            secret = token.toByteArray(StandardCharsets.UTF_8),
-        )
-        if (!storedInKeyring) {
-            prefs.put(prefKey(account), token)
-            runCatching { prefs.flush() }
-        } else {
-            prefs.remove(prefKey(account))
-            runCatching { prefs.flush() }
-        }
-    }
-
-    private fun readRefreshToken(account: String?): String? {
-        val fromKeyring = DesktopSecretStore.lookup(secretAttrs(account))
-            ?.toString(StandardCharsets.UTF_8)
-            ?.takeIf(String::isNotBlank)
-        if (fromKeyring != null) return fromKeyring
-        if (account != null) {
-            val fromDefault = DesktopSecretStore.lookup(secretAttrs(null))
-                ?.toString(StandardCharsets.UTF_8)
-                ?.takeIf(String::isNotBlank)
-            if (fromDefault != null) return fromDefault
-        }
-        return prefs.get(prefKey(account), null)?.takeIf(String::isNotBlank)
-            ?: if (account != null) prefs.get(prefKey(null), null)?.takeIf(String::isNotBlank) else null
-    }
-
-    private fun clearRefreshToken(account: String?) {
-        DesktopSecretStore.remove(secretAttrs(account))
-        DesktopSecretStore.remove(secretAttrs(null))
-        prefs.remove(prefKey(account))
-        prefs.remove(prefKey(null))
-        runCatching { prefs.flush() }
-    }
-
-    private fun prefKey(account: String?): String =
-        "${PREF_REFRESH_FALLBACK}_${account ?: "default"}"
 
     private fun openBrowser(url: String) {
         val os = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT)

@@ -41,6 +41,7 @@ internal object DesktopDriveBackup {
         val lastSyncAt: Long = 0L,
         val lastError: String? = null,
         val needsSignIn: Boolean = false,
+        val sessionOnly: Boolean = false,
         val identity: DesktopDeviceIdentity = DesktopDeviceIdentity(installId = ""),
         val forkedTo: String? = null,
     ) {
@@ -107,6 +108,7 @@ internal object DesktopDriveBackup {
     val authUrl: StateFlow<String?> = _authUrl.asStateFlow()
 
     private var signInJob: Job? = null
+    private var disconnectJob: Job? = null
 
     private var initialized = false
 
@@ -117,6 +119,12 @@ internal object DesktopDriveBackup {
             save { it.copy(identity = it.identity.copy(installId = UUID.randomUUID().toString())) }
         }
         scope.launch {
+            DesktopDriveAuth.prepareStorage()
+            // A memory-only session (or removed legacy token) cannot survive restart.
+            val account = _settings.value.account
+            if (account != null && !DesktopDriveAuth.hasRefreshToken(account)) {
+                save { if (it.account == account) it.copy(needsSignIn = true) else it }
+            }
             // Catch-up pull on launch if stale.
             val s = _settings.value
             if (s.account != null && !s.needsDevice && !s.needsSignIn && DesktopDriveAuth.isConfigured()) {
@@ -155,6 +163,7 @@ internal object DesktopDriveBackup {
             _signingIn.value = true
             _authUrl.value = null
             try {
+                disconnectJob?.join()
                 val hint = _settings.value.account
                 val token = when (val existing = DesktopDriveAuth.authorize(hint)) {
                     is DesktopDriveAuth.Outcome.Granted -> existing.accessToken
@@ -190,6 +199,7 @@ internal object DesktopDriveBackup {
                 account = email,
                 accountName = profile.name,
                 needsSignIn = false,
+                sessionOnly = DesktopDriveAuth.isSessionOnly(email),
                 lastError = if (it.needsSignIn) null else it.lastError,
             )
         }
@@ -200,6 +210,7 @@ internal object DesktopDriveBackup {
 
     fun disconnect() {
         val account = _settings.value.account ?: return
+        cancelSignIn()
         save {
             Settings(
                 frequency = it.frequency,
@@ -209,7 +220,7 @@ internal object DesktopDriveBackup {
         _devices.value = Devices.Unknown
         DesktopPeerListening.clear()
         DesktopListeningStats.peersChanged()
-        scope.launch { DesktopDriveAuth.revoke(account) }
+        disconnectJob = scope.launch { DesktopDriveAuth.revoke(account) }
     }
 
     suspend fun refreshDevices() {
@@ -379,7 +390,13 @@ internal object DesktopDriveBackup {
     private suspend fun token(): String {
         val account = _settings.value.account ?: throw NeedsSignIn()
         return when (val outcome = DesktopDriveAuth.authorize(account)) {
-            is DesktopDriveAuth.Outcome.Granted -> outcome.accessToken
+            is DesktopDriveAuth.Outcome.Granted -> {
+                val sessionOnly = DesktopDriveAuth.isSessionOnly(account)
+                if (_settings.value.sessionOnly != sessionOnly) {
+                    save { if (it.account == account) it.copy(sessionOnly = sessionOnly) else it }
+                }
+                outcome.accessToken
+            }
             is DesktopDriveAuth.Outcome.NeedsConsent -> {
                 save { it.copy(needsSignIn = true) }
                 throw NeedsSignIn()
