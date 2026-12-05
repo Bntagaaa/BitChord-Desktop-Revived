@@ -2,8 +2,9 @@
 
 BitChord's Backup and Restore feature lets you preserve supported settings and listening data, restore a backed-up device, and sync Replay listening information across devices using Google Drive.
 
-> [!NOTE]
-> This guide describes the implementation proposed in [PR #252](https://github.com/Bntagaaa/BitChord-Desktop-Revived/pull/252). It requires a build containing that feature and working Google OAuth configuration. Availability in public releases may differ.
+## Requirement
+- BitChord Dekstop Revived Version 1.10.2 or newer
+- Google Drive Account for backup
 
 ## Get started
 
@@ -15,6 +16,7 @@ BitChord's Backup and Restore feature lets you preserve supported settings and l
 
 If the app displays **Setup required**, your build may lack the required OAuth configuration. Contact the build maintainer rather than entering credentials into an unofficial website.
 
+  
 ## What is backed up?
 
 | Data | Support |
@@ -69,3 +71,8 @@ To disconnect, choose **Disconnect** and confirm. This stops syncing on this PC 
 | Sync or restore fails | Review the last action message, check connectivity and retry. Keep an independent local export before restoring. |
 
 Report problems in the [GitHub issue tracker](https://github.com/Bntagaaa/BitChord-Desktop-Revived/issues). Include the app version, OS and sanitized error message.
+
+
+## Will Backup, Restore and Sync work with BitChord Mobie
+- Yes local backup and Google Drive sycn will fully work with my own Bitchord Mobile Fork [BitChord-Mobile-Connect]
+- Partially yes, with the original BitChord or other forks. Why? Google Drive Backup uses a separate OAuth configuration and app-specific storage, which means cloud backups are not directly interchangeable between different implementations. However, local JSON backup and restore have been tested and confirmed to work with the original BitChord. Compatibility with other forks may vary.
