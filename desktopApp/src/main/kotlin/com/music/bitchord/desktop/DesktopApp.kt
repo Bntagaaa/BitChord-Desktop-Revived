@@ -264,6 +264,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bitchord.desktopapp.generated.resources.Res
+import bitchord.desktopapp.generated.resources.artist_hero_more
+import bitchord.desktopapp.generated.resources.artist_hero_play
+import bitchord.desktopapp.generated.resources.artist_hero_star_filled
+import bitchord.desktopapp.generated.resources.artist_hero_star_outline
 import bitchord.desktopapp.generated.resources.logo
 import bitchord.desktopapp.generated.resources.bitchord_logo_original
 import bitchord.desktopapp.generated.resources.bitchord_no_music
@@ -7600,12 +7604,18 @@ private fun DesktopArtistBanner(
             }
             Box {
                 DesktopArtistHeroAction(
-                    icon = DesktopIcons.Actions.More,
                     contentDescription = "More options for $name",
                     size = 32.dp,
-                    iconSize = 17.dp,
                     onClick = { menuExpanded = true },
-                )
+                ) {
+                    Image(
+                        painter = painterResource(Res.drawable.artist_hero_more),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(Color.White),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 DesktopDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
@@ -7710,10 +7720,20 @@ private fun DesktopArtistBanner(
                 ) {
                     if (onToggleSubscription != null) {
                         DesktopArtistHeroAction(
-                            icon = if (subscribed) BitChordIcons.Check else BitChordIcons.Plus,
                             contentDescription = if (subscribed) "Unsubscribe" else "Subscribe",
                             onClick = onToggleSubscription,
-                        )
+                        ) {
+                            Image(
+                                painter = painterResource(
+                                    if (subscribed) Res.drawable.artist_hero_star_filled
+                                    else Res.drawable.artist_hero_star_outline,
+                                ),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(Color.White),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
 
                     val playButtonColor = appleArt?.keyColor
@@ -7721,22 +7741,23 @@ private fun DesktopArtistBanner(
                         ?.takeIf { it.luminance() >= 0.45f }
                         ?: Color.White
                     val playTriangleTint = lerp(Color(0xFF141416), background, 0.50f)
-                    Canvas(
+                    Box(
                         modifier = Modifier
                             .size(56.dp)
                             .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
+                            .background(playButtonColor)
                             .semantics { contentDescription = "Play $name" }
                             .clickable(onClick = onPlay),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        drawCircle(playButtonColor)
-                        val triangle = Path().apply {
-                            moveTo(size.width * 0.41f, size.height * 0.29f)
-                            lineTo(size.width * 0.73f, size.height * 0.50f)
-                            lineTo(size.width * 0.41f, size.height * 0.71f)
-                            close()
-                        }
-                        drawPath(triangle, playTriangleTint)
+                        Image(
+                            painter = painterResource(Res.drawable.artist_hero_play),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(playTriangleTint),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.padding(start = 3.dp).size(22.dp),
+                        )
                     }
 
                     DesktopArtistHeroAction(
@@ -7758,6 +7779,27 @@ private fun DesktopArtistHeroAction(
     iconSize: Dp = 19.dp,
     onClick: () -> Unit,
 ) {
+    DesktopArtistHeroAction(
+        contentDescription = contentDescription,
+        size = size,
+        onClick = onClick,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+private fun DesktopArtistHeroAction(
+    contentDescription: String,
+    size: Dp = 40.dp,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     // Keep the shape explicit at every layer with subtle frosted glass border parity.
     Box(
         Modifier
@@ -7770,12 +7812,7 @@ private fun DesktopArtistHeroAction(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(iconSize),
-        )
+        content()
     }
 }
 
