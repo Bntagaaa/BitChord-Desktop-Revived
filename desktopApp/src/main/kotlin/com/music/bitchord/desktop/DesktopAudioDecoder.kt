@@ -185,7 +185,10 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         }
         val status = try {
             avformat_open_input(opened, if (windowed) null as String? else url, inputFormat, options)
-        } finally { av_dict_free(options) }
+        } finally {
+            av_dict_free(options)
+            options.deallocate()
+        }
         if (status < 0) rangeSource?.failure?.let { throw it }
         check(status >= 0) { "could not open stream (${describe(status)})" }
         trace?.mark("input")
@@ -329,22 +332,26 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
 
     private fun buildResampler(context: AVCodecContext, target: DesktopPcmFormat): SwrContext {
         val outLayout = AVChannelLayout()
-        av_channel_layout_default(outLayout, target.channels)
-        val swr = SwrContext(null)
-        val status = swr_alloc_set_opts2(
-            swr,
-            outLayout,
-            target.sampleFormat(),
-            target.sampleRate,
-            context.ch_layout(),
-            context.sample_fmt(),
-            context.sample_rate(),
-            0,
-            null,
-        )
-        check(status >= 0) { "could not configure resampler" }
-        check(swr_init(swr) >= 0) { "resampler refused these formats" }
-        return swr
+        try {
+            av_channel_layout_default(outLayout, target.channels)
+            val swr = SwrContext(null)
+            val status = swr_alloc_set_opts2(
+                swr,
+                outLayout,
+                target.sampleFormat(),
+                target.sampleRate,
+                context.ch_layout(),
+                context.sample_fmt(),
+                context.sample_rate(),
+                0,
+                null,
+            )
+            check(status >= 0) { "could not configure resampler" }
+            check(swr_init(swr) >= 0) { "resampler refused these formats" }
+            return swr
+        } finally {
+            outLayout.deallocate()
+        }
     }
 
     /** The next block of PCM, or null at the end of the stream. */
@@ -489,8 +496,9 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         packet?.let { av_packet_free(it) }
         resampler?.let { swr_free(it) }
         codec?.let { avcodec_free_context(it) }
-        format?.let { avformat_close_input(it) }
+        format?.takeUnless { it.isNull }?.let { avformat_close_input(it) }
         outputBuffer?.deallocate()
+        outputPlanes?.deallocate()
         frame = null
         packet = null
         resampler = null
@@ -501,6 +509,8 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         outputBuffer = null
         outputPlanes = null
         outputBufferSamples = 0
+        scratch = ByteArray(0)
+        samples = FloatArray(0)
         measuredFormat = null
         // Custom I/O is not freed by avformat_close_input.
         windowedAvio?.close()

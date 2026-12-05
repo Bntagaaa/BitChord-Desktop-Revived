@@ -120,9 +120,15 @@ internal class DesktopTrackAnalyzer(
     private val vocals by lazy {
         VocalTracker({ modelPath(VocalTracker.MODEL_ASSET) }, { inferenceThreads() })
     }
-    private var vocalsUsed = false
-    private var beatsUsed = false
+    @Volatile private var vocalsUsed = false
+    @Volatile private var beatsUsed = false
+    @Volatile private var lastInferenceAtMs = 0L
     private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    init {
+        activeAnalyzers.add(java.lang.ref.WeakReference(this))
+    }
+
     private fun cancelled(): Boolean {
         val active = activeTaskId.get()
         return released.get() || Thread.currentThread().isInterrupted || stopped() ||
@@ -406,6 +412,7 @@ internal class DesktopTrackAnalyzer(
         if (stereo.left.size < 44100 || stereo.left.size != stereo.right.size) return null
         val input = timings.measure(AnalysisStage.BEAT_RESAMPLE) { modelInput(stereo) }
         beatsUsed = true
+        lastInferenceAtMs = System.currentTimeMillis()
         val grid = runCatching {
             timings.measure(AnalysisStage.BEAT_WINDOW) { input?.let { beats.track(it, offsetSeconds = stereo.start) } }
         }.onFailure {
@@ -416,6 +423,7 @@ internal class DesktopTrackAnalyzer(
         val maxSamples = ((VocalTracker.FIXED_FRAMES - 2) * VocalSpectrogram.hop / VocalSpectrogram.sampleRate * 44100).toInt()
             .coerceAtMost(stereo.left.size)
         vocalsUsed = true
+        lastInferenceAtMs = System.currentTimeMillis()
         val vocal = runCatching {
             timings.measure(AnalysisStage.VOCAL_WINDOW) {
                 if (!VocalSpectrogram.available || maxSamples <= 0) null else vocals.track(
@@ -587,8 +595,41 @@ internal class DesktopTrackAnalyzer(
 
     private fun modelsReady(): Boolean = models == null || models.state.value == DesktopAutomixModelState.Ready
 
+    /**
+     * Releases idle ONNX Runtime sessions on the analysis worker thread so model weights and
+     * native buffers do not stay resident indefinitely after analysis finishes.
+     * Sessions lazily reopen on the next uncached track.
+     */
+    fun trimIdleSessions(maxIdleMs: Long) {
+        if (released.get() || (!vocalsUsed && !beatsUsed) || running.isNotEmpty()) return
+        val last = lastInferenceAtMs
+        if (last == 0L || System.currentTimeMillis() - last < maxIdleMs) return
+        runCatching {
+            worker.execute {
+                if (released.get() || running.isNotEmpty()) return@execute
+                val observedLast = lastInferenceAtMs
+                if (observedLast == 0L || System.currentTimeMillis() - observedLast < maxIdleMs) return@execute
+                var trimmed = false
+                if (vocalsUsed) {
+                    vocals.release()
+                    vocalsUsed = false
+                    trimmed = true
+                }
+                if (beatsUsed) {
+                    beats.release()
+                    beatsUsed = false
+                    trimmed = true
+                }
+                if (trimmed) {
+                    DesktopTrackLog.log("automix: released idle ONNX sessions to reclaim native memory")
+                }
+            }
+        }
+    }
+
     fun release() {
         released.set(true)
+        activeAnalyzers.removeIf { it.get() == null || it.get() === this }
         pending.clear()
         worker.shutdownNow()
         // Inference/native reads may finish after an interrupt. Close only after their owner exits.
@@ -607,6 +648,15 @@ internal class DesktopTrackAnalyzer(
     }
 
     internal companion object {
+        private val activeAnalyzers =
+            java.util.concurrent.CopyOnWriteArrayList<java.lang.ref.WeakReference<DesktopTrackAnalyzer>>()
+
+        fun trimIdleSessions(maxIdleMs: Long) {
+            activeAnalyzers.removeIf { it.get() == null }
+            for (ref in activeAnalyzers) {
+                ref.get()?.trimIdleSessions(maxIdleMs)
+            }
+        }
 
         /** How long a track that failed to be measured waits before it is tried again. */
         const val RETRY_AFTER_MS = 60_000L

@@ -183,6 +183,8 @@ internal class DesktopRangeStream(
         prefetchFuture?.cancel(true)
         prefetchFuture = null
         prefetchedStart = -1L
+        window = ByteArray(0)
+        windowStart = -1L
     }
 
     private fun fetchRange(request: Request): RangeResponse? {
