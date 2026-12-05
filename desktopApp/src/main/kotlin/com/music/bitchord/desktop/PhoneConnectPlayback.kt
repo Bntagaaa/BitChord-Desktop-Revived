@@ -863,11 +863,31 @@ internal object PhoneConnectController {
                     protocolVersion = ConnectProtocol.VERSION,
                 )
             }
-            if (existing?.copy(lastConnectedMs = 0L) == route.copy(lastConnectedMs = 0L)) return
-            savedPhones[receiverId] = route
-            persistSavedPhonesLocked()
+            val changed = existing?.copy(lastConnectedMs = 0L) != route.copy(lastConnectedMs = 0L)
+            if (changed) {
+                savedPhones[receiverId] = route
+                persistSavedPhonesLocked()
+            }
+            val currentDiscovered = discoveredPeers[receiverId]
+            if (currentDiscovered == null || currentDiscovered.host != host || currentDiscovered.port != port) {
+                discoveredPeers[receiverId] = ConnectDiscoveredPeer(
+                    deviceId = receiverId,
+                    deviceName = route.name,
+                    platform = "android",
+                    host = host,
+                    port = port,
+                    identityFingerprint = peerFingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                )
+            } else if (!changed) {
+                return
+            }
         }
         publishDevices()
+    }
+
+    internal fun refreshPeerReachability() {
+        if (!_state.value.connected) probeSavedPhones()
     }
 
     fun clearError() {

@@ -710,6 +710,7 @@ internal class DesktopConnectServer(
                     } finally {
                         if (sessions.remove(sessionId, active)) {
                             publishConnectedClients()
+                            PhoneConnectController.refreshPeerReachability()
                             CrossControlLog.record(
                                 CrossControlLog.CAT_SESSION,
                                 "Session closed for ${client.clientName}",

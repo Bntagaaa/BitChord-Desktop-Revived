@@ -609,4 +609,48 @@ class CrossControlRegressionTest {
         )
         assertEquals(FirewallOutcome.PERMISSION_REQUIRED, permDiag.inspectFirewall(17420, 17421).outcome)
     }
+
+    @Test
+    fun audioOutputMenuStatusReflectsOnlinePeerAfterHandoffToPhone() {
+        val base = PhoneConnectDevice(
+            id = "phone-1",
+            name = "Google Pixel 7",
+            host = "192.168.1.50",
+            port = 17420,
+            paired = true,
+            online = true,
+            connecting = false,
+            connected = false,
+        )
+        assertEquals("Connected · Controlling this PC", crossControlMenuStatusLabel(base, controlsThisPc = true))
+        assertEquals("Paired · Online", crossControlMenuStatusLabel(base, controlsThisPc = false))
+        assertEquals("Disconnected", crossControlMenuStatusLabel(base.copy(online = false), controlsThisPc = false))
+        assertEquals(
+            "Connected",
+            crossControlMenuStatusLabel(
+                base.copy(
+                    connected = true,
+                    connectionState = com.music.bitchord.data.connect.CrossControlConnectionState.CONNECTED,
+                ),
+                controlsThisPc = false,
+            ),
+        )
+        assertEquals(
+            "Connecting…",
+            crossControlMenuStatusLabel(
+                base.copy(
+                    connecting = true,
+                    connectionState = com.music.bitchord.data.connect.CrossControlConnectionState.CONNECTING,
+                ),
+                controlsThisPc = false,
+            ),
+        )
+        assertEquals(
+            "Connection failed",
+            crossControlMenuStatusLabel(
+                base.copy(connectionState = com.music.bitchord.data.connect.CrossControlConnectionState.FAILED),
+                controlsThisPc = false,
+            ),
+        )
+    }
 }
