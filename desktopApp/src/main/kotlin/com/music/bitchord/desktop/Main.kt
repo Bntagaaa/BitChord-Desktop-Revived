@@ -104,6 +104,7 @@ private fun desktopMain(
             runCatching { DesktopPresence.install(DesktopApplicationResources.owner) }
                 .onFailure { DesktopTrackLog.log("presence initialization failed: ${it.javaClass.simpleName}") }
             DesktopAppleMusicCanvas.warmToken()
+            DesktopSpotifyLibraryAuth.warmTokens()
         }
     }
     // Closing puts the window away rather than ending the process, while there is a tray icon to

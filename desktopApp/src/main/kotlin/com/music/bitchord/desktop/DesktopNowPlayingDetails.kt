@@ -106,16 +106,39 @@ internal fun DesktopNowPlayingDetailsPanel(
     // Spotify Canvas is opt-in through the existing account session and the existing
     // Animated Canvas setting. Reuse the main player's Spotify hit when available.
     val animatedCanvas by DesktopPlayerSettings.animatedCanvas.collectAsState()
+    val spotifyCookie by DesktopSpotifyToken.cookieState.collectAsState()
     var spotifyCanvas by remember(song.videoId, song.title, song.artist) {
         mutableStateOf<DesktopCanvasArtwork?>(null)
     }
     // Look for Canvas silently. When it is unavailable, the album artwork remains the
     // fallback; the details panel does not need to expose lookup diagnostics to listeners.
-    LaunchedEffect(song.videoId, song.title, song.artist, song.albumName, animatedCanvas) {
-        spotifyCanvas = null
-        if (animatedCanvas && DesktopSpotifyToken.cookie().isNotBlank()) {
-            spotifyCanvas = runCatching { DesktopCanvasClient.lookupSpotify(song) }.getOrNull()
+    // Keep albumName out of the primary effect keys so late album metadata arrival does not
+    // cancel an in-flight cold token harvest or flash away an already resolved Canvas.
+    LaunchedEffect(song.videoId, song.title, song.artist, animatedCanvas, spotifyCookie) {
+        if (!animatedCanvas || spotifyCookie.isBlank()) {
+            spotifyCanvas = null
+            return@LaunchedEffect
         }
+        spotifyCanvas = try {
+            DesktopCanvasClient.lookupSpotify(song)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+    }
+    LaunchedEffect(song.videoId, song.title, song.artist, song.albumName, animatedCanvas, spotifyCookie) {
+        if (!animatedCanvas || spotifyCookie.isBlank() || song.albumName.isNullOrBlank() || spotifyCanvas != null) {
+            return@LaunchedEffect
+        }
+        val retryHit = try {
+            DesktopCanvasClient.lookupSpotify(song)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+        if (retryHit != null) spotifyCanvas = retryHit
     }
 
     val shape = RoundedCornerShape(9.dp)

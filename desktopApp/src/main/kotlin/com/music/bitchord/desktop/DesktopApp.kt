@@ -5010,6 +5010,7 @@ internal fun BitChordDesktopApp(
                                             check(cookie.isNotBlank()) { "Spotify did not return a session." }
                                             DesktopSpotifyToken.setCookie(cookie)
                                             DesktopSpotifyLibraryAuth.invalidate()
+                                            DesktopSpotifyLibraryAuth.warmTokens()
                                             spotifyCanvasCookie = cookie
                                             spotifyReloads++
                                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -5167,6 +5168,7 @@ internal fun BitChordDesktopApp(
                                                 onSaved = { cookie ->
                                                     spotifyCanvasCookie = cookie
                                                     DesktopSpotifyLibraryAuth.invalidate()
+                                                    if (cookie.isNotBlank()) DesktopSpotifyLibraryAuth.warmTokens()
                                                     // Even reconnecting to the same account must retry.
                                                     spotifyReloads++
                                                 },
