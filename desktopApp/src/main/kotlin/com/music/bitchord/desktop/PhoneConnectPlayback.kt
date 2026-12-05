@@ -893,11 +893,12 @@ internal object PhoneConnectController {
     internal fun onPeerHandoffToPhone(deviceId: String) {
         if (serviceRef == null) return
         if (_state.value.connected || _state.value.connectionState.isInProgress) return
-        if (DesktopConnectHost.state.value.connectedClients.isNotEmpty()) return
+        if (DesktopConnectHost.hasActiveSessions()) return
         scope.launch(Dispatchers.Swing) {
             if (serviceRef?.engine?.playingOrStarting == true) return@launch
             if (_state.value.connected || _state.value.connectionState.isInProgress) return@launch
-            if (DesktopConnectHost.state.value.connectedClients.isNotEmpty()) return@launch
+            if (DesktopConnectHost.hasActiveSessions()) return@launch
+            CrossControlLog.record(CrossControlLog.CAT_OWNERSHIP, "Re-attaching to phone after handoff")
             connect(deviceId, isReconnect = true)
         }
     }

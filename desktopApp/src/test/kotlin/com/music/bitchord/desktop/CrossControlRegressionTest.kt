@@ -653,4 +653,109 @@ class CrossControlRegressionTest {
             ),
         )
     }
+
+    @Test
+    fun phoneHandoffToPhoneTriggersDesktopReattachAndClearsActiveSessions() = runBlocking {
+        val delegate = FakeDelegate()
+        val hostIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val clientIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val reattached = kotlinx.coroutines.CompletableDeferred<Pair<String, Boolean>>()
+        lateinit var server: DesktopConnectServer
+        server = DesktopConnectServer(
+            deviceId = "pc-handoff-1",
+            initialDeviceName = "Desktop Handoff",
+            appVersion = "1.10.2",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPin = "654321",
+            delegate = delegate,
+            identity = hostIdentity,
+            autoRotatePinOnPair = { false },
+            onPeerHandoffToPhone = { peerId ->
+                reattached.complete(peerId to server.hasActiveSessions())
+            },
+        )
+        val client = HttpClient(CIO) { install(WebSockets) }
+        try {
+            server.start()
+            val port = server.snapshot.value.port
+            var token = ""
+            client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "phone-client-handoff",
+                    clientIdentity = clientIdentity,
+                ) { transcriptHash ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_PAIR,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            clientIdentity.privateKey,
+                            transcriptHash,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        mode = ConnectProtocol.PAIR_MODE_PIN,
+                        pin = "654321",
+                        clientName = "Google Pixel 7",
+                        platform = "android",
+                        receiverId = "phone-receiver-handoff",
+                        receiverPort = 17420,
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                token = hs.authResponse.token!!
+            }
+
+            client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "phone-client-handoff",
+                    clientIdentity = clientIdentity,
+                    expectedHostFingerprint = hostIdentity.fingerprint,
+                ) { transcriptHash ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_AUTH,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            clientIdentity.privateKey,
+                            transcriptHash,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        tokenProof = ConnectCrypto.computeTokenProof(
+                            token,
+                            transcriptHash,
+                            ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                        ),
+                        receiverId = "phone-receiver-handoff",
+                        receiverPort = 17420,
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                val welcomeText = withTimeout(5_000L) { hs.session.receiveEncrypted() }
+                assertNotNull(welcomeText)
+                val welcome = json.decodeFromString<ConnectServerFrame>(welcomeText)
+                assertEquals(ConnectProtocol.FRAME_WELCOME, welcome.type)
+                assertTrue(server.hasActiveSessions())
+
+                val pauseFrame = ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE).copy(
+                    clientMs = 42L,
+                    sessionId = welcome.sessionId,
+                    sessionEpoch = welcome.sessionEpoch,
+                    commandId = "handoff-pause-1",
+                )
+                hs.session.sendEncrypted(json.encodeToString(pauseFrame))
+                val pausedText = withTimeout(5_000L) { hs.session.receiveEncrypted() }
+                assertNotNull(pausedText)
+                val pausedFrame = json.decodeFromString<ConnectServerFrame>(pausedText)
+                assertEquals(ConnectProtocol.FRAME_PAUSED, pausedFrame.type)
+
+                hs.session.close(io.ktor.websocket.CloseReason(io.ktor.websocket.CloseReason.Codes.NORMAL, "handoff_to_phone"))
+            }
+
+            val (peerId, stillHadActiveSessions) = withTimeout(5_000L) { reattached.await() }
+            assertEquals("phone-receiver-handoff", peerId)
+            assertFalse(stillHadActiveSessions)
+        } finally {
+            client.close()
+            server.stop()
+        }
+    }
 }

@@ -160,6 +160,7 @@ internal class DesktopConnectServer(
     private val controlledDeviceId: () -> String? = { PhoneConnectController.remote.value.let { if (it.active) it.deviceId else null } },
     private val identity: ConnectCrypto.IdentityKeyPair = ConnectCrypto.IdentityKeyPair.generate(),
     private val autoRotatePinOnPair: () -> Boolean = { true },
+    private val onPeerHandoffToPhone: (String) -> Unit = { PhoneConnectController.onPeerHandoffToPhone(it) },
 ) {
     data class Snapshot(
         val running: Boolean = false,
@@ -197,6 +198,8 @@ internal class DesktopConnectServer(
         val secureSession: ConnectSecureChannel.SecureSession,
         private val recentCommandIds: LinkedHashSet<String> = LinkedHashSet(),
     ) {
+        @Volatile var pausedForHandoff: Boolean = false
+
         fun markCommandSeen(commandId: String?): Boolean {
             if (commandId.isNullOrBlank()) return true
             synchronized(recentCommandIds) {
@@ -360,6 +363,8 @@ internal class DesktopConnectServer(
             }
         }
     }
+
+    fun hasActiveSessions(): Boolean = sessions.isNotEmpty()
 
     fun disconnectSession(sessionId: String) {
         val active = sessions[sessionId] ?: return
@@ -713,8 +718,8 @@ internal class DesktopConnectServer(
                     } finally {
                         if (sessions.remove(sessionId, active)) {
                             publishConnectedClients()
-                            if (handedOffToPeer && active.returnDeviceId != null) {
-                                PhoneConnectController.onPeerHandoffToPhone(active.returnDeviceId)
+                            if ((handedOffToPeer || active.pausedForHandoff) && sessions.isEmpty() && active.returnDeviceId != null) {
+                                onPeerHandoffToPhone(active.returnDeviceId)
                             } else {
                                 PhoneConnectController.refreshPeerReachability()
                             }
@@ -804,6 +809,15 @@ internal class DesktopConnectServer(
                     kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectController.takeLocalOwnership() }
                     return
                 }
+                if (message.action in setOf(
+                        ConnectProtocol.ACTION_PLAY,
+                        ConnectProtocol.ACTION_TOGGLE_PLAY_PAUSE,
+                        ConnectProtocol.ACTION_LOAD_QUEUE,
+                        ConnectProtocol.ACTION_JUMP_TO,
+                    )
+                ) {
+                    active.pausedForHandoff = false
+                }
                 delegate.awaitPlaybackReady()
                 kotlinx.coroutines.withContext(Dispatchers.Swing) { handleControl(message) }
                 if (message.action == ConnectProtocol.ACTION_PAUSE && message.clientMs != null) {
@@ -811,6 +825,7 @@ internal class DesktopConnectServer(
                         while (!kotlinx.coroutines.withContext(Dispatchers.Swing) { delegate.pauseComplete() }) delay(25L)
                         true
                     } == true
+                    if (paused) active.pausedForHandoff = true
                     sendFrame(
                         active,
                         ConnectServerFrame(
@@ -1497,6 +1512,8 @@ internal object DesktopConnectHost {
         CrossControlDiagnosticsManager.invalidate()
         server?.refreshAddresses()
     }
+
+    internal fun hasActiveSessions(): Boolean = server?.hasActiveSessions() == true
 
     fun disconnectSession(sessionId: String) { server?.disconnectSession(sessionId) }
 
