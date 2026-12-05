@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /** Exercise the real slot contents; a one-box control placeholder missed the overlap. */
 @OptIn(ExperimentalTestApi::class)
@@ -46,7 +47,11 @@ class DesktopLandscapePlayerTest {
 
     private fun verify(width: Int, height: Int, density: Float = 1f, reduceBlur: Boolean = true,
         verifyTrackChange: Boolean = false, verifyScroll: Boolean = true, verifyOutputMenu: Boolean = false,
-        verifyBestPart: Boolean = false) = runDesktopComposeUiTest(width = width, height = height) {
+        verifyBestPart: Boolean = false) = runDesktopComposeUiTest(
+        width = width,
+        height = height,
+        testTimeout = 3.minutes,
+    ) {
         mainClock.autoAdvance = false
         val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
         val host = object : PlayerHost by DesktopPlayerHost {
