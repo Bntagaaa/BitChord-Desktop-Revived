@@ -48,9 +48,13 @@ jobs:
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+          DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
         run: |
           printf 'LASTFM_API_KEY=%s\n' "$LASTFM_API_KEY" > local.properties
           printf 'LASTFM_SECRET=%s\n' "$LASTFM_SECRET" >> local.properties
+          printf 'DRIVE_CLIENT_ID=%s\n' "$DRIVE_CLIENT_ID" >> local.properties
+          printf 'DRIVE_CLIENT_SECRET=%s\n' "$DRIVE_CLIENT_SECRET" >> local.properties
 
       - name: Validate version
         id: meta

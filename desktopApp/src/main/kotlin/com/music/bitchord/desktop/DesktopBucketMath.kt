@@ -216,7 +216,7 @@ internal object DesktopBucketMath {
         return out
     }
 
-    private fun <K, V> addMaps(a: Map<K, V>, b: Map<K, V>, add: (V, V) -> V): Map<K, V> {
+    private fun <K, V : Any> addMaps(a: Map<K, V>, b: Map<K, V>, add: (V, V) -> V): Map<K, V> {
         val out = LinkedHashMap(a)
         b.forEach { (k, v) -> out.merge(k, v, add) }
         return out

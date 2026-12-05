@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -820,51 +822,63 @@ internal fun DesktopSettingsScreen(
     sections.section(BACKUP_RESTORE) {
         val workOutGenres by DesktopArtistFacts.enabled.collectAsState()
         val driveSettings by DesktopDriveBackup.settings.collectAsState()
-        iconRow(
-            DesktopIcons.Settings.BarChart,
-            DesktopStrings["replay", "Replay"],
-            DesktopStrings["replay_subtitle", "Your top songs, artists, albums and genres"],
-            keywords = "stats listening history",
-            onClick = onOpenReplay,
-        )
-        toggle(
-            DesktopStrings["work_out_genres", "Work out genres"],
-            if (DesktopArtistFacts.hasApiKey) {
-                DesktopStrings["replay_genres_enabled_subtitle", "Asks Last.fm for an artist's genres. Only the artist name is sent."]
-            } else {
-                "Requires LASTFM_API_KEY in this build"
-            },
-            checked = workOutGenres && DesktopArtistFacts.hasApiKey,
-            enabled = DesktopArtistFacts.hasApiKey,
-            onCheckedChange = DesktopArtistFacts::setEnabled,
-            icon = DesktopIcons.Settings.Extension,
-            keywords = "genre replay lastfm",
-        )
-        iconRow(
-            DesktopIcons.Actions.Share,
-            DesktopStrings["export_data", "Export data"],
-            DesktopStrings["export_data_subtitle", "Settings and listening history, as one JSON file"],
-            keywords = "backup json save",
-        ) {
-            backupScope.launch {
-                val chosen = pickBackupFile(save = true, suggestedName = DesktopBackup.suggestedName()) ?: return@launch
-                DesktopBackup.exportTo(chosen).fold(
-                    onSuccess = { months ->
-                        backupStatusDialog = "Backup exported" to "Saved settings and $months month(s) of listening to ${chosen.fileName}."
-                    },
-                    onFailure = { err ->
-                        backupStatusDialog = "Export failed" to (err.message ?: "Could not write backup file.")
-                    },
-                )
-            }
+        val replayTitle = DesktopStrings["replay", "Replay"]
+        val replaySubtitle = DesktopStrings["replay_subtitle", "Your top songs, artists, albums and genres"]
+        row(replayTitle, replaySubtitle, "stats listening history", icon = true) {
+            DesktopSettingsRow(
+                replayTitle,
+                subtitle = replaySubtitle,
+                icon = DesktopIcons.Settings.BarChart,
+                onClick = onOpenReplay,
+            )
         }
-        iconRow(
-            DesktopIcons.Actions.Download,
-            DesktopStrings["import_data", "Import data"],
-            DesktopStrings["import_data_subtitle", "Replaces the settings and history on this device"],
-            keywords = "restore json load",
-        ) {
-            confirmImportBackup = true
+        val genresTitle = DesktopStrings["work_out_genres", "Work out genres"]
+        val genresSubtitle = if (DesktopArtistFacts.hasApiKey) {
+            DesktopStrings["replay_genres_enabled_subtitle", "Asks Last.fm for an artist's genres. Only the artist name is sent."]
+        } else {
+            "Requires LASTFM_API_KEY in this build"
+        }
+        row(genresTitle, genresSubtitle, "genre replay lastfm", icon = true) {
+            DesktopSettingsRow(
+                genresTitle,
+                subtitle = genresSubtitle,
+                icon = DesktopIcons.Settings.Extension,
+                enabled = DesktopArtistFacts.hasApiKey,
+                checked = workOutGenres && DesktopArtistFacts.hasApiKey,
+                onClick = { DesktopArtistFacts.setEnabled(!workOutGenres) },
+            )
+        }
+        val exportTitle = DesktopStrings["export_data", "Export data"]
+        val exportSubtitle = DesktopStrings["export_data_subtitle", "Settings and listening history, as one JSON file"]
+        row(exportTitle, exportSubtitle, "backup json save", icon = true) {
+            DesktopSettingsRow(
+                exportTitle,
+                subtitle = exportSubtitle,
+                icon = DesktopIcons.Actions.Share,
+                onClick = {
+                    backupScope.launch {
+                        val chosen = pickBackupFile(save = true, suggestedName = DesktopBackup.suggestedName()) ?: return@launch
+                        DesktopBackup.exportTo(chosen).fold(
+                            onSuccess = { months ->
+                                backupStatusDialog = "Backup exported" to "Saved settings and $months month(s) of listening to ${chosen.fileName}."
+                            },
+                            onFailure = { err ->
+                                backupStatusDialog = "Export failed" to (err.message ?: "Could not write backup file.")
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        val importTitle = DesktopStrings["import_data", "Import data"]
+        val importSubtitle = DesktopStrings["import_data_subtitle", "Replaces the settings and history on this device"]
+        row(importTitle, importSubtitle, "restore json load", icon = true) {
+            DesktopSettingsRow(
+                importTitle,
+                subtitle = importSubtitle,
+                icon = DesktopIcons.Actions.Download,
+                onClick = { confirmImportBackup = true },
+            )
         }
         val driveValue = when {
             driveSettings.account == null -> "Off"
@@ -873,14 +887,16 @@ internal fun DesktopSettingsScreen(
             driveSettings.lastSyncAt > 0L -> "On"
             else -> "Connected"
         }
-        navigationRow(
-            DesktopStrings["drive_backup_title", "Google Drive backup"],
-            DesktopStrings["drive_backup_subtitle", "Back up and sync Replay across your devices"],
-            value = driveValue,
-            icon = DesktopIcons.Settings.Cached,
-            keywords = "backup restore google drive cloud sync",
-        ) {
-            onOpenPage(DRIVE_BACKUP)
+        val driveTitle = DesktopStrings["drive_backup_title", "Google Drive backup"]
+        val driveSubtitle = DesktopStrings["drive_backup_subtitle", "Back up and sync Replay across your devices"]
+        row(driveTitle, driveSubtitle, "backup restore google drive cloud sync", icon = true) {
+            DesktopSettingsRow(
+                driveTitle,
+                subtitle = driveSubtitle,
+                icon = DesktopIcons.Settings.Cached,
+                value = driveValue,
+                onClick = { onOpenPage(DRIVE_BACKUP) },
+            )
         }
     }
     sections.section(MISCELLANEOUS) {

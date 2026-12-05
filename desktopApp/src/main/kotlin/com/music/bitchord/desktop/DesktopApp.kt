@@ -5413,7 +5413,7 @@ internal fun BitChordDesktopApp(
                                                     }
                                                 },
                                                 onOpenReplay = {
-                                                    overlays.settings = false
+                                                    overlays.settingsPage = null
                                                     overlays.replay = true
                                                 },
                                             )
