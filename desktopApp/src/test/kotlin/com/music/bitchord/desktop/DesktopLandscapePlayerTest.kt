@@ -47,11 +47,15 @@ class DesktopLandscapePlayerTest {
 
     private fun verify(width: Int, height: Int, density: Float = 1f, reduceBlur: Boolean = true,
         verifyTrackChange: Boolean = false, verifyScroll: Boolean = true, verifyOutputMenu: Boolean = false,
-        verifyBestPart: Boolean = false) = runDesktopComposeUiTest(
-        width = width,
-        height = height,
-        testTimeout = 3.minutes,
-    ) {
+        verifyBestPart: Boolean = false) = kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
+        val uiTest = DesktopComposeUiTest(
+            width = width,
+            height = height,
+            testTimeout = 3.minutes,
+            useStandardTestDispatcherForComposition = false,
+        )
+        uiTest.runTest {
+            with(uiTest) {
         mainClock.autoAdvance = false
         val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
         val host = object : PlayerHost by DesktopPlayerHost {
@@ -145,7 +149,7 @@ class DesktopLandscapePlayerTest {
                 mainClock.advanceTimeBy(500)
                 button.assertDoesNotExist()
                 runOnIdle { assertEquals(listOf(90_000L), bestPartSeeks) }
-                return@runDesktopComposeUiTest
+                return@runTest
             }
             if (verifyOutputMenu) {
                 val title = DesktopStrings["audio_output", "Audio output"]
@@ -181,7 +185,7 @@ class DesktopLandscapePlayerTest {
                 mainClock.advanceTimeBy(240)
                 menu.assertDoesNotExist()
                 runOnIdle { assertEquals(1, openedConnect) }
-                return@runDesktopComposeUiTest
+                return@runTest
             }
             val artwork = onNodeWithTag("landscape-artwork").getUnclippedBoundsInRoot()
             val header = onNodeWithTag("landscape-track-header").getUnclippedBoundsInRoot()
@@ -259,7 +263,7 @@ class DesktopLandscapePlayerTest {
                 onNodeWithText("Landscape Track A").assertDoesNotExist()
                 onNodeWithText("Test Artist").assertDoesNotExist()
                 assertEquals(viewport, onNodeWithTag("landscape-lyrics-viewport").getUnclippedBoundsInRoot())
-                return@runDesktopComposeUiTest
+                return@runTest
             }
 
             onNodeWithTag("landscape-lyrics-frame").performMouseInput { enter(center) }
@@ -352,15 +356,15 @@ class DesktopLandscapePlayerTest {
             if (verifyOutputMenu) DesktopPlayerHost.onOpenConnect = previousOpenConnect
             previewArtwork?.delete()
         }
+            }
+        }
     }
 }
 
 internal fun saveLandscapePlayerScreenshot(bitmap: androidx.compose.ui.graphics.ImageBitmap, name: String) {
-    val pixels = bitmap.toPixelMap()
     val output = java.awt.image.BufferedImage(bitmap.width, bitmap.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-    val argb = IntArray(bitmap.width * bitmap.height) {
-        pixels[it % bitmap.width, it / bitmap.width].toArgb()
-    }
+    val argb = IntArray(bitmap.width * bitmap.height)
+    bitmap.readPixels(argb)
     output.setRGB(0, 0, bitmap.width, bitmap.height, argb, 0, bitmap.width)
     val target = java.io.File("build/reports/landscape-player/$name")
     target.parentFile.mkdirs()
