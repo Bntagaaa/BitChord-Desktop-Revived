@@ -149,4 +149,46 @@ class ConnectModelsTest {
         assertEquals(false, "abc.def.ghi" in line)
         assertEquals(true, "[CrossControl][Authentication]" in line)
     }
+
+    @Test
+    fun pairLinkValidatesHostAndFingerprint() {
+        val fp = "0123456789abcdef".repeat(4)
+        val link = ConnectPairLink(
+            host = "192.168.1.42",
+            port = 17420,
+            pin = "482910",
+            deviceId = "pc-1",
+            deviceName = "PC",
+            fingerprint = fp,
+        )
+        assertEquals(link, ConnectPairLink.parse(link.toUriString()))
+
+        assertNull(ConnectPairLink.parse("bitchord-connect://pair?host=evil.com@192.168.1.1&port=17420"))
+        assertNull(ConnectPairLink.parse("bitchord-connect://pair?host=192.168.1.1/evil&port=17420"))
+        assertNull(ConnectPairLink.parse("bitchord-connect://pair?host=bad host&port=17420"))
+        assertNull(ConnectPairLink.parse("192.168.1.1:99999"))
+        assertNull(ConnectPairLink.parse("evil.com@127.0.0.1:17420"))
+    }
+
+    @Test
+    fun trackSanitizationBoundsFieldsAndRejectsUnsafeThumbnails() {
+        val dirty = ConnectTrack(
+            videoId = "  vid123  ",
+            title = "A".repeat(400),
+            artist = "B".repeat(400),
+            albumName = "C".repeat(400),
+            thumbnailUrl = "javascript:alert(1)",
+            durationMs = -50L,
+        )
+        val clean = dirty.sanitized()
+        assertEquals("vid123", clean.videoId)
+        assertEquals(256, clean.title.length)
+        assertEquals(256, clean.artist.length)
+        assertEquals(256, clean.albumName?.length)
+        assertNull(clean.thumbnailUrl)
+        assertNull(clean.durationMs)
+
+        val validThumb = dirty.copy(thumbnailUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg").sanitized()
+        assertEquals("https://i.ytimg.com/vi/abc/hqdefault.jpg", validThumb.thumbnailUrl)
+    }
 }

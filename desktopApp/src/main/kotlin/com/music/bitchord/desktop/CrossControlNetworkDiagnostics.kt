@@ -152,6 +152,7 @@ internal interface CrossControlNetworkDiagnostics {
     suspend fun repairFirewall(
         tcpPort: Int,
         udpDiscoveryPort: Int = ConnectProtocol.DISCOVERY_PORT,
+        allowPublicProfile: Boolean = false,
     ): FirewallRepairResult
 }
 
@@ -219,10 +220,21 @@ internal class PlatformCrossControlDiagnostics(
         }
     }
 
-    override suspend fun repairFirewall(tcpPort: Int, udpDiscoveryPort: Int): FirewallRepairResult {
+    override suspend fun repairFirewall(
+        tcpPort: Int,
+        udpDiscoveryPort: Int,
+        allowPublicProfile: Boolean,
+    ): FirewallRepairResult {
+        if (tcpPort !in 1..65535 || udpDiscoveryPort !in 1..65535) {
+            return FirewallRepairResult(
+                success = false,
+                requiresManual = true,
+                message = "Invalid port number for firewall repair.",
+            )
+        }
         val os = osNameProvider().lowercase()
         return when {
-            "win" in os -> repairWindowsFirewall(tcpPort, udpDiscoveryPort)
+            "win" in os -> repairWindowsFirewall(tcpPort, udpDiscoveryPort, allowPublicProfile)
             "linux" in os -> repairLinuxFirewall(tcpPort, udpDiscoveryPort)
             else -> FirewallRepairResult(
                 success = false,
@@ -357,12 +369,15 @@ internal class PlatformCrossControlDiagnostics(
         )
     }
 
-    internal suspend fun repairWindowsFirewall(tcpPort: Int, udpDiscoveryPort: Int): FirewallRepairResult {
-        val currentDiag = inspectWindowsFirewall(tcpPort, udpDiscoveryPort)
-        val profiles = if (currentDiag.activeProfileOrZone?.split(",")?.contains("Public") == true) {
-            "Private,Public"
+    internal suspend fun repairWindowsFirewall(
+        tcpPort: Int,
+        udpDiscoveryPort: Int,
+        allowPublicProfile: Boolean = false,
+    ): FirewallRepairResult {
+        val profiles = if (allowPublicProfile) {
+            "Private,Domain,Public"
         } else {
-            "Private"
+            "Private,Domain"
         }
         val exePath = executablePathProvider()?.takeIf {
             it.endsWith(".exe", ignoreCase = true) && !it.endsWith("java.exe", ignoreCase = true) && !it.endsWith("javaw.exe", ignoreCase = true)
@@ -602,9 +617,23 @@ internal class PlatformCrossControlDiagnostics(
             val stateRes = runner.run(listOf("firewall-cmd", "--state"), timeoutMs = 4_000L)
             if (stateRes.exitCode == 0 && stateRes.stdout.trim().equals("running", ignoreCase = true)) {
                 val zoneRes = runner.run(listOf("firewall-cmd", "--get-active-zones"), timeoutMs = 4_000L)
-                val zone = zoneRes.stdout.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith(" ") }?.trim() ?: "public"
-                val cmd = "firewall-cmd --zone=$zone --add-port=$tcpPort/tcp --add-port=$udpDiscoveryPort/udp --permanent && firewall-cmd --reload"
-                val res = runner.run(listOf("pkexec", "sh", "-c", cmd), timeoutMs = 30_000L)
+                val rawZone = zoneRes.stdout.lineSequence()
+                    .firstOrNull { it.isNotBlank() && !it.startsWith(" ") }
+                    ?.trim()
+                val zone = sanitizeFirewalldZone(rawZone)
+                val res = runner.run(
+                    listOf(
+                        "pkexec",
+                        "sh",
+                        "-c",
+                        "firewall-cmd --zone=\"\$1\" --add-port=\"\$2/tcp\" --add-port=\"\$3/udp\" --permanent && firewall-cmd --reload",
+                        "--",
+                        zone,
+                        tcpPort.toString(),
+                        udpDiscoveryPort.toString(),
+                    ),
+                    timeoutMs = 30_000L,
+                )
                 return finishLinuxRepair(res, tcpPort, udpDiscoveryPort, "firewalld (zone $zone)")
             }
         }
@@ -679,6 +708,15 @@ internal class PlatformCrossControlDiagnostics(
 
     private fun linuxGenericManualInstructions(tcpPort: Int, udpDiscoveryPort: Int): String =
         "Allow inbound TCP port $tcpPort (HTTP/WebSocket) and UDP port $udpDiscoveryPort (LAN discovery) on your local network interface."
+
+    internal companion object {
+        private val FIREWALLD_ZONE_REGEX = Regex("^[A-Za-z0-9_.-]{1,64}$")
+
+        fun sanitizeFirewalldZone(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            return if (FIREWALLD_ZONE_REGEX.matches(trimmed)) trimmed else "public"
+        }
+    }
 }
 
 internal fun NetworkDiagnosticResult.canReuse(
@@ -725,13 +763,14 @@ internal object CrossControlDiagnosticsManager {
         }
     }
 
-    suspend fun repairFirewall(): FirewallRepairResult = inspectMutex.withLock {
+    suspend fun repairFirewall(allowPublicProfile: Boolean = false): FirewallRepairResult = inspectMutex.withLock {
         val host = DesktopConnectHost.state.value
         _busy.value = true
         return try {
             val repair = provider.repairFirewall(
                 tcpPort = host.port,
                 udpDiscoveryPort = ConnectProtocol.DISCOVERY_PORT,
+                allowPublicProfile = allowPublicProfile,
             )
             if (repair.updatedDiagnostic == null) invalidate()
             _repairMessage.value = repair.message

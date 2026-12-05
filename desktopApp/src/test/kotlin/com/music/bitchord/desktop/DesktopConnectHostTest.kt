@@ -1,14 +1,16 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.connect.ConnectClientFrame
+import com.music.bitchord.data.connect.ConnectCrypto
 import com.music.bitchord.data.connect.ConnectHostInfo
-import com.music.bitchord.data.connect.ConnectPairRequest
-import com.music.bitchord.data.connect.ConnectPairResponse
 import com.music.bitchord.data.connect.ConnectPlaybackState
 import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.connect.ConnectQueueState
+import com.music.bitchord.data.connect.ConnectSecureChannel
 import com.music.bitchord.data.connect.ConnectServerFrame
 import com.music.bitchord.data.connect.ConnectTrack
+import com.music.bitchord.data.connect.ConnectV2AuthRequest
+import com.music.bitchord.data.connect.HostIdentityMismatchException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets
@@ -16,21 +18,21 @@ import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
-import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.websocket.Frame
-import io.ktor.websocket.readText
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopConnectHostTest {
@@ -145,15 +147,20 @@ class DesktopConnectHostTest {
     @Test
     fun infoPairWebsocketAndControlsEndToEnd() = runBlocking {
         val delegate = FakeDelegate()
+        delegate.playbackState = delegate.playbackState.copy(isPlaying = true)
         val persisted = mutableListOf<List<ConnectPairedClient>>()
+        val hostIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val clientIdentity = ConnectCrypto.IdentityKeyPair.generate()
         val server = DesktopConnectServer(
             deviceId = "test-pc-1",
             initialDeviceName = "Test Desktop",
-            appVersion = "1.10.0",
+            appVersion = "1.10.2",
             preferredPort = 0,
             enableMdns = false,
             onPairedClientsChanged = { persisted += it },
             delegate = delegate,
+            identity = hostIdentity,
+            autoRotatePinOnPair = { true },
         )
         val client = HttpClient(CIO) {
             install(WebSockets)
@@ -163,75 +170,204 @@ class DesktopConnectHostTest {
             val port = server.snapshot.value.port
             assertTrue(port > 0, "Expected ephemeral bound port")
 
-            // 1. Info endpoint
+            // 1. Info endpoint is minimized (no track title, isPlaying, appVersion, or client count)
             val infoResp = client.get("http://127.0.0.1:$port/connect/info")
             assertEquals(HttpStatusCode.OK, infoResp.status)
             val info = json.decodeFromString<ConnectHostInfo>(infoResp.bodyAsText())
             assertEquals("test-pc-1", info.deviceId)
             assertEquals("Test Desktop", info.deviceName)
+            assertEquals(hostIdentity.fingerprint, info.identityFingerprint)
+            assertFalse(info.isPlaying)
+            assertNull(info.activeTrackTitle)
+            assertEquals("", info.appVersion)
+            assertEquals(0, info.pairedClientsCount)
 
-            // 2. Wrong PIN rejected
-            val badPair = client.post("http://127.0.0.1:$port/connect/pair") {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(ConnectPairRequest(pin = "000000", clientId = "phone-1", clientName = "Pixel")))
+            // 1b. Browser Origin rejected with 403
+            val originResp = client.get("http://127.0.0.1:$port/connect/info") {
+                header(HttpHeaders.Origin, "https://evil.example")
             }
-            if (server.snapshot.value.pin != "000000") {
-                assertEquals(HttpStatusCode.Unauthorized, badPair.status)
-            }
+            assertEquals(HttpStatusCode.Forbidden, originResp.status)
 
-            // 3. Correct PIN succeeds and persists client
-            val pin = server.snapshot.value.pin
-            val goodPair = client.post("http://127.0.0.1:$port/connect/pair") {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(ConnectPairRequest(pin = pin, clientId = "phone-1", clientName = "Pixel")))
-            }
-            assertEquals(HttpStatusCode.OK, goodPair.status)
-            val pairResp = json.decodeFromString<ConnectPairResponse>(goodPair.bodyAsText())
-            assertTrue(pairResp.token.length >= 32)
-            assertEquals(1, persisted.last().size)
+            // 1c. Legacy v1 /connect/pair returns 426 Upgrade Required
+            val legacyPair = client.post("http://127.0.0.1:$port/connect/pair")
+            assertEquals(HttpStatusCode.UpgradeRequired, legacyPair.status)
 
-            // 4. WebSocket receives welcome, answers ping, executes controls, receives state broadcast
+            // 2. Wrong PIN rejected over encrypted /connect/v2
+            val initialPin = server.snapshot.value.pin
+            val wrongPin = if (initialPin == "000000") "999999" else "000000"
             withTimeout(10_000L) {
-                client.webSocket(
-                    urlString = "ws://127.0.0.1:$port/connect/ws",
-                    request = { header(HttpHeaders.Authorization, "Bearer ${pairResp.token}") },
-                ) {
-                    val welcomeRaw = (incoming.receive() as Frame.Text).readText()
+                client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = "phone-1",
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = hostIdentity.fingerprint,
+                    ) { transcript ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_PAIR,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcript,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            mode = ConnectProtocol.PAIR_MODE_PIN,
+                            pin = wrongPin,
+                            clientName = "Pixel",
+                            platform = "android",
+                        )
+                    }
+                    assertFalse(hs.authResponse.ok)
+                    assertEquals("invalid_pin", hs.authResponse.error)
+                }
+            }
+
+            // 2b. Host fingerprint mismatch detected before sending secrets
+            withTimeout(10_000L) {
+                assertFailsWith<HostIdentityMismatchException> {
+                    client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                        ConnectSecureChannel.performClientHandshake(
+                            session = this,
+                            clientId = "phone-1",
+                            clientIdentity = clientIdentity,
+                            expectedHostFingerprint = "a".repeat(64),
+                        ) { transcript ->
+                            ConnectV2AuthRequest(
+                                kind = ConnectProtocol.AUTH_KIND_PAIR,
+                                clientSignature = ConnectCrypto.signTranscript(
+                                    clientIdentity.privateKey,
+                                    transcript,
+                                    ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                                ),
+                                mode = ConnectProtocol.PAIR_MODE_PIN,
+                                pin = initialPin,
+                                clientName = "Pixel",
+                                platform = "android",
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Correct PIN succeeds, persists pinned client, and auto-rotates PIN
+            var issuedToken = ""
+            withTimeout(10_000L) {
+                client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = "phone-1",
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = hostIdentity.fingerprint,
+                    ) { transcript ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_PAIR,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcript,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            mode = ConnectProtocol.PAIR_MODE_PIN,
+                            pin = initialPin,
+                            clientName = "Pixel",
+                            platform = "android",
+                        )
+                    }
+                    assertTrue(hs.authResponse.ok)
+                    issuedToken = hs.authResponse.token.orEmpty()
+                    assertTrue(issuedToken.length >= 32)
+                }
+            }
+            assertEquals(1, persisted.last().size)
+            assertEquals(clientIdentity.fingerprint, persisted.last().first().identityFingerprint)
+            assertNotEquals(initialPin, server.snapshot.value.pin)
+
+            // 3b. Authenticated probe returns real playback state
+            withTimeout(10_000L) {
+                client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = "phone-1",
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = hostIdentity.fingerprint,
+                    ) { transcript ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_PROBE,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcript,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            tokenProof = ConnectCrypto.computeTokenProof(
+                                issuedToken,
+                                transcript,
+                                ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                            ),
+                        )
+                    }
+                    assertTrue(hs.authResponse.ok)
+                    assertTrue(hs.authResponse.isPlaying)
+                    assertEquals("Initial", hs.authResponse.activeTrackTitle)
+                }
+            }
+
+            // 4. Encrypted WebSocket receives welcome, answers ping, executes controls, receives state broadcast
+            withTimeout(10_000L) {
+                client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = "phone-1",
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = hostIdentity.fingerprint,
+                    ) { transcript ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_AUTH,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcript,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            tokenProof = ConnectCrypto.computeTokenProof(
+                                issuedToken,
+                                transcript,
+                                ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                            ),
+                        )
+                    }
+                    assertTrue(hs.authResponse.ok)
+                    val secure = hs.session
+
+                    val welcomeRaw = secure.receiveEncrypted()!!
                     val welcome = json.decodeFromString<ConnectServerFrame>(welcomeRaw)
                     assertEquals(ConnectProtocol.FRAME_WELCOME, welcome.type)
                     assertEquals("abc12345678", welcome.state?.track?.videoId)
                     assertEquals(1, welcome.queue?.items?.size)
 
                     // Ping -> Pong
-                    send(Frame.Text(json.encodeToString(ConnectClientFrame.ping(42L))))
-                    val pongRaw = (incoming.receive() as Frame.Text).readText()
-                    val pong = json.decodeFromString<ConnectServerFrame>(pongRaw)
+                    secure.sendEncrypted(json.encodeToString(ConnectClientFrame.ping(42L)))
+                    val pong = json.decodeFromString<ConnectServerFrame>(secure.receiveEncrypted()!!)
                     assertEquals(ConnectProtocol.FRAME_PONG, pong.type)
                     assertEquals(42L, pong.clientMs)
 
-                    // Send loadQueue + volume + seek
+                    // Send loadQueue + volume + sync
                     val newTrack = ConnectTrack(videoId = "xyz98765432", title = "Remote Song", artist = "Band", durationMs = 200_000L)
-                    send(
-                        Frame.Text(
-                            json.encodeToString(
-                                ConnectClientFrame.control(
-                                    action = ConnectProtocol.ACTION_LOAD_QUEUE,
-                                    tracks = listOf(newTrack),
-                                    index = 0,
-                                    positionMs = 5_000L,
-                                    play = true,
-                                    repeatMode = ConnectProtocol.REPEAT_ALL,
-                                ),
+                    secure.sendEncrypted(
+                        json.encodeToString(
+                            ConnectClientFrame.control(
+                                action = ConnectProtocol.ACTION_LOAD_QUEUE,
+                                tracks = listOf(newTrack),
+                                index = 0,
+                                positionMs = 5_000L,
+                                play = true,
+                                repeatMode = ConnectProtocol.REPEAT_ALL,
                             ),
                         ),
                     )
-                    send(Frame.Text(json.encodeToString(ConnectClientFrame.control(ConnectProtocol.ACTION_SET_VOLUME, volume = 0.45f))))
-                    send(Frame.Text(json.encodeToString(ConnectClientFrame.sync())))
+                    secure.sendEncrypted(json.encodeToString(ConnectClientFrame.control(ConnectProtocol.ACTION_SET_VOLUME, volume = 0.45f)))
+                    secure.sendEncrypted(json.encodeToString(ConnectClientFrame.sync()))
 
                     // Wait for queue + state frames triggered by sync
                     var sawNewTrack = false
                     repeat(5) {
-                        val nextFrame = json.decodeFromString<ConnectServerFrame>((incoming.receive() as Frame.Text).readText())
+                        val nextFrame = json.decodeFromString<ConnectServerFrame>(secure.receiveEncrypted()!!)
                         if (nextFrame.type == ConnectProtocol.FRAME_STATE && nextFrame.state?.track?.videoId == "xyz98765432") {
                             assertEquals(0.45f, nextFrame.state?.volume)
                             assertEquals(true, nextFrame.state?.isPlaying)
@@ -259,44 +395,114 @@ class DesktopConnectHostTest {
     fun customPinPersistsAndAuthenticates() = runBlocking {
         val delegate = FakeDelegate()
         val savedPins = mutableListOf<String>()
+        val hostIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val clientIdentity = ConnectCrypto.IdentityKeyPair.generate()
         val server = DesktopConnectServer(
             deviceId = "test-pc-pin",
             initialDeviceName = "Custom Pin PC",
-            appVersion = "1.10.0",
+            appVersion = "1.10.2",
             preferredPort = 0,
             enableMdns = false,
             initialPin = "123456",
             onPinChanged = { savedPins += it },
             delegate = delegate,
+            identity = hostIdentity,
+            autoRotatePinOnPair = { false },
         )
-        val client = HttpClient(CIO)
+        val client = HttpClient(CIO) {
+            install(WebSockets)
+        }
         try {
             server.start()
             val port = server.snapshot.value.port
             assertEquals("123456", server.snapshot.value.pin)
 
-            // Reject invalid custom PIN (< 4 digits)
-            assertTrue(server.setPin("12").isFailure)
+            // Reject invalid custom PIN (< 6 digits)
+            assertTrue(server.setPin("1234").isFailure)
             assertEquals("123456", server.snapshot.value.pin)
 
-            // Update to custom PIN and verify callback + auth
+            // Update to custom 6-digit PIN and verify callback + auth
             assertEquals("258014", server.setPin("258014").getOrThrow())
             assertEquals(listOf("258014"), savedPins)
 
-            val oldPinResp = client.post("http://127.0.0.1:$port/connect/pair") {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(ConnectPairRequest(pin = "123456", clientId = "p2", clientName = "Phone")))
+            withTimeout(10_000L) {
+                client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = "p2",
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = hostIdentity.fingerprint,
+                    ) { transcript ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_PAIR,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcript,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            mode = ConnectProtocol.PAIR_MODE_PIN,
+                            pin = "123456",
+                            clientName = "Phone",
+                            platform = "android",
+                        )
+                    }
+                    assertFalse(hs.authResponse.ok)
+                    assertEquals("invalid_pin", hs.authResponse.error)
+                }
             }
-            assertEquals(HttpStatusCode.Unauthorized, oldPinResp.status)
 
-            val newPinResp = client.post("http://127.0.0.1:$port/connect/pair") {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(ConnectPairRequest(pin = "258014", clientId = "p2", clientName = "Phone")))
+            withTimeout(10_000L) {
+                client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = "p2",
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = hostIdentity.fingerprint,
+                    ) { transcript ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_PAIR,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcript,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            mode = ConnectProtocol.PAIR_MODE_PIN,
+                            pin = "258014",
+                            clientName = "Phone",
+                            platform = "android",
+                        )
+                    }
+                    assertTrue(hs.authResponse.ok)
+                }
             }
-            assertEquals(HttpStatusCode.OK, newPinResp.status)
         } finally {
             client.close()
             server.stop()
         }
+    }
+
+    @Test
+    fun desktopSecretStoreEncryptsAndRoundTrips() {
+        val tempDir = Files.createTempDirectory("bitchord-secret-test")
+        try {
+            val store = ConnectSecretStore(tempDir)
+            store.putString("connect_pairing_pin", "654321")
+            assertEquals("654321", store.getString("connect_pairing_pin"))
+            val rawOnDisk = Files.readAllBytes(tempDir.resolve("connect_pairing_pin.sec"))
+            assertFalse(String(rawOnDisk).contains("654321"), "Secret must not be stored in plaintext on disk")
+            store.remove("connect_pairing_pin")
+            assertNull(store.getString("connect_pairing_pin"))
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun firewalldZoneSanitizerBlocksShellInjection() {
+        assertEquals("home", PlatformCrossControlDiagnostics.sanitizeFirewalldZone("home"))
+        assertEquals("FedoraWorkstation", PlatformCrossControlDiagnostics.sanitizeFirewalldZone("FedoraWorkstation"))
+        assertEquals("public", PlatformCrossControlDiagnostics.sanitizeFirewalldZone("home; rm -rf /"))
+        assertEquals("public", PlatformCrossControlDiagnostics.sanitizeFirewalldZone("\$(id)"))
+        assertEquals("public", PlatformCrossControlDiagnostics.sanitizeFirewalldZone(null))
     }
 }

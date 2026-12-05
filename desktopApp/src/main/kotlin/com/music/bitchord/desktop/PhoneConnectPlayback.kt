@@ -1,37 +1,30 @@
 package com.music.bitchord.desktop
 
-import com.music.bitchord.data.connect.ConnectApiError
 import com.music.bitchord.data.connect.ConnectClientFrame
+import com.music.bitchord.data.connect.ConnectCrypto
 import com.music.bitchord.data.connect.ConnectFailureReason
 import com.music.bitchord.data.connect.ConnectHostInfo
-import com.music.bitchord.data.connect.ConnectPairRequest
-import com.music.bitchord.data.connect.ConnectPairResponse
+import com.music.bitchord.data.connect.ConnectPairLink
 import com.music.bitchord.data.connect.ConnectPlaybackState
 import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.connect.ConnectQueueState
+import com.music.bitchord.data.connect.ConnectSecureChannel
 import com.music.bitchord.data.connect.ConnectServerFrame
 import com.music.bitchord.data.connect.ConnectTrack
+import com.music.bitchord.data.connect.ConnectV2AuthRequest
 import com.music.bitchord.data.connect.CrossControlConnectionState
 import com.music.bitchord.data.connect.CrossControlLog
+import com.music.bitchord.data.connect.HostIdentityMismatchException
+import com.music.bitchord.data.connect.ProtocolIncompatibleException
 import com.music.bitchord.data.model.Song
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.websocket.CloseReason
-import io.ktor.websocket.Frame
-import io.ktor.websocket.close
-import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.swing.Swing
@@ -45,8 +38,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -62,7 +53,12 @@ internal data class SavedPhoneDevice(
     val token: String,
     val lastConnectedMs: Long = 0L,
     val pairedClientId: String? = null,
-)
+    val identityFingerprint: String = "",
+    val protocolVersion: Int = 1,
+) {
+    val requiresRepair: Boolean
+        get() = protocolVersion < ConnectProtocol.MIN_SUPPORTED_VERSION || identityFingerprint.isBlank()
+}
 
 internal data class PhoneConnectDevice(
     val id: String,
@@ -79,6 +75,8 @@ internal data class PhoneConnectDevice(
         else -> CrossControlConnectionState.DISCONNECTED
     },
     val failureReason: ConnectFailureReason = ConnectFailureReason.NONE,
+    val requiresRepair: Boolean = false,
+    val shortFingerprint: String = "",
 )
 
 internal data class PhoneRemotePlaybackState(
@@ -170,6 +168,7 @@ internal object PhoneConnectController {
     }
 
     private val persistence by lazy { DesktopPersistence() }
+    private val secrets by lazy { ConnectSecretStore.shared }
     private val lock = Any()
     private val savedPhones = LinkedHashMap<String, SavedPhoneDevice>()
     private val discoveredPeers = LinkedHashMap<String, ConnectDiscoveredPeer>()
@@ -234,8 +233,7 @@ internal object PhoneConnectController {
     @Volatile private var routeGeneration = 0L
     @Volatile private var pauseReceipt: Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>? = null
     @Volatile private var canReturnOutput = false
-    private val sendMutex = Mutex()
-    @Volatile private var session: DefaultClientWebSocketSession? = null
+    @Volatile private var session: ConnectSecureChannel.SecureSession? = null
     private var connectionJob: Job? = null
     private var reconnectJob: Job? = null
     @Volatile private var activeDevice: SavedPhoneDevice? = null
@@ -273,18 +271,10 @@ internal object PhoneConnectController {
 
     fun onPeerDiscovered(peer: ConnectDiscoveredPeer) {
         if (!peer.platform.equals("android", ignoreCase = true)) return
+        // Do NOT overwrite savedPhones[deviceId] host/port from unauthenticated discovery;
+        // candidate endpoints are verified cryptographically during the v2 handshake.
         synchronized(lock) {
             discoveredPeers[peer.deviceId] = peer
-            savedPhones[peer.deviceId]?.let { existing ->
-                if (existing.host != peer.host || existing.port != peer.port || existing.name != peer.deviceName) {
-                    savedPhones[peer.deviceId] = existing.copy(
-                        host = peer.host,
-                        port = peer.port,
-                        name = peer.deviceName,
-                    )
-                    persistSavedPhonesLocked()
-                }
-            }
         }
         publishDevices()
     }
@@ -321,53 +311,75 @@ internal object PhoneConnectController {
         }
     }
 
-    fun pairWithPrompt(host: String, port: Int, nameHint: String? = null) {
-        pairInternal(host, port, pin = "", mode = ConnectProtocol.PAIR_MODE_PROMPT, nameHint = nameHint)
+    fun pairWithPrompt(host: String, port: Int, nameHint: String? = null, expectedFingerprint: String? = null) {
+        pairInternal(host, port, pin = "", mode = ConnectProtocol.PAIR_MODE_PROMPT, nameHint = nameHint, expectedFingerprint = expectedFingerprint)
     }
 
-    fun pairWithPin(host: String, port: Int, pin: String, nameHint: String? = null) {
-        pairInternal(host, port, pin = pin.filter(Char::isDigit), mode = ConnectProtocol.PAIR_MODE_PIN, nameHint = nameHint)
+    fun pairWithPin(host: String, port: Int, pin: String, nameHint: String? = null, expectedFingerprint: String? = null) {
+        pairInternal(host, port, pin = pin.filter(Char::isDigit), mode = ConnectProtocol.PAIR_MODE_PIN, nameHint = nameHint, expectedFingerprint = expectedFingerprint)
     }
 
-    private fun pairInternal(host: String, port: Int, pin: String, mode: String, nameHint: String?) {
+    private fun pairInternal(
+        host: String,
+        port: Int,
+        pin: String,
+        mode: String,
+        nameHint: String?,
+        expectedFingerprint: String? = null,
+    ) {
         val cleanHost = host.trim()
-        if (cleanHost.isEmpty() || port !in 1..65535) {
+        if (!ConnectPairLink.isValidHost(cleanHost) || port !in 1..65535) {
             _state.update { it.copy(error = "Invalid phone host or port.") }
             return
         }
         _state.update { it.copy(pairing = true, error = null) }
         scope.launch {
             val hostSnap = DesktopConnectHost.state.value
-            val req = ConnectPairRequest(
-                pin = pin,
-                clientId = hostSnap.deviceId,
-                clientName = hostSnap.deviceName.ifBlank { "BitChord PC" },
-                platform = "pc",
-                mode = mode,
-                clientPort = hostSnap.port,
-            )
+            val clientIdentity = DesktopConnectHost.identity
             val result = runCatching {
-                val res = httpClient.post("http://$cleanHost:$port/connect/pair") {
-                    contentType(ContentType.Application.Json)
-                    setBody(json.encodeToString(req))
-                }
-                val text = res.bodyAsText()
-                if (!res.status.isSuccess()) {
-                    val apiErr = runCatching { json.decodeFromString<ConnectApiError>(text) }.getOrNull()
-                    throw IllegalStateException(
-                        apiErr?.message?.takeIf { it.isNotBlank() }
-                            ?: "Pairing rejected (HTTP ${res.status.value})",
+                var pairedDevice: SavedPhoneDevice? = null
+                httpClient.webSocket(urlString = "ws://$cleanHost:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = hostSnap.deviceId,
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = expectedFingerprint,
+                        authTimeoutMs = if (mode == ConnectProtocol.PAIR_MODE_PROMPT) 65_000L else 15_000L,
+                    ) { transcriptHash ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_PAIR,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcriptHash,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            mode = mode,
+                            pin = pin,
+                            clientName = hostSnap.deviceName.ifBlank { "BitChord PC" },
+                            platform = "pc",
+                            receiverId = hostSnap.deviceId.takeIf { hostSnap.running && it.isNotBlank() },
+                            receiverPort = hostSnap.port.takeIf { hostSnap.running && it in 1..65535 },
+                        )
+                    }
+                    if (!hs.authResponse.ok || hs.authResponse.token.isNullOrBlank()) {
+                        val msg = hs.authResponse.message?.takeIf { it.isNotBlank() }
+                            ?: hs.authResponse.error
+                            ?: "Pairing rejected"
+                        throw IllegalStateException(msg)
+                    }
+                    pairedDevice = SavedPhoneDevice(
+                        deviceId = hs.authResponse.deviceId ?: hs.hostHello.deviceId,
+                        name = hs.authResponse.deviceName?.ifBlank { null } ?: hs.hostHello.deviceName.ifBlank { nameHint ?: cleanHost },
+                        host = cleanHost,
+                        port = port,
+                        token = hs.authResponse.token!!,
+                        lastConnectedMs = System.currentTimeMillis(),
+                        identityFingerprint = hs.hostFingerprint,
+                        protocolVersion = ConnectProtocol.VERSION,
                     )
+                    hs.session.close(CloseReason(CloseReason.Codes.NORMAL, "paired"))
                 }
-                val paired = json.decodeFromString<ConnectPairResponse>(text)
-                SavedPhoneDevice(
-                    deviceId = paired.deviceId,
-                    name = paired.deviceName.ifBlank { nameHint ?: cleanHost },
-                    host = cleanHost,
-                    port = port,
-                    token = paired.token,
-                    lastConnectedMs = System.currentTimeMillis(),
-                )
+                pairedDevice ?: throw IllegalStateException("Pairing did not complete")
             }
             result.onSuccess { saved ->
                 synchronized(lock) {
@@ -378,7 +390,12 @@ internal object PhoneConnectController {
                 publishDevices()
                 connect(saved.deviceId)
             }.onFailure { err ->
-                _state.update { it.copy(pairing = false, error = err.message ?: "Pairing failed") }
+                val message = when (err) {
+                    is ProtocolIncompatibleException -> ConnectFailureReason.PROTOCOL_INCOMPATIBLE.userMessage(nameHint)
+                    is HostIdentityMismatchException -> ConnectFailureReason.IDENTITY_MISMATCH.userMessage(nameHint)
+                    else -> err.message ?: "Pairing failed"
+                }
+                _state.update { it.copy(pairing = false, error = message) }
             }
         }
     }
@@ -392,17 +409,29 @@ internal object PhoneConnectController {
         ) {
             return
         }
-        val saved = synchronized(lock) {
+        val (saved, candidateHost, candidatePort, candidateName) = synchronized(lock) {
             val base = savedPhones[deviceId] ?: return
             val live = discoveredPeers[deviceId]
-            if (live != null && (live.host != base.host || live.port != base.port || live.deviceName != base.name)) {
-                val updated = base.copy(host = live.host, port = live.port, name = live.deviceName)
-                savedPhones[deviceId] = updated
-                persistSavedPhonesLocked()
-                updated
-            } else {
-                base
+            val useLive = live != null &&
+                (live.identityFingerprint.isBlank() || ConnectCrypto.constantTimeEquals(live.identityFingerprint, base.identityFingerprint))
+            Quad(
+                base,
+                if (useLive) live!!.host else base.host,
+                if (useLive) live!!.port else base.port,
+                if (useLive) live!!.deviceName.ifBlank { base.name } else base.name,
+            )
+        }
+        if (saved.requiresRepair) {
+            _state.update {
+                it.copy(
+                    connectionState = CrossControlConnectionState.FAILED,
+                    targetDeviceId = saved.deviceId,
+                    failureReason = ConnectFailureReason.PROTOCOL_INCOMPATIBLE,
+                    error = ConnectFailureReason.PROTOCOL_INCOMPATIBLE.userMessage(saved.name),
+                )
             }
+            publishDevices()
+            return
         }
         if (!isReconnect) {
             rememberOutput(null)
@@ -432,7 +461,7 @@ internal object PhoneConnectController {
         publishDevices()
         CrossControlLog.record(
             if (isReconnect) CrossControlLog.CAT_RECONNECT else CrossControlLog.CAT_CONNECTION,
-            "${if (isReconnect) "Reconnecting (attempt $reconnectAttempt)" else "Connecting"} to ${saved.name} (${saved.host}:${saved.port})",
+            "${if (isReconnect) "Reconnecting (attempt $reconnectAttempt)" else "Connecting"} to ${saved.name} ($candidateHost:$candidatePort)",
         )
 
         // Do NOT pause local desktop playback before FRAME_WELCOME confirms connection & handoff.
@@ -441,6 +470,8 @@ internal object PhoneConnectController {
             var failureReason = ConnectFailureReason.NONE
             var unauthorized = false
             var wasConnected = false
+            val hostSnap = DesktopConnectHost.state.value
+            val clientIdentity = DesktopConnectHost.identity
             try {
                 _state.update {
                     if (connectionGeneration == routeGeneration && !isReconnect) {
@@ -448,18 +479,62 @@ internal object PhoneConnectController {
                     } else it
                 }
                 publishDevices()
-                httpClient.webSocket(
-                    urlString = "ws://${saved.host}:${saved.port}/connect/ws",
-                    request = {
-                        header(HttpHeaders.Authorization, "Bearer ${saved.token}")
-                        val receiver = DesktopConnectHost.state.value
-                        if (receiver.running && receiver.deviceId.isNotBlank() && receiver.port in 1..65535) {
-                            header("X-BitChord-Receiver-Id", receiver.deviceId)
-                            header("X-BitChord-Receiver-Port", receiver.port.toString())
+                httpClient.webSocket(urlString = "ws://$candidateHost:$candidatePort${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = hostSnap.deviceId,
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = saved.identityFingerprint,
+                        expectedHostDeviceId = saved.deviceId,
+                    ) { transcriptHash ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_AUTH,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcriptHash,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            tokenProof = ConnectCrypto.computeTokenProof(
+                                saved.token,
+                                transcriptHash,
+                                ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                            ),
+                            isReverse = saved.pairedClientId != null,
+                            receiverId = hostSnap.deviceId.takeIf { hostSnap.running && it.isNotBlank() },
+                            receiverPort = hostSnap.port.takeIf { hostSnap.running && it in 1..65535 },
+                        )
+                    }
+                    if (!hs.authResponse.ok) {
+                        unauthorized = hs.authResponse.error == "auth_failed"
+                        failureReason = when (hs.authResponse.error) {
+                            "protocol_incompatible" -> ConnectFailureReason.PROTOCOL_INCOMPATIBLE
+                            else -> ConnectFailureReason.AUTH_FAILED
                         }
-                    },
-                ) {
-                    session = this
+                        disconnectError = hs.authResponse.message?.takeIf { it.isNotBlank() }
+                            ?: failureReason.userMessage(saved.name)
+                        return@webSocket
+                    }
+
+                    // Handshake cryptographically proved pinned identity: safe to persist updated host/port.
+                    val verifiedDevice = synchronized(lock) {
+                        val current = savedPhones[saved.deviceId] ?: saved
+                        if (current.host != candidateHost || current.port != candidatePort || current.name != candidateName) {
+                            val updated = current.copy(
+                                host = candidateHost,
+                                port = candidatePort,
+                                name = candidateName,
+                                lastConnectedMs = System.currentTimeMillis(),
+                            )
+                            savedPhones[saved.deviceId] = updated
+                            persistSavedPhonesLocked()
+                            updated
+                        } else {
+                            current
+                        }
+                    }
+                    activeDevice = verifiedDevice
+                    val secureSession = hs.session
+                    session = secureSession
                     lastServerActivityNanos = System.nanoTime()
                     _state.update {
                         if (connectionGeneration == routeGeneration) {
@@ -474,11 +549,11 @@ internal object PhoneConnectController {
                             if (elapsedNs > PONG_TIMEOUT_NS) {
                                 CrossControlLog.record(
                                     CrossControlLog.CAT_CONNECTION,
-                                    "Heartbeat timeout (${elapsedNs / 1_000_000_000L}s) for ${saved.name}",
+                                    "Heartbeat timeout (${elapsedNs / 1_000_000_000L}s) for ${verifiedDevice.name}",
                                     sessionId = currentSessionId,
                                 )
                                 runCatching {
-                                    close(CloseReason(CloseReason.Codes.GOING_AWAY, "heartbeat_timeout"))
+                                    secureSession.close(CloseReason(CloseReason.Codes.GOING_AWAY, "heartbeat_timeout"))
                                 }
                                 break
                             }
@@ -491,18 +566,18 @@ internal object PhoneConnectController {
                         }
                     }
                     try {
-                        for (frame in incoming) {
-                            if (frame !is Frame.Text) continue
+                        while (true) {
+                            val text = secureSession.receiveEncrypted() ?: break
                             lastServerActivityNanos = System.nanoTime()
                             val serverFrame = runCatching {
-                                json.decodeFromString<ConnectServerFrame>(frame.readText())
+                                json.decodeFromString<ConnectServerFrame>(text)
                             }.getOrNull() ?: continue
                             if (connectionGeneration != routeGeneration && serverFrame.type != ConnectProtocol.FRAME_PAUSED) continue
                             if (serverFrame.type == ConnectProtocol.FRAME_WELCOME) {
                                 wasConnected = true
                             }
                             handleServerFrame(
-                                device = saved,
+                                device = verifiedDevice,
                                 frame = serverFrame,
                                 isReconnect = isReconnect,
                             )
@@ -512,25 +587,37 @@ internal object PhoneConnectController {
                             PhoneConnectController.peerDisconnected()
                             manualDisconnect = true
                         } else if (reason?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
-                            unauthorized = true
-                            failureReason = ConnectFailureReason.AUTH_FAILED
-                            disconnectError = "Device was unpaired on Phone. Pair again."
-                            CrossControlLog.record(CrossControlLog.CAT_AUTH, "Session rejected (unpaired)", sessionId = currentSessionId)
+                            if (reason.message == "protocol_incompatible") {
+                                failureReason = ConnectFailureReason.PROTOCOL_INCOMPATIBLE
+                                disconnectError = failureReason.userMessage(verifiedDevice.name)
+                            } else {
+                                unauthorized = true
+                                failureReason = ConnectFailureReason.AUTH_FAILED
+                                disconnectError = "Device was unpaired on Phone. Pair again."
+                                CrossControlLog.record(CrossControlLog.CAT_AUTH, "Session rejected (unpaired)", sessionId = currentSessionId)
+                            }
                         } else if (!manualDisconnect && reason?.message == "heartbeat_timeout") {
                             failureReason = ConnectFailureReason.TIMEOUT
-                            disconnectError = failureReason.userMessage(saved.name)
+                            disconnectError = failureReason.userMessage(verifiedDevice.name)
                         } else if (!manualDisconnect) {
                             failureReason = ConnectFailureReason.APP_CLOSED
-                            disconnectError = failureReason.userMessage(saved.name)
+                            disconnectError = failureReason.userMessage(verifiedDevice.name)
                         }
                     } finally {
                         pingJob.cancel()
-                        if (session === this) session = null
+                        if (session === secureSession) session = null
                     }
                 }
             } catch (_: CancellationException) {
                 if (connectionGeneration != routeGeneration) return@launch
                 failureReason = ConnectFailureReason.NETWORK_UNREACHABLE
+                disconnectError = failureReason.userMessage(saved.name)
+            } catch (e: HostIdentityMismatchException) {
+                failureReason = ConnectFailureReason.IDENTITY_MISMATCH
+                disconnectError = failureReason.userMessage(saved.name)
+                CrossControlLog.record(CrossControlLog.CAT_AUTH, "Host identity mismatch for ${saved.name}", sessionId = currentSessionId)
+            } catch (e: ProtocolIncompatibleException) {
+                failureReason = ConnectFailureReason.PROTOCOL_INCOMPATIBLE
                 disconnectError = failureReason.userMessage(saved.name)
             } catch (e: Exception) {
                 failureReason = classifyFailure(e)
@@ -554,7 +641,10 @@ internal object PhoneConnectController {
                         }
                     }
                     CrossControlDiagnosticsManager.invalidate()
-                    val shouldReconnect = !manualDisconnect && !unauthorized && _autoReconnect.value &&
+                    val shouldReconnect = !manualDisconnect && !unauthorized &&
+                        failureReason != ConnectFailureReason.IDENTITY_MISMATCH &&
+                        failureReason != ConnectFailureReason.PROTOCOL_INCOMPATIBLE &&
+                        _autoReconnect.value &&
                         (wasConnected || isReconnect) && reconnectAttempt < MAX_RECONNECT_ATTEMPTS
                     if (shouldReconnect) {
                         val nextAttempt = reconnectAttempt + 1
@@ -672,16 +762,36 @@ internal object PhoneConnectController {
         publishDevices()
     }
 
-    // Derive a distinct bearer for the return connection from the original pairing secret.
-    private fun reverseToken(token: String): String =
-        java.security.MessageDigest.getInstance("SHA-256")
-            .digest(("BitChord reverse route v1/" + token).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
-    internal fun reverseClient(token: String): ConnectPairedClient? = synchronized(lock) {
-        savedPhones.values.firstOrNull { it.pairedClientId == null &&
-            java.security.MessageDigest.isEqual(reverseToken(it.token).toByteArray(), token.toByteArray())
-        }?.let { ConnectPairedClient(it.deviceId, it.name, "android", token) }
+    internal fun authenticateReverseV2(
+        clientId: String,
+        clientFingerprint: String,
+        transcriptHash: ByteArray,
+        tokenProof: String,
+    ): ConnectPairedClient? = synchronized(lock) {
+        if (clientId.isBlank() || clientFingerprint.isBlank() || tokenProof.isBlank()) return@synchronized null
+        val localDeviceId = DesktopConnectHost.state.value.deviceId
+        savedPhones.values.firstOrNull { saved ->
+            saved.pairedClientId == null &&
+                !saved.requiresRepair &&
+                ConnectCrypto.constantTimeEquals(saved.identityFingerprint, clientFingerprint) &&
+                ConnectCrypto.verifyTokenProof(
+                    ConnectCrypto.deriveReverseToken(saved.token, saved.deviceId, localDeviceId),
+                    transcriptHash,
+                    ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                    tokenProof,
+                )
+        }?.let {
+            ConnectPairedClient(
+                clientId = it.deviceId,
+                clientName = it.name,
+                platform = "android",
+                token = it.token,
+                identityFingerprint = it.identityFingerprint,
+                protocolVersion = ConnectProtocol.VERSION,
+            )
+        }
     }
 
     internal fun peerDisconnected() {
@@ -703,19 +813,49 @@ internal object PhoneConnectController {
             }?.deviceId
         }
 
-    internal fun rememberReturnRoute(clientId: String, id: String, name: String, host: String, port: Int, token: String) {
-        if (id.isBlank() || id.length > 128 || port !in 1..65535) return
+    internal fun rememberReturnRoute(
+        clientId: String,
+        receiverId: String,
+        name: String,
+        host: String,
+        port: Int,
+        pairedToken: String,
+        peerFingerprint: String,
+        hostDeviceId: String,
+    ) {
+        if (receiverId.isBlank() || receiverId.length > 128 || port !in 1..65535 || peerFingerprint.isBlank()) return
+        val derivedReverse = ConnectCrypto.deriveReverseToken(pairedToken, hostDeviceId, clientId)
         synchronized(lock) {
-            val existing = savedPhones[id]
+            val existing = savedPhones[receiverId]
             val route = if (existing != null && existing.pairedClientId == null) {
-                existing.copy(name = name.ifBlank { existing.name }, host = host, port = port)
+                if (existing.identityFingerprint.isNotBlank() &&
+                    !ConnectCrypto.constantTimeEquals(existing.identityFingerprint, peerFingerprint)
+                ) {
+                    return
+                }
+                existing.copy(
+                    name = name.ifBlank { existing.name },
+                    host = host,
+                    port = port,
+                    identityFingerprint = peerFingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                )
             } else if (existing != null && existing.pairedClientId != clientId) {
                 return
             } else {
-                SavedPhoneDevice(id, name, host, port, reverseToken(token), pairedClientId = clientId)
+                SavedPhoneDevice(
+                    deviceId = receiverId,
+                    name = name,
+                    host = host,
+                    port = port,
+                    token = derivedReverse,
+                    pairedClientId = clientId,
+                    identityFingerprint = peerFingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                )
             }
             if (existing?.copy(lastConnectedMs = 0L) == route.copy(lastConnectedMs = 0L)) return
-            savedPhones[id] = route
+            savedPhones[receiverId] = route
             persistSavedPhonesLocked()
         }
         publishDevices()
@@ -1026,11 +1166,19 @@ internal object PhoneConnectController {
         if (snapshot.isEmpty() || !probing.compareAndSet(false, true)) return
         scope.launch {
             for (saved in snapshot) {
+                if (saved.requiresRepair) continue
                 val online = runCatching {
                     val res = kotlinx.coroutines.withTimeout(3500L) { httpClient.get("http://${saved.host}:${saved.port}/connect/info") }
                     if (res.status.isSuccess()) {
                         val info = json.decodeFromString<ConnectHostInfo>(res.bodyAsText())
                         if (info.deviceId != saved.deviceId) return@runCatching false
+                        if (info.protocolVersion < ConnectProtocol.MIN_SUPPORTED_VERSION) return@runCatching false
+                        val fp = ConnectPairLink.normalizeFingerprint(info.identityFingerprint).orEmpty()
+                        if (fp.isNotBlank() && saved.identityFingerprint.isNotBlank() &&
+                            !ConnectCrypto.constantTimeEquals(fp, saved.identityFingerprint)
+                        ) {
+                            return@runCatching false
+                        }
                         onPeerDiscovered(
                             ConnectDiscoveredPeer(
                                 deviceId = info.deviceId,
@@ -1038,6 +1186,8 @@ internal object PhoneConnectController {
                                 platform = info.platform,
                                 host = saved.host,
                                 port = saved.port,
+                                identityFingerprint = fp,
+                                protocolVersion = info.protocolVersion,
                             ),
                         )
                         true
@@ -1068,16 +1218,19 @@ internal object PhoneConnectController {
         scope.launch { sendRaw(active, frame) }
     }
 
-    private suspend fun pauseBeforeReturn(socket: DefaultClientWebSocketSession, generation: Long, reason: String, pause: ConnectClientFrame): Boolean {
+    private suspend fun pauseBeforeReturn(
+        socket: ConnectSecureChannel.SecureSession,
+        generation: Long,
+        reason: String,
+        pause: ConnectClientFrame,
+    ): Boolean {
         val receipt = kotlinx.coroutines.CompletableDeferred<Unit>()
         pauseReceipt = generation to receipt
         return try {
             com.music.bitchord.data.connect.confirmHandoff(
                 pauseAndFlush = {
-                    sendMutex.withLock {
-                        socket.send(Frame.Text(json.encodeToString(pause)))
-                        socket.flush()
-                    }
+                    socket.sendEncrypted(json.encodeToString(pause))
+                    socket.raw.flush()
                     receipt.await()
                 },
                 close = { socket.close(CloseReason(CloseReason.Codes.NORMAL, reason)) },
@@ -1099,17 +1252,15 @@ internal object PhoneConnectController {
             commandId = frame.commandId ?: java.util.UUID.randomUUID().toString(),
         )
 
-    private suspend fun sendRaw(target: DefaultClientWebSocketSession, frame: ConnectClientFrame) {
-        sendMutex.withLock {
-            if (session !== target) return
-            com.music.bitchord.data.connect.sendOnSession(
-                send = { target.send(Frame.Text(json.encodeToString(sessionFrame(frame)))) },
-                onFailure = { error ->
-                    CrossControlLog.record(CrossControlLog.CAT_CONNECTION, "Send failed: ${error.javaClass.simpleName}", currentSessionId)
-                    target.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-                },
-            )
-        }
+    private suspend fun sendRaw(target: ConnectSecureChannel.SecureSession, frame: ConnectClientFrame) {
+        if (session !== target) return
+        com.music.bitchord.data.connect.sendOnSession(
+            send = { target.sendEncrypted(json.encodeToString(sessionFrame(frame))) },
+            onFailure = { error ->
+                CrossControlLog.record(CrossControlLog.CAT_CONNECTION, "Send failed: ${error.javaClass.simpleName}", currentSessionId)
+                target.raw.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            },
+        )
     }
 
     private fun publishDevices() {
@@ -1125,6 +1276,7 @@ internal object PhoneConnectController {
             for (d in discoveredPeers.values) {
                 val saved = savedPhones[d.deviceId]
                 val (connState, failReason) = deviceConnectionState(d.deviceId)
+                val fp = saved?.identityFingerprint?.takeIf { it.isNotBlank() } ?: d.identityFingerprint
                 byId[d.deviceId] = PhoneConnectDevice(
                     id = d.deviceId,
                     name = d.deviceName,
@@ -1136,6 +1288,8 @@ internal object PhoneConnectController {
                     connected = connState == CrossControlConnectionState.CONNECTED,
                     connectionState = connState,
                     failureReason = failReason,
+                    requiresRepair = saved?.requiresRepair == true,
+                    shortFingerprint = if (fp.isNotBlank()) ConnectCrypto.formatShortFingerprint(fp) else "",
                 )
             }
             for (s in savedPhones.values) {
@@ -1152,6 +1306,10 @@ internal object PhoneConnectController {
                         connected = connState == CrossControlConnectionState.CONNECTED,
                         connectionState = connState,
                         failureReason = failReason,
+                        requiresRepair = s.requiresRepair,
+                        shortFingerprint = if (s.identityFingerprint.isNotBlank()) {
+                            ConnectCrypto.formatShortFingerprint(s.identityFingerprint)
+                        } else "",
                     )
                 }
             }
@@ -1166,7 +1324,7 @@ internal object PhoneConnectController {
     }
 
     private fun loadSavedPhones() {
-        val raw = persistence.string(KEY_SAVED_PHONES, "").trim()
+        val raw = secrets.getOrMigrate(persistence.preferences, KEY_SAVED_PHONES)?.trim().orEmpty()
         if (raw.isEmpty()) return
         val list = runCatching { json.decodeFromString<List<SavedPhoneDevice>>(raw) }.getOrDefault(emptyList())
         synchronized(lock) {
@@ -1177,7 +1335,7 @@ internal object PhoneConnectController {
 
     private fun persistSavedPhonesLocked() {
         runCatching {
-            persistence.saveString(KEY_SAVED_PHONES, json.encodeToString(savedPhones.values.toList()))
+            secrets.putString(KEY_SAVED_PHONES, json.encodeToString(savedPhones.values.toList()))
         }
     }
 }

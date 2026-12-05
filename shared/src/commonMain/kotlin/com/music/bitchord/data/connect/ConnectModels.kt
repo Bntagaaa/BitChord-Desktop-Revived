@@ -14,18 +14,26 @@ import kotlinx.serialization.Serializable
  * playback state travel over the socket. The PC resolves and decodes the audio locally.
  */
 object ConnectProtocol {
-    const val VERSION = 1
-    const val MIN_SUPPORTED_VERSION = 1
+    const val VERSION = 2
+    const val MIN_SUPPORTED_VERSION = 2
     const val DEFAULT_PORT = 17420
     const val DISCOVERY_PORT = 17421
     const val MDNS_SERVICE_TYPE = "_bitchord-connect._tcp"
     const val MDNS_SERVICE_TYPE_LOCAL = "_bitchord-connect._tcp.local."
     const val LINK_SCHEME = "bitchord-connect"
     const val MAX_QUEUE_ITEMS = 100
+    const val MIN_PIN_LENGTH = 6
+    const val MAX_PIN_LENGTH = 12
+    const val WS_V2_PATH = "/connect/v2"
 
     // Pairing modes
     const val PAIR_MODE_PIN = "pin"
     const val PAIR_MODE_PROMPT = "prompt"
+
+    // V2 auth request kinds
+    const val AUTH_KIND_AUTH = "auth"
+    const val AUTH_KIND_PAIR = "pair"
+    const val AUTH_KIND_PROBE = "probe"
 
     // UDP discovery packet kinds
     const val DISCOVERY_PROBE = "probe"
@@ -40,6 +48,7 @@ object ConnectProtocol {
     const val FRAME_PAUSED = "paused"
     const val FRAME_PONG = "pong"
     const val FRAME_ERROR = "error"
+    const val FRAME_STATUS = "status"
 
     // Client -> Server frame types
     const val FRAME_PING = "ping"
@@ -77,7 +86,31 @@ data class ConnectTrack(
     val durationMs: Long? = null,
     val isVideo: Boolean = false,
     val fromAutoplay: Boolean = false,
-)
+) {
+    /** Returns a length-bounded, URL-scheme-checked copy safe to display and load. */
+    fun sanitized(): ConnectTrack {
+        val safeThumb = thumbnailUrl?.trim()?.takeIf { url ->
+            url.length <= MAX_URL_LENGTH &&
+                url.startsWith("https://", ignoreCase = true) &&
+                url.none { it.isISOControl() || it.isWhitespace() }
+        }
+        return copy(
+            videoId = videoId.trim().take(MAX_ID_LENGTH),
+            title = title.trim().take(MAX_TEXT_LENGTH),
+            artist = artist.trim().take(MAX_TEXT_LENGTH),
+            albumName = albumName?.trim()?.take(MAX_TEXT_LENGTH)?.takeIf { it.isNotEmpty() },
+            thumbnailUrl = safeThumb,
+            durationMs = durationMs?.takeIf { it in 0L..MAX_DURATION_MS },
+        )
+    }
+
+    companion object {
+        private const val MAX_ID_LENGTH = 128
+        private const val MAX_TEXT_LENGTH = 256
+        private const val MAX_URL_LENGTH = 1024
+        private const val MAX_DURATION_MS = 86_400_000L * 7L
+    }
+}
 
 @Serializable
 data class ConnectHostInfo(
@@ -85,8 +118,12 @@ data class ConnectHostInfo(
     val deviceId: String,
     val deviceName: String,
     val platform: String = "pc",
-    val appVersion: String = "",
     val port: Int = ConnectProtocol.DEFAULT_PORT,
+    val identityFingerprint: String = "",
+    val pairModes: List<String> = listOf(ConnectProtocol.PAIR_MODE_PIN, ConnectProtocol.PAIR_MODE_PROMPT),
+    // Kept with benign defaults for backwards-compatible deserialization; unauthenticated /connect/info
+    // never populates playback metadata, appVersion, or client counts.
+    val appVersion: String = "",
     val pairedClientsCount: Int = 0,
     val isPlaying: Boolean = false,
     val activeTrackTitle: String? = null,
@@ -110,6 +147,7 @@ data class ConnectDiscoveryPacket(
     val platform: String,
     val port: Int = ConnectProtocol.DEFAULT_PORT,
     val protocolVersion: Int = ConnectProtocol.VERSION,
+    val identityFingerprint: String = "",
 )
 
 @Serializable
@@ -118,12 +156,66 @@ data class ConnectPairResponse(
     val deviceId: String,
     val deviceName: String,
     val protocolVersion: Int = ConnectProtocol.VERSION,
+    val identityFingerprint: String = "",
 )
 
 @Serializable
 data class ConnectApiError(
     val error: String,
     val message: String = "",
+    val retryAfterSec: Int? = null,
+)
+
+// --- Protocol v2 Secure Handshake & Authenticated Control Models ---
+
+@Serializable
+data class ConnectV2ClientHello(
+    val protocolVersion: Int = ConnectProtocol.VERSION,
+    val clientId: String,
+    val clientIdPub: String,
+    val clientEphPub: String,
+    val clientNonce: String,
+)
+
+@Serializable
+data class ConnectV2HostHello(
+    val protocolVersion: Int = ConnectProtocol.VERSION,
+    val deviceId: String,
+    val deviceName: String,
+    val platform: String = "pc",
+    val hostIdPub: String,
+    val hostEphPub: String,
+    val hostNonce: String,
+    val signature: String,
+)
+
+@Serializable
+data class ConnectV2AuthRequest(
+    val kind: String,
+    val clientSignature: String,
+    val tokenProof: String = "",
+    val isReverse: Boolean = false,
+    val mode: String = ConnectProtocol.PAIR_MODE_PIN,
+    val pin: String = "",
+    val clientName: String = "",
+    val platform: String = "android",
+    val receiverId: String? = null,
+    val receiverPort: Int? = null,
+)
+
+@Serializable
+data class ConnectV2AuthResponse(
+    val ok: Boolean,
+    val error: String? = null,
+    val message: String? = null,
+    val retryAfterSec: Int? = null,
+    val token: String? = null,
+    val deviceId: String? = null,
+    val deviceName: String? = null,
+    val hostFingerprint: String? = null,
+    val protocolVersion: Int = ConnectProtocol.VERSION,
+    val isPlaying: Boolean = false,
+    val activeTrackTitle: String? = null,
 )
 
 @Serializable
@@ -159,6 +251,8 @@ enum class ConnectFailureReason {
     DEVICE_OFFLINE,
     APP_CLOSED,
     AUTH_FAILED,
+    IDENTITY_MISMATCH,
+    RATE_LIMITED,
     PROTOCOL_INCOMPATIBLE,
     TIMEOUT,
     BIND_FAILED,
@@ -178,6 +272,8 @@ enum class ConnectFailureReason {
             DEVICE_OFFLINE -> "$target is currently unavailable. Make sure it is powered on and connected to the same network."
             APP_CLOSED -> "$target is not running BitChord or Cross Control is disabled."
             AUTH_FAILED -> "Authentication failed for $target. Pair again with the PIN."
+            IDENTITY_MISMATCH -> "Security check failed: $target presented a different identity key than expected. Pair again if this device was reinstalled."
+            RATE_LIMITED -> "Too many pairing attempts on $target. Wait a moment before trying again."
             PROTOCOL_INCOMPATIBLE -> "Incompatible Cross Control version. Update BitChord on both devices and try connecting again."
             TIMEOUT -> "Cross Control connection timed out. A firewall or network configuration may be preventing the connection."
             BIND_FAILED -> "Could not start the local Cross Control listener."
@@ -311,6 +407,7 @@ data class ConnectPairLink(
     val pin: String? = null,
     val deviceId: String? = null,
     val deviceName: String? = null,
+    val fingerprint: String? = null,
 ) {
     fun toUriString(): String = buildString {
         append(ConnectProtocol.LINK_SCHEME)
@@ -330,12 +427,39 @@ data class ConnectPairLink(
             append("&name=")
             append(percentEncode(it))
         }
+        fingerprint?.takeIf { it.isNotBlank() }?.let {
+            append("&fp=")
+            append(percentEncode(it.lowercase()))
+        }
     }
 
     companion object {
+        fun isValidHost(raw: String): Boolean {
+            val host = raw.trim()
+            if (host.isEmpty() || host.length > 253) return false
+            if (host.any { it.isISOControl() || it.isWhitespace() || it in "@/?#\\'" || it == '"' }) {
+                return false
+            }
+            // IPv6 literal (without brackets)
+            if (host.contains(':')) {
+                return host.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+            }
+            // IPv4 or hostname
+            if (host.startsWith('.') || host.endsWith('.') || host.contains("..")) return false
+            return host.all {
+                it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '.' || it == '-'
+            }
+        }
+
+        fun normalizeFingerprint(raw: String?): String? {
+            val cleaned = raw?.trim()?.lowercase()?.replace(":", "")?.replace("-", "") ?: return null
+            if (cleaned.length != 64) return null
+            return cleaned.takeIf { fp -> fp.all { it in '0'..'9' || it in 'a'..'f' } }
+        }
+
         fun parse(raw: String): ConnectPairLink? {
             val trimmed = raw.trim()
-            if (trimmed.isEmpty()) return null
+            if (trimmed.isEmpty() || trimmed.length > 2048) return null
             if (trimmed.startsWith("${ConnectProtocol.LINK_SCHEME}://", ignoreCase = true)) {
                 val query = trimmed.substringAfter('?', "")
                 if (query.isEmpty()) return null
@@ -346,12 +470,20 @@ data class ConnectPairLink(
                     val value = percentDecode(part.substring(eq + 1))
                     key to value
                 }.toMap()
-                val host = params["host"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                val host = params["host"]?.trim()?.takeIf(::isValidHost) ?: return null
                 val port = params["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: ConnectProtocol.DEFAULT_PORT
                 val pin = params["pin"]?.filter(Char::isDigit)?.takeIf { it.isNotEmpty() }
-                val deviceId = params["id"]?.trim()?.takeIf { it.isNotEmpty() }
-                val deviceName = params["name"]?.trim()?.takeIf { it.isNotEmpty() }
-                return ConnectPairLink(host = host, port = port, pin = pin, deviceId = deviceId, deviceName = deviceName)
+                val deviceId = params["id"]?.trim()?.take(128)?.takeIf { it.isNotEmpty() }
+                val deviceName = params["name"]?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
+                val fingerprint = normalizeFingerprint(params["fp"])
+                return ConnectPairLink(
+                    host = host,
+                    port = port,
+                    pin = pin,
+                    deviceId = deviceId,
+                    deviceName = deviceName,
+                    fingerprint = fingerprint,
+                )
             }
             // Fallback: plain `host:port` or `http://host:port` or bare IP/hostname.
             val stripped = trimmed
@@ -360,6 +492,8 @@ data class ConnectPairLink(
                 .removePrefix("ws://")
                 .removePrefix("wss://")
                 .substringBefore('/')
+                .substringBefore('?')
+                .substringBefore('#')
                 .trim()
             if (stripped.isEmpty()) return null
             val (host, port) = if (stripped.startsWith("[")) {
@@ -379,7 +513,7 @@ data class ConnectPairLink(
                     stripped to ConnectProtocol.DEFAULT_PORT
                 }
             }
-            if (host.isEmpty() || port !in 1..65535) return null
+            if (!isValidHost(host) || port !in 1..65535) return null
             return ConnectPairLink(host = host, port = port)
         }
 
