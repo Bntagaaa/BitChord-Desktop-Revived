@@ -268,6 +268,18 @@ private fun AudioOutputSectionLabel(title: String) {
     )
 }
 
+internal fun crossControlMenuStatusLabel(
+    phone: PhoneConnectDevice,
+    controlsThisPc: Boolean,
+): String = when {
+    controlsThisPc -> "Connected · Controlling this PC"
+    phone.connected -> phone.connectionState.statusLabel()
+    phone.connectionState.isInProgress || phone.connectionState == CrossControlConnectionState.FAILED ->
+        phone.connectionState.statusLabel()
+    phone.paired && phone.online -> "Paired · Online"
+    else -> phone.connectionState.statusLabel()
+}
+
 @Composable
 private fun CrossControlDeviceMenuRow(
     phone: PhoneConnectDevice,
@@ -345,7 +357,7 @@ private fun CrossControlDeviceMenuRow(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             )
             Text(
-                if (controlsThisPc) "Connected · Controlling this PC" else phone.connectionState.statusLabel(),
+                crossControlMenuStatusLabel(phone, controlsThisPc),
                 color = if (phone.connectionState == CrossControlConnectionState.FAILED) {
                     Color(0xFFFF6B63)
                 } else if (selected) {

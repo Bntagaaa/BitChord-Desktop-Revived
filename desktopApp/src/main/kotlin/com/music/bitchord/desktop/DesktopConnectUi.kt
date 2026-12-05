@@ -311,7 +311,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                         pinDraft = it.filter(Char::isDigit).take(DesktopConnectServer.MAX_PIN_LENGTH)
                                         pinFeedback = null
                                     },
-                                    label = { Text("Custom PIN (4–6 digits)") },
+                                    label = { Text("Custom PIN (${DesktopConnectServer.MIN_PIN_LENGTH}–${DesktopConnectServer.MAX_PIN_LENGTH} digits)") },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -336,6 +336,30 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                             }
                             pinFeedback?.let { msg ->
                                 Text(msg, style = MaterialTheme.typography.labelSmall, color = DesktopAccent)
+                            }
+                            val autoRotate by DesktopConnectHost.autoRotatePin.collectAsState()
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "Auto-rotate PIN after each pairing",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = DesktopSecondary,
+                                )
+                                Switch(
+                                    checked = autoRotate,
+                                    onCheckedChange = { DesktopConnectHost.setAutoRotatePin(it) },
+                                )
+                            }
+                            if (state.shortFingerprint.isNotBlank()) {
+                                Text(
+                                    "Device key: ${state.shortFingerprint}",
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = DesktopSecondary,
+                                )
                             }
 
                             if (state.addresses.isNotEmpty()) {
@@ -460,9 +484,17 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    if (online) "Connected now" else "Paired · offline",
+                                    when {
+                                        online -> "Connected now"
+                                        client.requiresRepair -> "Update & pair again required (v1)"
+                                        else -> "Paired · offline"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (online) Color(0xFF34C759) else DesktopSecondary,
+                                    color = when {
+                                        online -> Color(0xFF34C759)
+                                        client.requiresRepair -> Color(0xFFFFB74D)
+                                        else -> DesktopSecondary
+                                    },
                                 )
                             }
                             TextButton(onClick = { DesktopConnectHost.revokeClient(client.clientId) }) {
@@ -618,16 +650,50 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                             Text("Troubleshoot")
                         }
                         if (fw.repairSupported) {
+                            val isPublic = fw.activeProfileOrZone?.contains("Public") == true
+                            var confirmPublic by remember { mutableStateOf(false) }
                             Button(
                                 onClick = {
-                                    coroutineScope.launch {
-                                        CrossControlDiagnosticsManager.repairFirewall()
+                                    if (isPublic) {
+                                        confirmPublic = true
+                                    } else {
+                                        coroutineScope.launch {
+                                            CrossControlDiagnosticsManager.repairFirewall(allowPublicProfile = false)
+                                        }
                                     }
                                 },
                                 enabled = !diagBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = DesktopAccent),
                             ) {
-                                Text(if (fw.activeProfileOrZone?.contains("Public") == true) "Allow BitChord on Public LAN" else fw.repairLabel)
+                                Text(if (isPublic) "Allow BitChord on Public LAN" else fw.repairLabel)
+                            }
+                            if (confirmPublic) {
+                                AlertDialog(
+                                    onDismissRequest = { confirmPublic = false },
+                                    title = { Text("Allow on Public network?") },
+                                    text = {
+                                        Text(
+                                            "Your network is currently set to Public. Adding a firewall rule for Public networks exposes Cross Control on untrusted Wi-Fi. Prefer switching your home Wi-Fi to Private in Windows Settings, or continue to allow on Public networks.",
+                                        )
+                                    },
+                                    confirmButton = {
+                                        Button(
+                                            onClick = {
+                                                confirmPublic = false
+                                                coroutineScope.launch {
+                                                    CrossControlDiagnosticsManager.repairFirewall(allowPublicProfile = true)
+                                                }
+                                            },
+                                        ) {
+                                            Text("Allow anyway")
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { confirmPublic = false }) {
+                                            Text("Cancel")
+                                        }
+                                    },
+                                )
                             }
                         }
                         Spacer(Modifier.weight(1f))
@@ -754,7 +820,8 @@ internal fun DesktopConnectPairApprovalDialog() {
         onDismissRequest = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) },
         title = { Text("Connect request") },
         text = {
-            Text("${req.clientName} (${req.remoteAddress}) wants to connect to BitChord on this PC.")
+            val fpLine = req.clientFingerprint.takeIf { it.isNotBlank() }?.let { "\nDevice key: $it" }.orEmpty()
+            Text("${req.clientName} (${req.remoteAddress}) wants to connect to BitChord on this PC.$fpLine")
         },
         confirmButton = {
             Button(onClick = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = true) }) {

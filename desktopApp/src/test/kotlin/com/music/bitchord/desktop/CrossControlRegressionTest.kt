@@ -1,27 +1,18 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.connect.ConnectClientFrame
-import com.music.bitchord.data.connect.ConnectPairRequest
-import com.music.bitchord.data.connect.ConnectPairResponse
+import com.music.bitchord.data.connect.ConnectCrypto
 import com.music.bitchord.data.connect.ConnectPlaybackState
 import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.connect.ConnectQueueState
+import com.music.bitchord.data.connect.ConnectSecureChannel
 import com.music.bitchord.data.connect.ConnectServerFrame
 import com.music.bitchord.data.connect.ConnectTrack
+import com.music.bitchord.data.connect.ConnectV2AuthRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.websocket.Frame
-import io.ktor.websocket.readText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -108,6 +99,8 @@ class CrossControlRegressionTest {
     @Test
     fun repeatedReconnectsDoNotLeakSessionsAndPreserveDesktopPlayback() = runBlocking {
         val delegate = FakeDelegate()
+        val hostIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val clientIdentity = ConnectCrypto.IdentityKeyPair.generate()
         val server = DesktopConnectServer(
             deviceId = "pc-reg-1",
             initialDeviceName = "Desktop Reg",
@@ -116,25 +109,64 @@ class CrossControlRegressionTest {
             enableMdns = false,
             initialPin = "654321",
             delegate = delegate,
+            identity = hostIdentity,
+            autoRotatePinOnPair = { false },
         )
         val client = HttpClient(CIO) { install(WebSockets) }
         try {
             server.start()
             val port = server.snapshot.value.port
-            val pairRes = client.post("http://127.0.0.1:$port/connect/pair") {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(ConnectPairRequest(pin = "654321", clientId = "pixel-7", clientName = "Pixel 7")))
+            var token = ""
+            client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "pixel-7",
+                    clientIdentity = clientIdentity,
+                    expectedHostFingerprint = hostIdentity.fingerprint,
+                ) { transcript ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_PAIR,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            clientIdentity.privateKey,
+                            transcript,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        mode = ConnectProtocol.PAIR_MODE_PIN,
+                        pin = "654321",
+                        clientName = "Pixel 7",
+                        platform = "android",
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                token = hs.authResponse.token!!
             }
-            assertEquals(HttpStatusCode.OK, pairRes.status)
-            val token = json.decodeFromString<ConnectPairResponse>(pairRes.bodyAsText()).token
 
             // Scenario D: 20 connect / disconnect cycles
             repeat(20) { cycle ->
-                client.webSocket(
-                    urlString = "ws://127.0.0.1:$port/connect/ws",
-                    request = { header(HttpHeaders.Authorization, "Bearer $token") },
-                ) {
-                    val welcomeText = withTimeout(3_000L) { (incoming.receive() as Frame.Text).readText() }
+                client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                    val hs = ConnectSecureChannel.performClientHandshake(
+                        session = this,
+                        clientId = "pixel-7",
+                        clientIdentity = clientIdentity,
+                        expectedHostFingerprint = hostIdentity.fingerprint,
+                    ) { transcript ->
+                        ConnectV2AuthRequest(
+                            kind = ConnectProtocol.AUTH_KIND_AUTH,
+                            clientSignature = ConnectCrypto.signTranscript(
+                                clientIdentity.privateKey,
+                                transcript,
+                                ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                            ),
+                            tokenProof = ConnectCrypto.computeTokenProof(
+                                token,
+                                transcript,
+                                ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                            ),
+                        )
+                    }
+                    assertTrue(hs.authResponse.ok)
+                    val secure = hs.session
+                    val welcomeText = withTimeout(3_000L) { secure.receiveEncrypted()!! }
                     val welcome = json.decodeFromString<ConnectServerFrame>(welcomeText)
                     assertEquals(ConnectProtocol.FRAME_WELCOME, welcome.type)
                     assertNotNull(welcome.sessionId)
@@ -142,11 +174,11 @@ class CrossControlRegressionTest {
                     // session; play and pause below must still reach the original owner.
                     val move = ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER)
                         .copy(sessionId = welcome.sessionId, sessionEpoch = welcome.sessionEpoch, commandId = "move-$cycle")
-                    send(Frame.Text(json.encodeToString(move)))
+                    secure.sendEncrypted(json.encodeToString(move))
                     withTimeout(3_000L) {
                         var response: ConnectServerFrame
                         do {
-                            response = json.decodeFromString((incoming.receive() as Frame.Text).readText())
+                            response = json.decodeFromString(secure.receiveEncrypted()!!)
                         } while (response.commandId != move.commandId)
                         assertEquals("no_return_route", response.error)
                     }
@@ -156,11 +188,11 @@ class CrossControlRegressionTest {
                             sessionId = welcome.sessionId, sessionEpoch = welcome.sessionEpoch,
                             commandId = id, clientMs = cycle.toLong(),
                         )
-                        send(Frame.Text(json.encodeToString(control)))
+                        secure.sendEncrypted(json.encodeToString(control))
                         withTimeout(3_000L) {
                             var receipt: ConnectServerFrame
                             do {
-                                receipt = json.decodeFromString((incoming.receive() as Frame.Text).readText())
+                                receipt = json.decodeFromString(secure.receiveEncrypted()!!)
                             } while (receipt.commandId != id)
                             if (action == ConnectProtocol.ACTION_PAUSE) assertEquals(ConnectProtocol.FRAME_PAUSED, receipt.type)
                             else assertEquals(true, receipt.state?.isPlaying)
@@ -195,37 +227,98 @@ class CrossControlRegressionTest {
     fun movingOutputKeepsAControlConnectionAndDesktopPlayTargetsOnlyThePhone() = runBlocking {
         val pcPlayer = FakeDelegate().apply { state = state.copy(isPlaying = false) }
         val phonePlayer = FakeDelegate().apply { state = state.copy(isPlaying = false) }
-        val token = "pair-for-output-switch"
-        val reverse = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(("BitChord reverse route v1/" + token).toByteArray()).joinToString("") { "%02x".format(it) }
+        val token = ConnectCrypto.generateToken()
+        val phoneIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val pcIdentity = DesktopConnectHost.identity
+        val pcHostId = "pc-switch"
+        val pcClientId = DesktopConnectHost.state.value.deviceId
+        val reverse = ConnectCrypto.deriveReverseToken(token, pcHostId, "phone-client")
         val phoneId = "phone-switch-" + java.util.UUID.randomUUID()
-        val pc = DesktopConnectServer("pc-switch", "PC", "test", preferredPort = 0, enableMdns = false,
-            initialPairedClients = listOf(ConnectPairedClient("phone-client", "Phone", token = token)), delegate = pcPlayer)
-        val phone = DesktopConnectServer(phoneId, "Phone", "test", preferredPort = 0, enableMdns = false,
-            initialPairedClients = listOf(ConnectPairedClient("pc-client", "PC", token = reverse)), delegate = phonePlayer,
-            controlledDeviceId = { null })
+        val pc = DesktopConnectServer(
+            deviceId = pcHostId,
+            initialDeviceName = "PC",
+            appVersion = "test",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPairedClients = listOf(
+                ConnectPairedClient(
+                    clientId = "phone-client",
+                    clientName = "Phone",
+                    token = token,
+                    identityFingerprint = phoneIdentity.fingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                ),
+            ),
+            delegate = pcPlayer,
+            identity = pcIdentity,
+        )
+        val phone = DesktopConnectServer(
+            deviceId = phoneId,
+            initialDeviceName = "Phone",
+            appVersion = "test",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPairedClients = listOf(
+                ConnectPairedClient(
+                    clientId = pcClientId,
+                    clientName = "PC",
+                    token = reverse,
+                    identityFingerprint = pcIdentity.fingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                ),
+            ),
+            delegate = phonePlayer,
+            controlledDeviceId = { null },
+            identity = phoneIdentity,
+        )
         val client = HttpClient(CIO) { install(WebSockets) }
         try {
             phone.start()
             pc.start()
-            client.webSocket(urlString = "ws://127.0.0.1:${pc.snapshot.value.port}/connect/ws", request = {
-                header(HttpHeaders.Authorization, "Bearer $token")
-                header("X-BitChord-Receiver-Id", phoneId)
-                header("X-BitChord-Receiver-Port", phone.snapshot.value.port.toString())
-            }) {
-                val welcome = json.decodeFromString<ConnectServerFrame>((incoming.receive() as Frame.Text).readText())
+            client.webSocket(urlString = "ws://127.0.0.1:${pc.snapshot.value.port}${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "phone-client",
+                    clientIdentity = phoneIdentity,
+                    expectedHostFingerprint = pcIdentity.fingerprint,
+                ) { transcript ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_AUTH,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            phoneIdentity.privateKey,
+                            transcript,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        tokenProof = ConnectCrypto.computeTokenProof(
+                            token,
+                            transcript,
+                            ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                        ),
+                        receiverId = phoneId,
+                        receiverPort = phone.snapshot.value.port,
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                val secure = hs.session
+                val welcome = json.decodeFromString<ConnectServerFrame>(secure.receiveEncrypted()!!)
                 assertTrue(welcome.canReturnOutput)
-                send(Frame.Text(json.encodeToString(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER)
-                    .copy(sessionId = welcome.sessionId, sessionEpoch = welcome.sessionEpoch, commandId = "switch"))))
+                secure.sendEncrypted(
+                    json.encodeToString(
+                        ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER)
+                            .copy(sessionId = welcome.sessionId, sessionEpoch = welcome.sessionEpoch, commandId = "switch"),
+                    ),
+                )
                 withTimeout(5000L) { while (PhoneConnectController.state.value.connectedDeviceId != phoneId) delay(10L) }
                 assertEquals(1, pc.snapshot.value.connectedClients.size)
                 assertEquals(1, phone.snapshot.value.connectedClients.size)
 
                 // A play still in flight on the previous link cannot reactivate the laptop.
-                send(Frame.Text(json.encodeToString(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY).copy(commandId = "late-play"))))
+                secure.sendEncrypted(
+                    json.encodeToString(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY).copy(commandId = "late-play")),
+                )
                 withTimeout(3000L) {
                     var response: ConnectServerFrame
-                    do { response = json.decodeFromString((incoming.receive() as Frame.Text).readText()) }
+                    do { response = json.decodeFromString(secure.receiveEncrypted()!!) }
                     while (response.commandId != "late-play")
                     assertEquals("owner_changed", response.error)
                 }
@@ -250,6 +343,8 @@ class CrossControlRegressionTest {
     @Test
     fun staleSessionEpochAndDuplicateCommandIdsAreRejected() = runBlocking {
         val delegate = FakeDelegate()
+        val hostIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val clientIdentity = ConnectCrypto.IdentityKeyPair.generate()
         val server = DesktopConnectServer(
             deviceId = "pc-reg-2",
             initialDeviceName = "Desktop Reg 2",
@@ -258,45 +353,83 @@ class CrossControlRegressionTest {
             enableMdns = false,
             initialPin = "112233",
             delegate = delegate,
+            identity = hostIdentity,
+            autoRotatePinOnPair = { false },
         )
         val client = HttpClient(CIO) { install(WebSockets) }
         try {
             server.start()
             val port = server.snapshot.value.port
-            val pairRes = client.post("http://127.0.0.1:$port/connect/pair") {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(ConnectPairRequest(pin = "112233", clientId = "pixel-8", clientName = "Pixel 8")))
+            var token = ""
+            client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "pixel-8",
+                    clientIdentity = clientIdentity,
+                    expectedHostFingerprint = hostIdentity.fingerprint,
+                ) { transcript ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_PAIR,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            clientIdentity.privateKey,
+                            transcript,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        mode = ConnectProtocol.PAIR_MODE_PIN,
+                        pin = "112233",
+                        clientName = "Pixel 8",
+                        platform = "android",
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                token = hs.authResponse.token!!
             }
-            val token = json.decodeFromString<ConnectPairResponse>(pairRes.bodyAsText()).token
 
-            client.webSocket(
-                urlString = "ws://127.0.0.1:$port/connect/ws",
-                request = { header(HttpHeaders.Authorization, "Bearer $token") },
-            ) {
+            client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "pixel-8",
+                    clientIdentity = clientIdentity,
+                    expectedHostFingerprint = hostIdentity.fingerprint,
+                ) { transcript ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_AUTH,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            clientIdentity.privateKey,
+                            transcript,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        tokenProof = ConnectCrypto.computeTokenProof(
+                            token,
+                            transcript,
+                            ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                        ),
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                val secure = hs.session
                 val welcome = json.decodeFromString<ConnectServerFrame>(
-                    withTimeout(3_000L) { (incoming.receive() as Frame.Text).readText() },
+                    withTimeout(3_000L) { secure.receiveEncrypted()!! },
                 )
                 val sid = welcome.sessionId!!
                 val epoch = welcome.sessionEpoch
 
                 // Stale epoch command must be ignored
-                send(
-                    Frame.Text(
-                        json.encodeToString(
-                            ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE)
-                                .copy(sessionId = sid, sessionEpoch = epoch - 1, commandId = "cmd-stale"),
-                        ),
+                secure.sendEncrypted(
+                    json.encodeToString(
+                        ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE)
+                            .copy(sessionId = sid, sessionEpoch = epoch - 1, commandId = "cmd-stale"),
                     ),
                 )
                 // Duplicate commandId must execute only once
                 val seekFrame = ConnectClientFrame.control(ConnectProtocol.ACTION_SEEK, positionMs = 99_000L)
                     .copy(sessionId = sid, sessionEpoch = epoch, commandId = "cmd-dup-1")
-                send(Frame.Text(json.encodeToString(seekFrame)))
-                send(Frame.Text(json.encodeToString(seekFrame)))
+                secure.sendEncrypted(json.encodeToString(seekFrame))
+                secure.sendEncrypted(json.encodeToString(seekFrame))
 
                 // Sync to ensure server processed prior frames
-                send(Frame.Text(json.encodeToString(ConnectClientFrame.sync())))
-                withTimeout(3_000L) { incoming.receive() }
+                secure.sendEncrypted(json.encodeToString(ConnectClientFrame.sync()))
+                withTimeout(3_000L) { secure.receiveEncrypted() }
             }
             assertEquals(listOf("seek:99000"), delegate.actions)
             assertTrue(delegate.state.isPlaying)
@@ -475,5 +608,154 @@ class CrossControlRegressionTest {
             osNameProvider = { "Linux" },
         )
         assertEquals(FirewallOutcome.PERMISSION_REQUIRED, permDiag.inspectFirewall(17420, 17421).outcome)
+    }
+
+    @Test
+    fun audioOutputMenuStatusReflectsOnlinePeerAfterHandoffToPhone() {
+        val base = PhoneConnectDevice(
+            id = "phone-1",
+            name = "Google Pixel 7",
+            host = "192.168.1.50",
+            port = 17420,
+            paired = true,
+            online = true,
+            connecting = false,
+            connected = false,
+        )
+        assertEquals("Connected · Controlling this PC", crossControlMenuStatusLabel(base, controlsThisPc = true))
+        assertEquals("Paired · Online", crossControlMenuStatusLabel(base, controlsThisPc = false))
+        assertEquals("Disconnected", crossControlMenuStatusLabel(base.copy(online = false), controlsThisPc = false))
+        assertEquals(
+            "Connected",
+            crossControlMenuStatusLabel(
+                base.copy(
+                    connected = true,
+                    connectionState = com.music.bitchord.data.connect.CrossControlConnectionState.CONNECTED,
+                ),
+                controlsThisPc = false,
+            ),
+        )
+        assertEquals(
+            "Connecting…",
+            crossControlMenuStatusLabel(
+                base.copy(
+                    connecting = true,
+                    connectionState = com.music.bitchord.data.connect.CrossControlConnectionState.CONNECTING,
+                ),
+                controlsThisPc = false,
+            ),
+        )
+        assertEquals(
+            "Connection failed",
+            crossControlMenuStatusLabel(
+                base.copy(connectionState = com.music.bitchord.data.connect.CrossControlConnectionState.FAILED),
+                controlsThisPc = false,
+            ),
+        )
+    }
+
+    @Test
+    fun phoneHandoffToPhoneTriggersDesktopReattachAndClearsActiveSessions() = runBlocking {
+        val delegate = FakeDelegate()
+        val hostIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val clientIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val reattached = kotlinx.coroutines.CompletableDeferred<Pair<String, Boolean>>()
+        lateinit var server: DesktopConnectServer
+        server = DesktopConnectServer(
+            deviceId = "pc-handoff-1",
+            initialDeviceName = "Desktop Handoff",
+            appVersion = "1.10.2",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPin = "654321",
+            delegate = delegate,
+            identity = hostIdentity,
+            autoRotatePinOnPair = { false },
+            onPeerHandoffToPhone = { peerId ->
+                reattached.complete(peerId to server.hasActiveSessions())
+            },
+        )
+        val client = HttpClient(CIO) { install(WebSockets) }
+        try {
+            server.start()
+            val port = server.snapshot.value.port
+            var token = ""
+            client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "phone-client-handoff",
+                    clientIdentity = clientIdentity,
+                ) { transcriptHash ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_PAIR,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            clientIdentity.privateKey,
+                            transcriptHash,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        mode = ConnectProtocol.PAIR_MODE_PIN,
+                        pin = "654321",
+                        clientName = "Google Pixel 7",
+                        platform = "android",
+                        receiverId = "phone-receiver-handoff",
+                        receiverPort = 17420,
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                token = hs.authResponse.token!!
+            }
+
+            client.webSocket(urlString = "ws://127.0.0.1:$port${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "phone-client-handoff",
+                    clientIdentity = clientIdentity,
+                    expectedHostFingerprint = hostIdentity.fingerprint,
+                ) { transcriptHash ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_AUTH,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            clientIdentity.privateKey,
+                            transcriptHash,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        tokenProof = ConnectCrypto.computeTokenProof(
+                            token,
+                            transcriptHash,
+                            ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                        ),
+                        receiverId = "phone-receiver-handoff",
+                        receiverPort = 17420,
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                val welcomeText = withTimeout(5_000L) { hs.session.receiveEncrypted() }
+                assertNotNull(welcomeText)
+                val welcome = json.decodeFromString<ConnectServerFrame>(welcomeText)
+                assertEquals(ConnectProtocol.FRAME_WELCOME, welcome.type)
+                assertTrue(server.hasActiveSessions())
+
+                val pauseFrame = ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE).copy(
+                    clientMs = 42L,
+                    sessionId = welcome.sessionId,
+                    sessionEpoch = welcome.sessionEpoch,
+                    commandId = "handoff-pause-1",
+                )
+                hs.session.sendEncrypted(json.encodeToString(pauseFrame))
+                val pausedText = withTimeout(5_000L) { hs.session.receiveEncrypted() }
+                assertNotNull(pausedText)
+                val pausedFrame = json.decodeFromString<ConnectServerFrame>(pausedText)
+                assertEquals(ConnectProtocol.FRAME_PAUSED, pausedFrame.type)
+
+                hs.session.close(io.ktor.websocket.CloseReason(io.ktor.websocket.CloseReason.Codes.NORMAL, "handoff_to_phone"))
+            }
+
+            val (peerId, stillHadActiveSessions) = withTimeout(5_000L) { reattached.await() }
+            assertEquals("phone-receiver-handoff", peerId)
+            assertFalse(stillHadActiveSessions)
+        } finally {
+            client.close()
+            server.stop()
+        }
     }
 }
