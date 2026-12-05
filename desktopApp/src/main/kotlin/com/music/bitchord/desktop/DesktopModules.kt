@@ -20,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.graalvm.polyglot.Context
+import org.graalvm.polyglot.Engine
 import org.graalvm.polyglot.HostAccess
 import org.graalvm.polyglot.proxy.ProxyExecutable
 import java.net.URI
@@ -144,8 +145,10 @@ private object DesktopModuleHttp {
 private class DesktopModuleEngine(
     private val jsCode: String,
     private val baseUrl: String,
+    engine: Engine,
 ) : AutoCloseable {
     private val context = Context.newBuilder("js")
+        .engine(engine)
         .allowHostAccess(HostAccess.NONE)
         .allowHostClassLookup { false }
         .allowIO(false)
@@ -373,6 +376,8 @@ private class DesktopModuleManager : AutoCloseable {
         isLenient = true
         explicitNulls = false
     }
+    private val sharedEngineLazy = lazy { Engine.newBuilder("js").build() }
+    private val sharedEngine: Engine get() = sharedEngineLazy.value
     private val engines = KeyedResourceRegistry<String, DesktopModuleEngine>(
         onCloseFailure = { DesktopTrackLog.log("module close: ${it.message}") },
     )
@@ -416,7 +421,11 @@ private class DesktopModuleManager : AutoCloseable {
                     val downloadUrl = URI.create(indexUrl).resolve(module.download).toString()
                     val response = DesktopModuleHttp.get(downloadUrl)
                     check(response.status in 200..299) { "Module ${module.id} returned HTTP ${response.status}" }
-                    DesktopModuleEngine(response.body, URI.create(downloadUrl).resolve(".").toString())
+                    DesktopModuleEngine(
+                        response.body,
+                        URI.create(downloadUrl).resolve(".").toString(),
+                        sharedEngine,
+                    )
                 },
                 use = { it.call(functionName, args) },
             ))
@@ -432,7 +441,13 @@ private class DesktopModuleManager : AutoCloseable {
         cachedIndex = null
     }
 
-    override fun close() { engines.close(); cachedIndex = null }
+    override fun close() {
+        engines.close()
+        cachedIndex = null
+        if (sharedEngineLazy.isInitialized()) {
+            runCatching { sharedEngine.close(true) }
+        }
+    }
 
     private companion object {
         val EXCLUDED_CATEGORIES = setOf("category:artworks", "category:testing")
@@ -449,10 +464,16 @@ internal object DesktopModuleSource {
     internal const val DOLBY = "DOLBY"
     private const val HIGH = "HIGH"
     private const val LOW = "LOW"
-    private val manager by lazy {
+    private val managerLazy = lazy {
         DesktopApplicationResources.owner.own("module-engines") { DesktopModuleManager() }
     }
+    private val manager: DesktopModuleManager get() = managerLazy.value
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    /** Retires idle GraalJS contexts without initializing the runtime for non-addon users. */
+    fun trimIdle() {
+        if (managerLazy.isInitialized()) managerLazy.value.clear()
+    }
 
     internal data class ModuleTrackRef(
         val sourceId: String?,

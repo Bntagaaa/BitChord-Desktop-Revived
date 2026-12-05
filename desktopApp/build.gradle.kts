@@ -503,7 +503,7 @@ val windowsPortableAssemble by tasks.registering {
                 appendLine("set \"HERE=%~dp0\"")
                 appendLine("set \"RUNNER=java\"")
                 appendLine("if defined JAVA_HOME set \"RUNNER=%JAVA_HOME%\\bin\\java\"")
-                append("\"%RUNNER%\" -Xms32m -Xmx512m -XX:+UseG1GC -XX:+ExplicitGCInvokesConcurrent -XX:+UseStringDeduplication -XX:G1PeriodicGCInterval=10000 -XX:G1PeriodicGCSystemLoadThreshold=0 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:SoftRefLRUPolicyMSPerMB=50 -XX:-ShrinkHeapInSteps -Dbitchord.version=$version -Dbitchord.distribution=portable")
+                append("\"%RUNNER%\" -Xms32m -Xmx512m -XX:MaxDirectMemorySize=128m -XX:ReservedCodeCacheSize=128m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC -XX:ParallelGCThreads=4 -XX:ConcGCThreads=2 -XX:+ExplicitGCInvokesConcurrent -XX:+UseStringDeduplication -XX:G1PeriodicGCInterval=10000 -XX:G1PeriodicGCSystemLoadThreshold=0 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:SoftRefLRUPolicyMSPerMB=50 -XX:-ShrinkHeapInSteps -Dorg.bytedeco.javacpp.maxphysicalbytes=0 -Dorg.bytedeco.javacpp.maxbytes=256M -Dskiko.gpu.resourceCacheLimit=96M -Dbitchord.version=$version -Dbitchord.distribution=portable")
                 if (moduleIndex.isNotBlank()) append(" -Dbitchord.module.index=$moduleIndex")
                 if (lastfmKey.isNotBlank() && lastfmSharedSecret.isNotBlank()) {
                     append(" -Dbitchord.lastfm.key=$lastfmKey -Dbitchord.lastfm.secret=$lastfmSharedSecret")
@@ -576,7 +576,12 @@ compose.desktop {
         mainClass = composeMainClass
         jvmArgs("-Xms32m", "-Xmx512m")
         jvmArgs(
+            "-XX:MaxDirectMemorySize=128m",
+            "-XX:ReservedCodeCacheSize=128m",
+            "-XX:MaxMetaspaceSize=256m",
             "-XX:+UseG1GC",
+            "-XX:ParallelGCThreads=4",
+            "-XX:ConcGCThreads=2",
             "-XX:+ExplicitGCInvokesConcurrent",
             "-XX:+UseStringDeduplication",
             "-XX:G1PeriodicGCInterval=10000",
@@ -585,6 +590,17 @@ compose.desktop {
             "-XX:MaxHeapFreeRatio=20",
             "-XX:SoftRefLRUPolicyMSPerMB=50",
             "-XX:-ShrinkHeapInSteps",
+            // JavaCPP defaults maxPhysicalBytes to 2x -Xmx (1 GiB) and checks the entire OS
+            // process Working Set/RSS (JVM + Skia/GPU driver + WebKit + ONNX + FFmpeg). On
+            // 16-32 GiB machines, Windows leaves idle pages in the Working Set until JavaCPP
+            // throws OutOfMemoryError: "Physical memory usage is too high", freezing playback.
+            // Disable the whole-process RSS kill-switch while still capping JavaCPP's own native
+            // allocations via maxbytes.
+            "-Dorg.bytedeco.javacpp.maxphysicalbytes=0",
+            "-Dorg.bytedeco.javacpp.maxbytes=256M",
+            // Cap Skia's GPU texture/surface cache (default 256 MiB) so discrete GPUs and
+            // HiDPI displays do not mirror hundreds of MiB into the process Working Set.
+            "-Dskiko.gpu.resourceCacheLimit=96M",
         )
         jvmArgs("-Dbitchord.version=$appVersion", "-Dbitchord.distribution=installed")
         if (desktopModuleIndexUrl.isNotBlank()) {
