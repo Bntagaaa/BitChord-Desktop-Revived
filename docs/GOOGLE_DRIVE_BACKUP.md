@@ -74,5 +74,5 @@ Report problems in the [GitHub issue tracker](https://github.com/Bntagaaa/BitCho
 
 
 ## Will Backup, Restore and Sync work with BitChord Mobie
-- Yes local backup and Google Drive sycn will fully work with my own Bitchord Mobile Fork [BitChord-Mobile-Connect]
+- Yes local backup and Google Drive sycn will fully work with my own Bitchord Mobile Fork [BitChord Android Connect build](https://github.com/Bntagaaa/BitChord-Android-Connect).
 - Partially yes, with the original BitChord or other forks. Why? Google Drive Backup uses a separate OAuth configuration and app-specific storage, which means cloud backups are not directly interchangeable between different implementations. However, local JSON backup and restore have been tested and confirmed to work with the original BitChord. Compatibility with other forks may vary.
