@@ -46,39 +46,44 @@ jobs:
 
       - name: Test updater Kotlin code
         shell: pwsh
-        run: .\gradlew.bat :desktopApp:test "-Pbitchord.version=1.9.1" "-Pbitchord.packageBuild=1014"
+        run: .\gradlew.bat :desktopApp:test "-Pbitchord.version=1.10.2" "-Pbitchord.packageBuild=2000"
 
-      - name: Build native MSI and wrap exact bytes in new EXE
+      - name: Build native MSI and wrap exact bytes in WiX Burn EXE
         shell: pwsh
         run: |
-          .\gradlew.bat :desktopApp:packageMsi "-Pbitchord.version=1.9.1" "-Pbitchord.packageBuild=1014"
+          .\gradlew.bat :desktopApp:packageMsi "-Pbitchord.version=1.10.2" "-Pbitchord.packageBuild=2000"
           $msi = (Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1).FullName
           ./desktopApp/packaging/windows/create-setup.ps1 -Msi $msi -Output "$env:RUNNER_TEMP\current-setup.exe"
 
-      - name: Download original published EXE and verify official asset digest
+      - name: Download published v1.10.1 setup EXE and verify official asset digest
         shell: pwsh
         run: |
-          $file = "BitChord-1.8.3-windows-x64-setup.exe"
-          $url = "https://api.github.com/repos/Bntagaaa/BitChord-Desktop-Revived/releases/tags/v1.8.3"
+          $file = "BitChord-1.10.1-windows-x64-setup.exe"
+          $url = "https://api.github.com/repos/Bntagaaa/BitChord-Desktop-Revived/releases/tags/v1.10.1"
           $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'BitChord-Upgrade-Test' }
           $release = Invoke-RestMethod -Uri $url -Headers $headers
           $assets = @($release.assets | Where-Object { $_.name -eq $file -and $_.state -eq 'uploaded' })
-          if ($assets.Count -ne 1) { throw 'Expected exactly one original BitChord setup EXE' }
+          if ($assets.Count -ne 1) { throw 'Expected exactly one v1.10.1 BitChord setup EXE' }
           $digestText = [string]$assets[0].digest
           if (-not ($digestText -match '^sha256:([A-Fa-f0-9]{64})$')) {
-            throw 'Official old EXE digest unavailable'
+            throw 'Official v1.10.1 EXE digest unavailable'
           }
           $expected = $Matches[1]
           Invoke-WebRequest -Uri $assets[0].browser_download_url -OutFile "$env:RUNNER_TEMP\previous-setup.exe"
           $actual = (Get-FileHash -LiteralPath "$env:RUNNER_TEMP\previous-setup.exe" -Algorithm SHA256).Hash
-          if ($actual -ine $expected) { throw 'Original EXE SHA-256 does not match GitHub release' }
-          "PREV_SETUP_SHA256=$expected" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          if ($actual -ine $expected) { throw 'Published v1.10.1 EXE SHA-256 does not match GitHub release' }
 
-      - name: Install legacy EXE then automatically select correct Temp MSI source
+      - name: Install v1.10.1 setup EXE then upgrade to 1.10.2 WiX Burn setup EXE
         shell: pwsh
         run: |
           $msi = (Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1).FullName
-          ./desktopApp/packaging/tests/windows-real-upgrade.ps1 -PreviousExe "$env:RUNNER_TEMP\previous-setup.exe" -PreviousSha256 $env:PREV_SETUP_SHA256 -CurrentExe "$env:RUNNER_TEMP\current-setup.exe" -CurrentMsi $msi -ExpectedVersion "1.9.1014"
+          ./desktopApp/packaging/tests/windows-real-upgrade.ps1 `
+            -PreviousExe "$env:RUNNER_TEMP\previous-setup.exe" `
+            -PreviousVersion "1.10.1" `
+            -CurrentExe "$env:RUNNER_TEMP\current-setup.exe" `
+            -CurrentMsi $msi `
+            -ExpectedAppVersion "1.10.2" `
+            -ExpectedNativeVersion "1.10.2000"
 
       - uses: actions/upload-artifact@v4
         if: failure()

@@ -99,16 +99,15 @@ if ($Artifacts) {
     # setup.exe is a WiX Burn bootstrapper wrapping the *exact same* MSI.
     # Extract the attached container with WiX dark.exe without executing setup
     # and verify the embedded MSI is byte-for-byte identical to the published MSI.
-    $dark = Get-Command dark.exe -ErrorAction SilentlyContinue
-    if (-not $dark -and $env:WIX) {
-        $candidate = Join-Path $env:WIX 'bin\dark.exe'
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $dark = Get-Item -LiteralPath $candidate }
+    $darkCmd = Get-Command dark.exe -ErrorAction SilentlyContinue
+    $darkPath = if ($darkCmd) { $darkCmd.Source } elseif ($env:WIX) { Join-Path $env:WIX 'bin\dark.exe' } else { $null }
+    if (-not $darkPath -or -not (Test-Path -LiteralPath $darkPath -PathType Leaf)) {
+        throw 'WiX dark.exe is required to verify the Burn setup payload'
     }
-    if (-not $dark) { throw 'WiX dark.exe is required to verify the Burn setup payload' }
     $extractRoot = Join-Path $Output 'burn-payload-inspect'
     if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
     New-Item -ItemType Directory -Force $extractRoot | Out-Null
-    & $dark.FullName -nologo -x $extractRoot ([IO.Path]::GetFullPath($exe)) | Out-Null
+    & $darkPath -nologo -x $extractRoot ([IO.Path]::GetFullPath($exe)) | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "WiX dark.exe failed to inspect setup EXE (exit $LASTEXITCODE)" }
     $digest = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
     $extractedMsi = Join-Path $extractRoot 'AttachedContainer\BitChord.msi'
