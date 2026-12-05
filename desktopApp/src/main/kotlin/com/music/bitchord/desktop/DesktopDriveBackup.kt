@@ -175,6 +175,7 @@ internal object DesktopDriveBackup {
     }
 
     fun cancelSignIn() {
+        DesktopDriveAuth.cancelInteractiveSignIn()
         signInJob?.cancel()
         signInJob = null
         _authUrl.value = null

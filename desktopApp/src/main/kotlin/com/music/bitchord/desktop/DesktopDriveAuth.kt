@@ -50,6 +50,9 @@ internal object DesktopDriveAuth {
     @Volatile
     private var cachedExpiresAtMs: Long = 0L
 
+    @Volatile
+    private var activeCallbackServer: ServerSocket? = null
+
     sealed interface Outcome {
         data class Granted(val accessToken: String) : Outcome
         data object NeedsConsent : Outcome
@@ -94,6 +97,7 @@ internal object DesktopDriveAuth {
         val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress()).apply {
             soTimeout = 180_000
         }
+        activeCallbackServer = server
         val port = server.localPort
         val redirectUri = "http://127.0.0.1:$port/callback"
 
@@ -119,8 +123,14 @@ internal object DesktopDriveAuth {
             val code = waitForOAuthCallback(server, state)
             exchangeCode(cid, clientSecret(), code, verifier, redirectUri, accountHint)
         } finally {
+            if (activeCallbackServer === server) activeCallbackServer = null
             runCatching { server.close() }
         }
+    }
+
+    fun cancelInteractiveSignIn() {
+        runCatching { activeCallbackServer?.close() }
+        activeCallbackServer = null
     }
 
     private fun waitForOAuthCallback(server: ServerSocket, expectedState: String): String {
