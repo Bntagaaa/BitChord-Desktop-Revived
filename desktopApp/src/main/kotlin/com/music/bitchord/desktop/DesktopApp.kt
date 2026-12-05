@@ -5435,6 +5435,8 @@ internal fun BitChordDesktopApp(
                             state = artistState,
                             fallbackName = openedArtist!!.name,
                             artistBrowseId = openedArtist!!.browseId,
+                            currentSong = playback.song,
+                            isPlaying = playback.isPlaying,
                             onRetry = {
                                 artistState = UiState.Loading
                                 artistReloads++
@@ -7149,6 +7151,8 @@ private fun DesktopArtistPage(
     state: UiState<ArtistPage>,
     fallbackName: String,
     artistBrowseId: String? = null,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onRetry: () -> Unit,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
@@ -7275,6 +7279,8 @@ private fun DesktopArtistPage(
                                         DesktopArtistHighlights(
                                             latest = latestRelease,
                                             songs = top,
+                                            currentSong = currentSong,
+                                            isPlaying = isPlaying,
                                             onReleaseClick = { release ->
                                                 onShelfItemClick(release, "Latest Release")
                                             },
@@ -7821,6 +7827,8 @@ private fun DesktopArtistHeroAction(
 private fun DesktopArtistHighlights(
     latest: ShelfItem?,
     songs: List<Song>,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onReleaseClick: (ShelfItem) -> Unit,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
@@ -7845,6 +7853,8 @@ private fun DesktopArtistHighlights(
                 }
                 DesktopArtistTopSongs(
                     songs = songs,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
                     onPlaySong = onPlaySong,
                     onOpenMenu = onOpenMenu,
                     modifier = Modifier.weight(1f),
@@ -7862,6 +7872,8 @@ private fun DesktopArtistHighlights(
                 if (songs.isNotEmpty()) {
                     DesktopArtistTopSongs(
                         songs = songs,
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
                         onPlaySong = onPlaySong,
                         onOpenMenu = onOpenMenu,
                         modifier = Modifier.fillMaxWidth(),
@@ -7919,10 +7931,12 @@ private fun DesktopArtistLatestRelease(
     }
 }
 
-/** Original track interactions, with three songs stacked per horizontal column. */
+/** Home-style multi-column track grid with dividers and live playing indicators. */
 @Composable
 private fun DesktopArtistTopSongs(
     songs: List<Song>,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
     modifier: Modifier = Modifier,
@@ -7930,22 +7944,27 @@ private fun DesktopArtistTopSongs(
     if (songs.isEmpty()) return
     Column(modifier) {
         SectionTitle("Top Songs", gutter = 0.dp)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         BoxWithConstraints {
-            val columnWidth = ((maxWidth - 24.dp) / 3).coerceAtLeast(210.dp)
+            val columnSpacing = DESKTOP_SHELF_SPACING
+            val columnWidth = ((maxWidth - columnSpacing * 2) / 3).coerceAtLeast(210.dp)
             ShelfRow(
                 contentPadding = PaddingValues(0.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(columnSpacing),
             ) {
                 items(songs.withIndex().chunked(ARTIST_SONGS_PER_COLUMN)) { column ->
                     Column(Modifier.width(columnWidth)) {
-                        column.forEach { (index, song) ->
+                        column.forEachIndexed { rowIdx, (index, song) ->
+                            val isCurrent = currentSong?.videoId == song.videoId
                             CompactTrackRow(
                                 title = song.title,
-                                subtitle = song.artist,
+                                subtitle = song.albumName?.takeIf(String::isNotBlank) ?: song.artist,
                                 thumbnailUrl = song.thumbnailUrl,
                                 onClick = { onPlaySong(index) },
                                 onLongPress = { onOpenMenu(song) },
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                showDivider = rowIdx < column.lastIndex,
                             )
                         }
                     }
