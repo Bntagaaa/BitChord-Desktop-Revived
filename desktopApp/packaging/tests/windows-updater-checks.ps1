@@ -96,16 +96,29 @@ if ($Artifacts) {
     if ($nativeVersion -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid MSI version '$nativeVersion' for requested build '$Version'" }
     if ([int]$nativeVersion.Split('.')[2] -gt 65535) { throw 'MSI build exceeds its supported range' }
     if ($upgrade.Trim('{}') -ine '8f3c1d24-6a2b-4f5e-9c17-2b8d54e0a913' -or -not $product) { throw 'MSI upgrade/product identity changed' }
-    # setup.exe is now a persistent-source launcher with the *exact same* MSI
-    # appended. Validate its extraction result, rather than EXE version fields.
-    $wrapped = Start-Process -FilePath ([IO.Path]::GetFullPath($exe)) -ArgumentList '--verify-payload' -PassThru -Wait
-    if ($wrapped.ExitCode -ne 0) { throw "Setup EXE could not extract its MSI (exit $($wrapped.ExitCode))" }
+    # setup.exe is a WiX Burn bootstrapper wrapping the *exact same* MSI.
+    # Extract the attached container with WiX dark.exe without executing setup
+    # and verify the embedded MSI is byte-for-byte identical to the published MSI.
+    $dark = Get-Command dark.exe -ErrorAction SilentlyContinue
+    if (-not $dark -and $env:WIX) {
+        $candidate = Join-Path $env:WIX 'bin\dark.exe'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $dark = Get-Item -LiteralPath $candidate }
+    }
+    if (-not $dark) { throw 'WiX dark.exe is required to verify the Burn setup payload' }
+    $extractRoot = Join-Path $Output 'burn-payload-inspect'
+    if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
+    New-Item -ItemType Directory -Force $extractRoot | Out-Null
+    & $dark.FullName -nologo -x $extractRoot ([IO.Path]::GetFullPath($exe)) | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "WiX dark.exe failed to inspect setup EXE (exit $LASTEXITCODE)" }
     $digest = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
-    $cached = Join-Path $env:LOCALAPPDATA "BitChordUpdater\PackageCache\$digest\main.msi"
-    if (-not (Test-Path -LiteralPath $cached)) { throw "Setup did not persist MSI outside install root: $cached" }
-    if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) {
+    $extractedMsi = Join-Path $extractRoot 'AttachedContainer\BitChord.msi'
+    if (-not (Test-Path -LiteralPath $extractedMsi -PathType Leaf)) {
+        throw "Burn setup EXE did not contain expected AttachedContainer\\BitChord.msi"
+    }
+    if ((Get-FileHash -LiteralPath $extractedMsi -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) {
         throw "Setup embedded MSI differs from published MSI"
     }
+    $cached = $extractedMsi
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead([IO.Path]::GetFullPath($zip))
     try {

@@ -11,26 +11,27 @@ interchangeable: its `ProductCode` can differ.
 
 ## New releases (after this change)
 
-Windows release jobs create **one** `packageMsi` payload and build a
-`BitChord-<version>-windows-x64-setup.exe` around those exact MSI bytes.
-Both the MSI asset and the EXE are therefore tied to the same `ProductCode`.
+Windows release jobs create **one** `packageMsi` payload and build a standard
+WiX Burn bootstrapper (`BitChord-<version>-windows-x64-setup.exe`) around those
+exact MSI bytes. Both the MSI asset and the EXE are therefore tied to the same
+`ProductCode`.
 
-The setup EXE verifies its embedded SHA-256 and persists the MSI to
-`%LOCALAPPDATA%\\BitChordUpdater\\PackageCache\\<sha256>\\main.msi` before
-launching Windows Installer. The directory is a sibling of, **not nested
-inside**, the per-user application directory `%LOCALAPPDATA%\\BitChord`.
-Keep this cached MSI as long as the matching BitChord installation is present:
-it is an installer source, not a disposable download.
+WiX Burn caches the embedded MSI persistently in
+`%LOCALAPPDATA%\\Package Cache\\` (outside the per-user application directory
+`%LOCALAPPDATA%\\BitChord`) before invoking Windows Installer. Keep this cached
+MSI as long as the matching BitChord installation is present: it is an installer
+source, not a disposable download.
 
-The normal in-app updater still downloads a verified EXE and closes the app
-before starting setup. No silent elevation or registry cleanup is performed.
+The normal in-app updater still downloads a verified `BitChord-<version>-windows-x64-setup.exe`
+and closes the app before starting setup. No silent elevation or registry cleanup
+is performed.
 
 ## Wrong Temp folder during an upgrade from an older setup.exe
 
-The new setup EXE bundles the source-repair script as a compiled resource
-and runs it before invoking Windows Installer, even when **the updater in the
-installed old BitChord does not contain this fix**. The updater also runs the
-same helper when it supports the newer handoff.
+The in-app Windows updater (`windows-update.ps1`) runs the bundled
+`windows-msi-source.ps1` preflight helper before launching setup. (The setup EXE
+itself does not embed or invoke hidden PowerShell scripts, avoiding AV heuristic
+false positives.)
 
 The helper examines only a bounded set of immediate child folders of
 %TEMP%, %LOCALAPPDATA%\Temp and the persistent MSI package cache.

@@ -2,7 +2,7 @@ name: Windows Real Updater Upgrade
 
 on:
   pull_request:
-    branches: ["1.9.1"]
+    branches: ["1.9.1", "1.10.2-connect"]
     paths:
       - "desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopUpdate*.kt"
       - "desktopApp/src/main/resources/updater/**"

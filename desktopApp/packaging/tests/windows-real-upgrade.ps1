@@ -51,7 +51,8 @@ try {
 
     # Reproduce stale MSI source registration and two random .tmp folders:
     # one contains the matching old ProductCode, one the unrelated new MSI.
-    # The NEW setup.exe must run its embedded repair script automatically.
+    # Run the bundled updater msi-source preflight (as windows-update.ps1 does),
+    # then run the new WiX Burn setup.exe silently.
     $oldHash = (Get-FileHash -LiteralPath $oldMsi -Algorithm SHA256).Hash.ToLowerInvariant()
     $correct = Join-Path $env:TEMP ('bitchord-correct-' + [guid]::NewGuid().ToString('N') + '.tmp')
     $wrong = Join-Path $env:TEMP ('bitchord-wrong-' + [guid]::NewGuid().ToString('N') + '.tmp')
@@ -69,34 +70,49 @@ try {
         [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::Read)
     $held.WriteByte(65)
     $held.Flush()
-    $next = Start-Process -FilePath $CurrentExe -ArgumentList '--quiet' -Wait -PassThru
-    if ($next.ExitCode -notin @(0, 3010)) { throw "New persistent-source setup.exe failed: $($next.ExitCode)" }
-    $repairLog = Join-Path $env:LOCALAPPDATA 'BitChordUpdater\operations\setup-source-repair.log'
-    $logText = if (Test-Path -LiteralPath $repairLog) { Get-Content -LiteralPath $repairLog -Raw } else { '' }
+
+    $repairScript = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../src/main/resources/updater/windows-msi-source.ps1'))
+    $repairOutput = @(& $repairScript)
+    $logText = ($repairOutput -join "`n")
     if ($logText -notmatch ('msi-source-repaired product=' + [regex]::Escape($oldCode))) {
-        throw "New EXE did not automatically repair the matching old MSI source. Log: $logText"
+        throw "Updater preflight did not repair the matching old MSI source. Output: $logText"
     }
     if ((Get-FileHash -LiteralPath $oldMsi -Algorithm SHA256).Hash -ine $oldHash) {
         throw 'Original MSI source was not restored from the correct Temp folder'
     }
     if ((Get-MsiProperty $oldMsi 'ProductCode') -ine $oldCode) {
-        throw 'Setup restored an MSI with the wrong ProductCode'
+        throw 'Updater preflight restored an MSI with the wrong ProductCode'
     }
+
+    $burnLog = Join-Path $env:RUNNER_TEMP 'bitChord-burn-upgrade-msi.log'
+    $next = Start-Process -FilePath $CurrentExe -ArgumentList "/quiet /norestart /log `"$burnLog`"" -Wait -PassThru
+    if ($next.ExitCode -notin @(0, 3010)) { throw "New WiX Burn setup.exe failed: $($next.ExitCode)" }
     if ([BitChordInstallStateTest]::Get($newCode) -ne 5) { throw 'New MSI ProductCode is not installed.' }
     if ([BitChordInstallStateTest]::Get($oldCode) -eq 5) { throw 'Old MSI remains installed after upgrade.' }
 
+    # WiX Burn must cache the byte-identical release MSI in per-user Package Cache
+    # (outside %LOCALAPPDATA%\BitChord) so future upgrades never lose source.
     $hash = (Get-FileHash -LiteralPath $CurrentMsi -Algorithm SHA256).Hash.ToLowerInvariant()
-    $cached = Join-Path $env:LOCALAPPDATA ("BitChordUpdater\PackageCache\" + $hash + "\main.msi")
-    if (-not (Test-Path -LiteralPath $cached) -or
-        (Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash -ine $hash) {
-        throw 'New setup.exe did not retain the byte-identical release MSI.'
+    $burnCacheRoot = Join-Path $env:LOCALAPPDATA 'Package Cache'
+    $cached = $null
+    if (Test-Path -LiteralPath $burnCacheRoot -PathType Container) {
+        $cached = Get-ChildItem -LiteralPath $burnCacheRoot -Filter 'BitChord.msi' -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ieq $hash } |
+            Select-Object -First 1
     }
-    Write-Output "Real EXE -> matching old Temp MSI repair -> new EXE upgrade passed; native=$native"
+    if (-not $cached) {
+        throw "New WiX Burn setup.exe did not cache the byte-identical release MSI under $burnCacheRoot."
+    }
+    Write-Output "Real EXE -> matching old Temp MSI repair -> WiX Burn setup.exe upgrade passed; native=$native cached=$($cached.FullName)"
 } finally {
     if ($held) { $held.Dispose() }
     if ([BitChordInstallStateTest]::Get($newCode) -eq 5) {
+        $removed = Start-Process -FilePath $CurrentExe -ArgumentList '/uninstall /quiet /norestart' -Wait -PassThru
+        Write-Output "New BitChord Burn cleanup exit code: $($removed.ExitCode)"
+    }
+    if ([BitChordInstallStateTest]::Get($newCode) -eq 5) {
         $removed = Start-Process msiexec.exe -ArgumentList "/x $newCode /qn /norestart" -Wait -PassThru
-        Write-Output "New BitChord cleanup exit code: $($removed.ExitCode)"
+        Write-Output "New BitChord MSI fallback cleanup exit code: $($removed.ExitCode)"
     }
     if ($oldCode -and [BitChordInstallStateTest]::Get($oldCode) -eq 5) {
         $removed = Start-Process msiexec.exe -ArgumentList "/x $oldCode /qn /norestart" -Wait -PassThru

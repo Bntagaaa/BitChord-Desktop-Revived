@@ -4,41 +4,81 @@ param(
     [string]$Icon = "$PSScriptRoot/../icons/AppIcon.ico"
 )
 $ErrorActionPreference = 'Stop'
+
+function Resolve-WixTool([string]$Name) {
+    $cmd = Get-Command $Name -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    if ($env:WIX) {
+        $candidate = Join-Path $env:WIX "bin\$Name"
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    throw "Required WiX Toolset binary not found on PATH or WIX: $Name"
+}
+
+function Get-MsiProperty([string]$Path, [string]$PropertyName) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $null
+    $view = $null
+    $record = $null
+    try {
+        $database = $installer.OpenDatabase($Path, 0)
+        $view = $database.OpenView("SELECT Value FROM Property WHERE Property='$PropertyName'")
+        $null = $view.Execute()
+        $record = $view.Fetch()
+        if ($null -eq $record) { throw "MSI is missing required property '$PropertyName'." }
+        return ([string]$record.StringData(1)).Trim()
+    } finally {
+        if ($record) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($record) }
+        if ($view) {
+            [void]$view.Close()
+            [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+        }
+        if ($database) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database) }
+        if ($installer) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer) }
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+    }
+}
+
 $msiFile = (Resolve-Path -LiteralPath $Msi).Path
 $msiSize = (Get-Item -LiteralPath $msiFile).Length
 if ($msiSize -lt 100 -or $msiSize -gt 4GB) { throw 'Invalid MSI size.' }
-$csc = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-if (-not (Test-Path -LiteralPath $csc)) { throw "Required .NET Framework compiler missing: $csc" }
-$source = Join-Path $PSScriptRoot 'BitChordSetup.cs'
-$repairHelper = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../src/main/resources/updater/windows-msi-source.ps1'))
-if (-not (Test-Path -LiteralPath $repairHelper)) { throw 'Windows MSI source repair helper is missing.' }
+
 $iconFile = (Resolve-Path -LiteralPath $Icon).Path
+$bundleSource = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'BitChordBundle.wxs')).Path
+$candle = Resolve-WixTool 'candle.exe'
+$light = Resolve-WixTool 'light.exe'
+
+$productVersion = Get-MsiProperty -Path $msiFile -PropertyName 'ProductVersion'
+if ($productVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+    throw "Unsupported MSI ProductVersion for WiX Burn bundle: '$productVersion'"
+}
+
 $destination = [IO.Path]::GetFullPath($Output)
 New-Item -ItemType Directory -Force ([IO.Path]::GetDirectoryName($destination)) | Out-Null
+
 $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
-$work = Join-Path $tempRoot "bitchord-setup-$([guid]::NewGuid().ToString('N'))"
-New-Item -ItemType Directory $work | Out-Null
+$work = Join-Path $tempRoot "bitchord-burn-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Force $work | Out-Null
 try {
-    $stub = Join-Path $work 'BitChordSetup.exe'
-    & $csc /nologo /target:winexe "/out:$stub" "/win32icon:$iconFile" /reference:System.Windows.Forms.dll "/resource:$repairHelper,BitChord.WindowsMsiSource" $source
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stub)) { throw 'Failed to compile BitChord setup wrapper.' }
-    Copy-Item -LiteralPath $stub -Destination $destination -Force
-    $inputStream = [IO.File]::OpenRead($msiFile)
-    $outputStream = [IO.File]::Open($destination, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::None)
-    try {
-        $inputStream.CopyTo($outputStream, 1048576)
-        $inputStream.Position = 0
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try { $digest = $sha.ComputeHash($inputStream) } finally { $sha.Dispose() }
-        $writer = [IO.BinaryWriter]::new($outputStream, [Text.Encoding]::ASCII, $true)
-        try {
-            $writer.Write([long]$msiSize)
-            $writer.Write([byte[]]$digest)
-            $writer.Write([Text.Encoding]::ASCII.GetBytes('BCHMSI01'))
-            $writer.Flush()
-        } finally { $writer.Dispose() }
-    } finally { $outputStream.Dispose(); $inputStream.Dispose() }
-    Write-Output "BitChord setup: embedded exact MSI, $msiSize bytes, SHA256=$([Convert]::ToHexString($digest).ToLowerInvariant())"
+    $wixobj = Join-Path $work 'BitChordBundle.wixobj'
+    & $candle -nologo -ext WixBalExtension `
+        "-dMsiPath=$msiFile" `
+        "-dIconPath=$iconFile" `
+        "-dProductVersion=$productVersion" `
+        -out $wixobj $bundleSource
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $wixobj)) {
+        throw "WiX candle.exe failed to compile BitChordBundle.wxs (exit $LASTEXITCODE)."
+    }
+
+    & $light -nologo -spdb -ext WixBalExtension `
+        -out $destination $wixobj
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $destination)) {
+        throw "WiX light.exe failed to link BitChord Burn setup.exe (exit $LASTEXITCODE)."
+    }
+
+    $digest = (Get-FileHash -LiteralPath $msiFile -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Output "BitChord WiX Burn setup: wrapped exact MSI ($productVersion), $msiSize bytes, SHA256=$digest"
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
