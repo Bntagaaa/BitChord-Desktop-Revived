@@ -181,6 +181,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -216,12 +217,16 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.key.Key
@@ -259,6 +264,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bitchord.desktopapp.generated.resources.Res
+import bitchord.desktopapp.generated.resources.artist_hero_more
+import bitchord.desktopapp.generated.resources.artist_hero_play
+import bitchord.desktopapp.generated.resources.artist_hero_star_filled
+import bitchord.desktopapp.generated.resources.artist_hero_star_outline
 import bitchord.desktopapp.generated.resources.logo
 import bitchord.desktopapp.generated.resources.bitchord_logo_original
 import bitchord.desktopapp.generated.resources.bitchord_no_music
@@ -5442,6 +5451,9 @@ internal fun BitChordDesktopApp(
                         openedArtist != null -> DesktopArtistPage(
                             state = artistState,
                             fallbackName = openedArtist!!.name,
+                            artistBrowseId = openedArtist!!.browseId,
+                            currentSong = playback.song,
+                            isPlaying = playback.isPlaying,
                             onRetry = {
                                 artistState = UiState.Loading
                                 artistReloads++
@@ -7155,6 +7167,9 @@ private const val LOCAL_PLAYLIST_PREFIX = "desktop-playlist:"
 private fun DesktopArtistPage(
     state: UiState<ArtistPage>,
     fallbackName: String,
+    artistBrowseId: String? = null,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onRetry: () -> Unit,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
@@ -7189,16 +7204,9 @@ private fun DesktopArtistPage(
                 val name = artistName
 
                 val palette = rememberDesktopArtworkPalette(if (appleArt?.background != null) null else artist.thumbnailUrl)
-                val artistBackground = appleArt?.background?.let { Color(it) } ?: Color(
-                    palette.primary.red * 0.42f,
-                    palette.primary.green * 0.42f,
-                    palette.primary.blue * 0.42f,
-                )
-                val isLightBackground =
-                    (artistBackground.red * 0.2126f + artistBackground.green * 0.7152f +
-                        artistBackground.blue * 0.0722f) > 0.58f
-                val artistForeground = if (isLightBackground) Color(0xFF171717) else Color.White
-                val artistSecondary = artistForeground.copy(alpha = if (isLightBackground) 0.68f else 0.72f)
+                val artistBackground = appleArtistWash(appleArt?.background ?: palette.primary.toArgb())
+                val artistForeground = Color.White
+                val artistSecondary = Color.White.copy(alpha = 0.72f)
                 val artistScheme = MaterialTheme.colorScheme.copy(
                     background = artistBackground,
                     surface = artistBackground,
@@ -7236,6 +7244,16 @@ private fun DesktopArtistPage(
                         null
                     }
                 val artistListState = rememberLazyListState()
+                val collapseProgress by remember(artistListState) {
+                    derivedStateOf {
+                        if (artistListState.firstVisibleItemIndex > 0) 1f
+                        else (artistListState.firstVisibleItemScrollOffset / 340f).coerceIn(0f, 1f)
+                    }
+                }
+                val circular = shouldUseCircularArtistFallback(appleArt)
+                val artistBio = appleArt?.bio?.takeIf(String::isNotBlank) ?: artist.description?.takeIf(String::isNotBlank)
+                var showingArtistInfo by remember(artistKey) { mutableStateOf(false) }
+
                 MaterialTheme(colorScheme = artistScheme) {
                     CompositionLocalProvider(LocalContentColor provides artistForeground) {
                         Box(Modifier.fillMaxSize().background(artistBackground)) {
@@ -7247,17 +7265,26 @@ private fun DesktopArtistPage(
                             ) {
                                 item(key = "artist-header") {
                                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                        val heroHeight = (maxWidth / 2.119f).coerceIn(470.dp, 705.dp)
+                                        val heroHeight = if (circular) {
+                                            if (maxWidth < 650.dp) 392.dp else 446.dp
+                                        } else {
+                                            (maxWidth / 1.72f).coerceIn(580.dp, 820.dp)
+                                        }
                                         DesktopArtistBanner(
                                             fallbackUrl = artist.thumbnailUrl,
                                             name = name,
+                                            browseId = artistBrowseId,
                                             appleArt = appleArt,
                                             background = artistBackground,
                                             heroHeight = heroHeight,
+                                            headerWidth = maxWidth,
+                                            circular = circular,
+                                            collapseProgress = collapseProgress,
                                             onPlay = { if (top.isNotEmpty()) onPlaySongs(top, 0) },
                                             onShuffle = { if (top.isNotEmpty()) onShuffle(top) },
                                             onToggleSubscription = toggleSubscription,
                                             subscribed = subscription?.subscribed == true,
+                                            onShowInfo = artistBio?.let { { showingArtistInfo = true } },
                                         )
                                     }
                                 }
@@ -7269,6 +7296,8 @@ private fun DesktopArtistPage(
                                         DesktopArtistHighlights(
                                             latest = latestRelease,
                                             songs = top,
+                                            currentSong = currentSong,
+                                            isPlaying = isPlaying,
                                             onReleaseClick = { release ->
                                                 onShelfItemClick(release, "Latest Release")
                                             },
@@ -7336,6 +7365,37 @@ private fun DesktopArtistPage(
                                     }
                                 }
                             }
+                            if (showingArtistInfo && artistBio != null) {
+                                DesktopDialogFrame(
+                                    onDismiss = { showingArtistInfo = false },
+                                    maxWidth = 520.dp,
+                                    dismissOnEscape = true,
+                                ) {
+                                    DesktopDialogHeading(name, "About")
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 360.dp)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                                    ) {
+                                        Text(
+                                            artistBio,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            lineHeight = 21.sp,
+                                        )
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        TextButton(onClick = { showingArtistInfo = false }) {
+                                            Text(DesktopStrings["close", "Close"])
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -7344,132 +7404,391 @@ private fun DesktopArtistPage(
     }
 }
 
+internal fun shouldUseCircularArtistFallback(art: DesktopAppleArtistArt?): Boolean =
+    art?.wideVideoUrl == null && art?.squareVideoUrl == null
+
+internal fun shouldUseLetterboxFeatherMotion(
+    art: DesktopAppleArtistArt?,
+    videoAspect: Float?,
+): Boolean =
+    (art?.wideVideoUrl == null && art?.squareVideoUrl != null) ||
+        (videoAspect != null && videoAspect >= 2.35f)
+
 /**
- * Apple Music-style artist hero: full-bleed photo, the original transparent
- * artist logo when available, and Play inside the image. YouTube artwork and
- * the app's normal typography remain graceful fallbacks when Apple has no logo.
+ * Apple Music-style artist hero: full-screen motion when the artist has a looping clip
+ * (with feathered letterbox/inset framing for ultra-wide or square-only clips), or a
+ * centered circular portrait over an adaptive dark wash when no motion clip exists.
  */
 @Composable
 private fun DesktopArtistBanner(
     fallbackUrl: String?,
     name: String,
+    browseId: String?,
     appleArt: DesktopAppleArtistArt?,
     background: Color,
     heroHeight: Dp,
+    headerWidth: Dp,
+    circular: Boolean,
+    collapseProgress: Float,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onToggleSubscription: (() -> Unit)?,
     subscribed: Boolean,
+    onShowInfo: (() -> Unit)?,
 ) {
-    Box(Modifier.fillMaxWidth().height(heroHeight).background(background)) {
-        val motionUrl = appleArt?.wideVideoUrl ?: appleArt?.squareVideoUrl
-        DesktopAppleArtistHero(
-            fallbackUrl = fallbackUrl,
-            appleUrl = if (motionUrl != null) null else appleArt?.heroUrl,
-            fallbackPx = HEADER_ART_PX,
-            modifier = Modifier.matchParentSize(),
-        )
+    val reducedBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+    val compact = headerWidth < 650.dp
+    val motionUrl = appleArt?.wideVideoUrl ?: appleArt?.squareVideoUrl
+    var videoSize by remember(motionUrl) { mutableStateOf<Size?>(null) }
+    val videoAspect = videoSize?.let { if (it.height > 0f) it.width / it.height else null }
+    val letterboxFeather = !circular && shouldUseLetterboxFeatherMotion(appleArt, videoAspect)
+    val shareUrl = appleArt?.pageUrl
+        ?: browseId?.takeIf(String::isNotBlank)?.let { "https://music.youtube.com/channel/$it" }
+    var menuExpanded by remember { mutableStateOf(false) }
 
-        // Wide banner for every artist, even with no motion or only portrait artwork.
-        // Continued supplies wide/square HLS, Apple still art, then the YouTube Music fallback.
-        motionUrl?.let { url ->
-            DesktopContinuedArtistMotionView(
-                url = url,
-                modifier = Modifier.matchParentSize(),
-                fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
-                maxEdge = 640,
-                contentScale = ContentScale.Crop,
-                publishBackdrop = false,
+    Box(Modifier.fillMaxWidth().height(heroHeight).background(background).clipToBounds()) {
+        if (circular) {
+            val backdropUrl = appleArt?.heroUrl ?: fallbackUrl
+            DesktopArtwork(
+                backdropUrl,
+                Modifier
+                    .matchParentSize()
+                    .blur(if (reducedBlur) 0.dp else 72.dp)
+                    .graphicsLayer { alpha = 0.42f * (1f - collapseProgress * 0.55f) },
+                px = HEADER_ART_PX,
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0f to background.copy(alpha = 0.28f),
+                        0.55f to background.copy(alpha = 0.70f),
+                        1f to background,
+                    ),
+                ),
+            )
+        } else {
+            val heroHaze = remember { HazeState() }
+            val stillGround = if (letterboxFeather && videoAspect != null && videoAspect >= 2.35f) {
+                Color.Black
+            } else {
+                background
+            }
+            Box(Modifier.matchParentSize().hazeSource(heroHaze)) {
+                Box(Modifier.matchParentSize().background(stillGround))
+                if (!letterboxFeather || (appleArt?.wideVideoUrl == null && appleArt?.squareVideoUrl != null)) {
+                    DesktopAppleArtistHero(
+                        fallbackUrl = fallbackUrl,
+                        appleUrl = appleArt?.heroUrl,
+                        fallbackPx = HEADER_ART_PX,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
+                    )
+                }
+
+                motionUrl?.let { url ->
+                    if (letterboxFeather) {
+                        val isSquareOnly = appleArt?.wideVideoUrl == null && appleArt?.squareVideoUrl != null
+                        val insetModifier = if (isSquareOnly) {
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxHeight(0.86f)
+                                .aspectRatio(1f)
+                        } else {
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth()
+                                .padding(horizontal = if (compact) 20.dp else 56.dp, vertical = 28.dp)
+                                .fillMaxHeight()
+                        }
+                        DesktopContinuedArtistMotionView(
+                            url = url,
+                            modifier = insetModifier
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            0.08f to Color.White,
+                                            0.92f to Color.White,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                    drawRect(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.10f to Color.White,
+                                            0.86f to Color.White,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                },
+                            fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
+                            maxEdge = 1440,
+                            contentScale = ContentScale.Fit,
+                            publishBackdrop = false,
+                            onVideoSize = { videoSize = it },
+                        )
+                    } else {
+                        DesktopContinuedArtistMotionView(
+                            url = url,
+                            modifier = Modifier.matchParentSize(),
+                            fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
+                            maxEdge = 1440,
+                            contentScale = ContentScale.Crop,
+                            publishBackdrop = false,
+                            onVideoSize = { videoSize = it },
+                        )
+                    }
+                }
+            }
+
+            // Live Apple-style bottom blur over the playing video frames (only behind the lower
+            // ~30% where the logo & controls sit, keeping the upper motion crisp and wide).
+            if (!reducedBlur && !letterboxFeather) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .hazeEffect(state = heroHaze) {
+                            blurEnabled = true
+                            backgroundColor = background
+                            blurRadius = 32.dp
+                            tints = listOf(HazeTint(background.copy(alpha = 0.22f)))
+                            mask = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.68f to Color.Transparent,
+                                0.86f to Color.White.copy(alpha = 0.72f),
+                                1f to Color.White,
+                            )
+                        },
+                )
+            }
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.66f to Color.Transparent,
+                        0.78f to background.copy(alpha = 0.30f),
+                        0.90f to background.copy(alpha = 0.76f),
+                        1f to background,
+                    ),
+                ),
+            )
+            // Subtle top chrome scrim for legibility of window controls & hero actions.
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.16f),
+                        0.28f to Color.Transparent,
+                        1f to Color.Transparent,
+                    ),
+                ),
             )
         }
 
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.04f),
-                    0.42f to Color.Transparent,
-                    0.72f to background.copy(alpha = 0.46f),
-                    1f to background,
-                ),
-            ),
-        )
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.10f),
-                    0.38f to Color.Transparent,
-                    1f to Color.Transparent,
-                ),
-            ),
-        )
+        // Scroll cross-fade: scrolling down smoothly washes the motion backdrop into the solid ground.
+        if (collapseProgress > 0.005f) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = (collapseProgress * 0.78f).coerceIn(0f, 0.78f) }
+                    .background(background),
+            )
+        }
 
-        Column(
+        // Top-right floating Share & More controls (Apple Music parity), offset below Windows caption buttons.
+        val integratedTopOffset = if (LocalDesktopWindowActions.current != null && DesktopPlatform.isWindows) {
+            DesktopWindowsCaptionMetrics.INTEGRATED_TITLE_BAR_HEIGHT + 10.dp
+        } else {
+            14.dp
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = integratedTopOffset, end = 16.dp)
+                .graphicsLayer { alpha = (1f - collapseProgress * 0.45f).coerceIn(0.4f, 1f) },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (shareUrl != null) {
+                DesktopArtistHeroAction(
+                    icon = DesktopIcons.Actions.Share,
+                    contentDescription = "Share $name",
+                    size = 32.dp,
+                    iconSize = 16.dp,
+                    onClick = {
+                        DesktopExternalLinks.copy(shareUrl)
+                        DesktopTrackLog.log("copied a link to '$name'")
+                    },
+                )
+            }
+            Box {
+                DesktopArtistHeroAction(
+                    contentDescription = "More options for $name",
+                    size = 32.dp,
+                    onClick = { menuExpanded = true },
+                ) {
+                    Image(
+                        painter = painterResource(Res.drawable.artist_hero_more),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(Color.White),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                DesktopDropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DesktopDropdownMenuItem(
+                        text = { Text(DesktopStrings["play", "Play"]) },
+                        onClick = { menuExpanded = false; onPlay() },
+                    )
+                    DesktopDropdownMenuItem(
+                        text = { Text(DesktopStrings["shuffle", "Shuffle"]) },
+                        onClick = { menuExpanded = false; onShuffle() },
+                    )
+                    if (onToggleSubscription != null) {
+                        DesktopDropdownMenuItem(
+                            text = { Text(if (subscribed) "Unsubscribe" else "Subscribe") },
+                            onClick = { menuExpanded = false; onToggleSubscription() },
+                        )
+                    }
+                    if (shareUrl != null) {
+                        DesktopDropdownMenuItem(
+                            text = { Text("Copy artist link") },
+                            onClick = {
+                                menuExpanded = false
+                                DesktopExternalLinks.copy(shareUrl)
+                                DesktopTrackLog.log("copied a link to '$name'")
+                            },
+                        )
+                    }
+                    if (onShowInfo != null) {
+                        DesktopDropdownMenuItem(
+                            text = { Text("Artist info") },
+                            onClick = { menuExpanded = false; onShowInfo() },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom-center identity (circular avatar if no motion, wordmark/title, and action buttons)
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = DesktopPageGutter, vertical = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            DesktopAppleArtistLogo(
-                url = appleArt?.logoUrl,
-                contentDescription = name,
-                modifier = Modifier
-                    .fillMaxWidth(0.82f)
-                    .heightIn(max = (heroHeight * 0.30f).coerceAtMost(150.dp)),
-                fallback = {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.32f),
-                                offset = Offset(0f, 2f),
-                                blurRadius = 16f,
-                            ),
-                        ),
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onToggleSubscription != null) {
-                    DesktopArtistHeroAction(
-                        icon = if (subscribed) BitChordIcons.Check else BitChordIcons.Plus,
-                        contentDescription = if (subscribed) "Unsubscribe" else "Subscribe",
-                        onClick = onToggleSubscription,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .shadow(5.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .clickable(onClick = onPlay),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        DesktopIcons.Player.Play,
-                        contentDescription = "Play $name",
-                        tint = appleArt?.keyColor?.let { Color(it) } ?: Color(0xFF654C3A),
-                        modifier = Modifier.size(31.dp),
-                    )
-                }
-
-                DesktopArtistHeroAction(
-                    icon = BitChordIcons.Shuffle,
-                    contentDescription = "Shuffle",
-                    onClick = onShuffle,
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.45f to Color.Black.copy(alpha = if (circular) 0f else 0.22f),
+                        1f to Color.Transparent,
+                    ),
                 )
+                .padding(horizontal = DesktopPageGutter, vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (circular) {
+                    val portraitUrl = appleArt?.portraitUrl ?: appleArt?.heroUrl ?: fallbackUrl
+                    DesktopArtwork(
+                        portraitUrl,
+                        modifier = Modifier
+                            .size(if (compact) 156.dp else 184.dp)
+                            .clip(CircleShape)
+                            .border(0.67.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                        px = 400,
+                    )
+                }
+
+                val maxLogoW = minOf(headerWidth.value * 0.36f, if (circular) 244f else 260f)
+                val maxLogoH = if (circular) 76f else minOf(heroHeight.value * 0.19f, 100f)
+                DesktopAppleArtistLogo(
+                    url = appleArt?.logoUrl,
+                    contentDescription = name,
+                    artistName = name,
+                    maxBoxWidthDp = maxLogoW,
+                    maxBoxHeightDp = maxLogoH,
+                    fallback = {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = if (circular) 34.sp else 40.sp,
+                                lineHeight = if (circular) 40.sp else 46.sp,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.34f),
+                                    offset = Offset(0f, 2f),
+                                    blurRadius = 16f,
+                                ),
+                            ),
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onToggleSubscription != null) {
+                        DesktopArtistHeroAction(
+                            contentDescription = if (subscribed) "Unsubscribe" else "Subscribe",
+                            onClick = onToggleSubscription,
+                        ) {
+                            Image(
+                                painter = painterResource(
+                                    if (subscribed) Res.drawable.artist_hero_star_filled
+                                    else Res.drawable.artist_hero_star_outline,
+                                ),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(Color.White),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    val playButtonColor = appleArt?.keyColor
+                        ?.let { Color(it) }
+                        ?.takeIf { it.luminance() >= 0.45f }
+                        ?: Color.White
+                    val playTriangleTint = lerp(Color(0xFF141416), background, 0.50f)
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(playButtonColor)
+                            .semantics { contentDescription = "Play $name" }
+                            .clickable(onClick = onPlay),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(Res.drawable.artist_hero_play),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(playTriangleTint),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.padding(start = 3.dp).size(22.dp),
+                        )
+                    }
+
+                    DesktopArtistHeroAction(
+                        icon = BitChordIcons.Shuffle,
+                        contentDescription = "Shuffle",
+                        onClick = onShuffle,
+                    )
+                }
             }
         }
     }
@@ -7479,25 +7798,44 @@ private fun DesktopArtistBanner(
 private fun DesktopArtistHeroAction(
     icon: ImageVector,
     contentDescription: String,
+    size: Dp = 40.dp,
+    iconSize: Dp = 19.dp,
     onClick: () -> Unit,
 ) {
-    // Keep the shape explicit at every layer. Compose Desktop's elevated shadow
-    // was making these small translucent circles look faceted against bright art.
-    Box(
-        Modifier
-            .size(48.dp)
-            .background(Color.Black.copy(alpha = 0.30f), CircleShape)
-            .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    DesktopArtistHeroAction(
+        contentDescription = contentDescription,
+        size = size,
+        onClick = onClick,
     ) {
         Icon(
             icon,
-            contentDescription = contentDescription,
+            contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(iconSize),
         )
+    }
+}
+
+@Composable
+private fun DesktopArtistHeroAction(
+    contentDescription: String,
+    size: Dp = 40.dp,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    // Keep the shape explicit at every layer with subtle frosted glass border parity.
+    Box(
+        Modifier
+            .size(size)
+            .semantics { this.contentDescription = contentDescription }
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.26f), CircleShape)
+            .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+            .desktopHoverWash()
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
 }
 
@@ -7506,6 +7844,8 @@ private fun DesktopArtistHeroAction(
 private fun DesktopArtistHighlights(
     latest: ShelfItem?,
     songs: List<Song>,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onReleaseClick: (ShelfItem) -> Unit,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
@@ -7530,6 +7870,8 @@ private fun DesktopArtistHighlights(
                 }
                 DesktopArtistTopSongs(
                     songs = songs,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
                     onPlaySong = onPlaySong,
                     onOpenMenu = onOpenMenu,
                     modifier = Modifier.weight(1f),
@@ -7547,6 +7889,8 @@ private fun DesktopArtistHighlights(
                 if (songs.isNotEmpty()) {
                     DesktopArtistTopSongs(
                         songs = songs,
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
                         onPlaySong = onPlaySong,
                         onOpenMenu = onOpenMenu,
                         modifier = Modifier.fillMaxWidth(),
@@ -7604,10 +7948,12 @@ private fun DesktopArtistLatestRelease(
     }
 }
 
-/** Original track interactions, with three songs stacked per horizontal column. */
+/** Home-style multi-column track grid with dividers and live playing indicators. */
 @Composable
 private fun DesktopArtistTopSongs(
     songs: List<Song>,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
     modifier: Modifier = Modifier,
@@ -7615,22 +7961,27 @@ private fun DesktopArtistTopSongs(
     if (songs.isEmpty()) return
     Column(modifier) {
         SectionTitle("Top Songs", gutter = 0.dp)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         BoxWithConstraints {
-            val columnWidth = ((maxWidth - 24.dp) / 3).coerceAtLeast(210.dp)
+            val columnSpacing = DESKTOP_SHELF_SPACING
+            val columnWidth = ((maxWidth - columnSpacing * 2) / 3).coerceAtLeast(210.dp)
             ShelfRow(
                 contentPadding = PaddingValues(0.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(columnSpacing),
             ) {
                 items(songs.withIndex().chunked(ARTIST_SONGS_PER_COLUMN)) { column ->
                     Column(Modifier.width(columnWidth)) {
-                        column.forEach { (index, song) ->
+                        column.forEachIndexed { rowIdx, (index, song) ->
+                            val isCurrent = currentSong?.videoId == song.videoId
                             CompactTrackRow(
                                 title = song.title,
-                                subtitle = song.artist,
+                                subtitle = song.albumName?.takeIf(String::isNotBlank) ?: song.artist,
                                 thumbnailUrl = song.thumbnailUrl,
                                 onClick = { onPlaySong(index) },
                                 onLongPress = { onOpenMenu(song) },
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                showDivider = rowIdx < column.lastIndex,
                             )
                         }
                     }
