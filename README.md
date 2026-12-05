@@ -36,13 +36,20 @@
 <h2 id="features">✨ Highlights</h2>
 
 
-- **Apple Music Experience** - A refined, modern interface featuring elegant frosted surfaces, adaptive blur, a Mica-inspired sidebar, smooth animations, and seamless light/dark themes.
-- **Immersive Music Visuals** - Bring your music to life with Spotify Canvas, Apple Music-inspired animated artist backgrounds, dynamic artwork colors, and beautifully synchronized lyrics.
-- **A More Personal Player** - Enjoy a fullscreen listening experience, a resizable floating player, intuitive playback controls, and seamless queue management.
-- **All Your Music, One Place** - Explore and stream through YouTube Music, access your Spotify library, discover new releases, and enjoy local music and offline downloads.
-- **Powerful Audio Features** - Fine-tune your listening experience with an equalizer, crossfade, experimental Automix, and advanced playback capabilities.
-- **Connected Listening** - Stay connected with Discord Rich Presence, Last.fm and ListenBrainz scrobbling, and integrated music services.
-- **Made for Desktop** - Designed for Windows and Linux with native media controls, customizable interface options, and keyboard shortcuts like `Ctrl+K` for Quick Search and `Ctrl+/` for the shortcut guide.
+- **Apple Music-Inspired Design** - A carefully crafted desktop experience inspired by Apple Music for macOS, featuring immersive artist pages, animated artwork, ambient album backgrounds, refined typography, and customizable player layouts.
+- **Cross Control** - Control playback, manage queues, and seamlessly transfer your listening session between desktop and Android using [BitChord Android Connect](https://github.com/Bntagaaa/BitChord-Android-Connect), with encrypted communication, automatic device discovery, and secure pairing.
+- **Cloud Backup & Cross-Device Sync** - Back up and synchronize listening history, statistics, and Replay data across desktop and Android clients through Google Drive using BitChord Android Connect, with local JSON backup and restore also available.
+- **Lossless & Hi-Res Audio** - Enjoy supported lossless and high-resolution audio sources, customizable audio output, equalizer, and advanced playback settings.
+- **Next-Generation AutoMix** - Experience intelligent song transitions powered by AI-assisted beat and vocal analysis, synchronized artwork transitions, and customizable crossfade.
+- **Immersive Motion Artwork** - Bring music to life with Apple Music Artist Motion, animated album artwork, Spotify Canvas, music videos, and Picture-in-Picture, powered by a unified video engine.
+- **Advanced Synchronized Lyrics** - Enjoy animated, time-synchronized lyrics with translation, romanization, dynamic visual effects, and an immersive fullscreen listening experience.
+- **Personalized Fullscreen Player** - Choose between Classic and Centered player layouts, featuring dynamic mesh gradients, artwork-inspired backgrounds, smooth transitions, and extensive appearance customization.
+- **Your Music, Your Replay** - Explore listening history, personalized listening statistics, top songs, artists, albums, and genres through a dedicated Replay experience.
+- **Music Discovery & Library** - Explore YouTube Music, personalized radio stations, Supermix, new releases, import Spotify playlists, and organize your music in a unified library.
+- **Offline Listening** - Download songs and entire playlists for offline playback, manage local music, and enjoy your collection without an internet connection.
+- **Native Desktop Experience** - Built specifically for Windows and Linux, featuring native media controls, integrated Windows title bars, customizable audio outputs, keyboard shortcuts, and system tray integration.
+- **Music Service Integrations** - Connect your listening experience with Discord Rich Presence, ListenBrainz, and extensible addon support.
+- **Free & Open Source** - Community-driven development with transparent source code, ongoing improvements, and no paid BitChord subscription required.
 </div>
 
 <div align="center">
