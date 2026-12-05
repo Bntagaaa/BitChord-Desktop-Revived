@@ -2,9 +2,9 @@ name: Windows Setup Payload Smoke
 
 on:
   pull_request:
-    branches: ["1.9.1"]
+    branches: ["1.9.1", "1.10.2-connect"]
     paths:
-      - "desktopApp/packaging/windows/BitChordSetup.cs"
+      - "desktopApp/packaging/windows/BitChordBundle.wxs"
       - "desktopApp/packaging/windows/create-setup.ps1"
       - "desktopApp/src/main/resources/updater/windows-msi-source.ps1"
       - "desktopApp/src/main/resources/updater/windows-update.ps1"
@@ -17,16 +17,26 @@ permissions:
 jobs:
   wrapper:
     runs-on: windows-latest
-    name: Compile setup EXE and verify persistent payload
+    name: Build WiX Burn setup EXE and verify exact MSI payload
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install WiX Toolset 3
+        shell: pwsh
+        run: |
+          $url = "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip"
+          Invoke-WebRequest -Uri $url -OutFile wix.zip
+          Expand-Archive wix.zip -DestinationPath "$env:RUNNER_TEMP\wix"
+          "$env:RUNNER_TEMP\wix" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
       - name: Parse and execute legacy Temp-source fallback without an MSI
         shell: pwsh
         run: |
           $helpers = @(
             'desktopApp/src/main/resources/updater/windows-update.ps1',
             'desktopApp/src/main/resources/updater/windows-msi-source.ps1',
-            'desktopApp/packaging/windows/recover-legacy-msi.ps1'
+            'desktopApp/packaging/windows/recover-legacy-msi.ps1',
+            'desktopApp/packaging/windows/create-setup.ps1'
           )
           foreach ($helper in $helpers) {
             $tokens = $null; $parseErrors = $null
@@ -37,21 +47,57 @@ jobs:
           New-Item -ItemType Directory -Force -Path $empty | Out-Null
           $out = @(& './desktopApp/src/main/resources/updater/windows-msi-source.ps1' -SearchRoots @($empty) -CacheRoot (Join-Path $env:RUNNER_TEMP 'bitchord-source-smoke-cache'))
           if ($out -notcontains 'msi-source-repair-skipped no-main-msi-found') { throw "Empty source directory unexpectedly changed MSI registration: $($out -join '; ')" }
-      - name: Build and verify sample payload
+
+      - name: Build fixture MSI, wrap with WiX Burn, and verify exact payload
         shell: pwsh
         run: |
-          $fixture = Join-Path $env:RUNNER_TEMP 'bitChord-fixture.msi'
-          $exe = Join-Path $env:RUNNER_TEMP 'bitChord-fixture-setup.exe'
-          $bytes = New-Object byte[] 4096
-          [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-          [IO.File]::WriteAllBytes($fixture, $bytes)
-          ./desktopApp/packaging/windows/create-setup.ps1 -Msi $fixture -Output $exe
-          $process = Start-Process -FilePath $exe -ArgumentList '--verify-payload' -PassThru -Wait
-          if ($process.ExitCode -ne 0) { throw "Setup payload verifier failed: $($process.ExitCode)" }
-          $digest = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
-          $source = Join-Path $env:LOCALAPPDATA "BitChordUpdater\PackageCache\$digest\main.msi"
-          if (-not (Test-Path -LiteralPath $source)) { throw "Installer source not persisted: $source" }
-          if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) {
-            throw 'Persisted payload differs from original'
-          }
-          Write-Output "Wrapper smoke passed. Exact payload retained at $source"
+          $work = Join-Path $env:RUNNER_TEMP 'bitchord-burn-smoke'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $dummy = Join-Path $work 'dummy.txt'
+          Set-Content -LiteralPath $dummy -Value 'BitChord WiX Burn smoke fixture' -Encoding ascii
+          $fixtureWxs = Join-Path $work 'fixture.wxs'
+          @'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+            <Product Id="*" Name="BitChord Smoke" Language="1033" Version="1.10.1042"
+                     Manufacturer="BitChord contributors" UpgradeCode="8f3c1d24-6a2b-4f5e-9c17-2b8d54e0a913">
+              <Package InstallerVersion="200" Compressed="yes" InstallScope="perUser" />
+              <MediaTemplate EmbedCab="yes" />
+              <Directory Id="TARGETDIR" Name="SourceDir">
+                <Directory Id="LocalAppDataFolder">
+                  <Directory Id="INSTALLFOLDER" Name="BitChordSmoke">
+                    <Component Id="DummyFile" Guid="2d7f5c1a-4b8e-4e92-9f0a-1a2b3c4d5e6f">
+                      <RegistryValue Root="HKCU" Key="Software\BitChordSmoke" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+                      <File Id="DummyTxt" Source="$(var.DummyFile)" />
+                    </Component>
+                  </Directory>
+                </Directory>
+              </Directory>
+              <Feature Id="MainFeature" Level="1">
+                <ComponentRef Id="DummyFile" />
+              </Feature>
+            </Product>
+          </Wix>
+          '@ | Set-Content -LiteralPath $fixtureWxs -Encoding utf8
+          $wixobj = Join-Path $work 'fixture.wixobj'
+          $fixtureMsi = Join-Path $work 'BitChord-fixture.msi'
+          & candle.exe -nologo "-dDummyFile=$dummy" -out $wixobj $fixtureWxs
+          if ($LASTEXITCODE -ne 0) { throw "Fixture MSI candle.exe failed: $LASTEXITCODE" }
+          & light.exe -nologo -spdb -sval -out $fixtureMsi $wixobj
+          if ($LASTEXITCODE -ne 0) { throw "Fixture MSI light.exe failed: $LASTEXITCODE" }
+
+          $outDir = Join-Path $work 'out'
+          $exe = Join-Path $outDir 'BitChord-fixture-setup.exe'
+          ./desktopApp/packaging/windows/create-setup.ps1 -Msi $fixtureMsi -Output $exe
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Burn setup EXE not created: $exe" }
+          if (Get-ChildItem -LiteralPath $outDir -Filter '*.wixpdb') { throw 'Unexpected .wixpdb file left in output directory' }
+
+          $extract = Join-Path $work 'extracted'
+          & dark.exe -nologo -x $extract $exe | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "dark.exe extraction failed: $LASTEXITCODE" }
+          $embeddedMsi = Join-Path $extract 'AttachedContainer\BitChord.msi'
+          if (-not (Test-Path -LiteralPath $embeddedMsi -PathType Leaf)) { throw "Missing extracted AttachedContainer\\BitChord.msi" }
+          $expectedHash = (Get-FileHash -LiteralPath $fixtureMsi -Algorithm SHA256).Hash.ToLowerInvariant()
+          $actualHash = (Get-FileHash -LiteralPath $embeddedMsi -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) { throw "Embedded MSI hash mismatch: expected=$expectedHash actual=$actualHash" }
+          Write-Output "WiX Burn smoke passed. Exact MSI payload verified: SHA256=$actualHash"
