@@ -40,20 +40,64 @@
 <h2 id="features">✨ Highlights</h2>
 
 
-- **Apple Music-Inspired Design** - A carefully crafted desktop experience inspired by Apple Music for macOS, featuring immersive artist pages, animated artwork, ambient album backgrounds, refined typography, and customizable player layouts.
-- **Cross Control** - Control playback, manage queues, and seamlessly transfer your listening session between desktop and Android using [BitChord Android Connect](https://github.com/Bntagaaa/BitChord-Android-Connect), with encrypted communication, automatic device discovery, and secure pairing.
-- **Cloud Backup & Cross-Device Sync** - Back up and synchronize listening history, statistics, and Replay data across desktop and Android clients through Google Drive using BitChord Android Connect, with local JSON backup and restore also available.
-- **Lossless & Hi-Res Audio** - Enjoy supported lossless and high-resolution audio sources, customizable audio output, equalizer, and advanced playback settings.
-- **Next-Generation AutoMix** - Experience intelligent song transitions powered by AI-assisted beat and vocal analysis, synchronized artwork transitions, and customizable crossfade.
-- **Immersive Motion Artwork** - Bring music to life with Apple Music Artist Motion, animated album artwork, Spotify Canvas, music videos, and Picture-in-Picture, powered by a unified video engine.
-- **Advanced Synchronized Lyrics** - Enjoy animated, time-synchronized lyrics with translation, romanization, dynamic visual effects, and an immersive fullscreen listening experience.
-- **Personalized Fullscreen Player** - Choose between Classic and Centered player layouts, featuring dynamic mesh gradients, artwork-inspired backgrounds, smooth transitions, and extensive appearance customization.
-- **Your Music, Your Replay** - Explore listening history, personalized listening statistics, top songs, artists, albums, and genres through a dedicated Replay experience.
-- **Music Discovery & Library** - Explore YouTube Music, personalized radio stations, Supermix, new releases, import Spotify playlists, and organize your music in a unified library.
-- **Offline Listening** - Download songs and entire playlists for offline playback, manage local music, and enjoy your collection without an internet connection.
-- **Native Desktop Experience** - Built specifically for Windows and Linux, featuring native media controls, integrated Windows title bars, customizable audio outputs, keyboard shortcuts, and system tray integration.
-- **Music Service Integrations** - Connect your listening experience with Discord Rich Presence, ListenBrainz, and extensible addon support.
-- **Free & Open Source** - Community-driven development with transparent source code, ongoing improvements, and no paid BitChord subscription required.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+
+#### 🎵 Playback & Audio
+- **YouTube Music streaming** — search, browse, and play music directly from YouTube Music.
+- **Lossless & Hi-Res audio** — enjoy FLAC and ALAC from supported module sources.
+- **Next-Generation AutoMix** — AI-assisted beat and vocal analysis for intelligent song transitions.
+- **Gapless playback & Crossfade** — seamless transitions between tracks.
+- **Advanced audio controls** — equalizer, playback settings, and customizable audio output.
+- **Music Videos** — switch between audio and music video playback.
+- **Offline downloads** — download individual tracks and entire playlists.
+- **Local music library** — play and organize music stored on your device.
+- **Best Part** — jump directly to the most replayed section of a song.
+
+#### 🔗 Connectivity & Synchronization
+- **Cross Control** — remotely control and transfer playback between desktop and Android using [BitChord Android Connect](https://github.com/Bntagaaa/BitChord-Android-Connect).
+- **Secure device pairing** — encrypted communication, automatic discovery, PIN and QR pairing.
+- **Google Drive Backup & Restore** — synchronize listening history, statistics, and Replay data across desktop and Android clients using BitChord Android Connect.
+- **Local Backup & Restore** — export and import your data through portable JSON files.
+- **Google account integration** — access personalized YouTube Music content.
+- **Spotify integration** — access your Spotify library and import playlists.
+- **Discord Rich Presence** — share your current listening activity.
+- **ListenBrainz scrobbling** — keep track of your listening activity.
+- **Extensible module sources** — customize supported music sources and integrations.
+
+    </td>
+    <td width="50%" valign="top">
+
+#### 🎨 Design & Listening Experience
+- **Apple Music-inspired interface** — a refined desktop experience inspired by Apple Music for macOS.
+- **Immersive Artist Motion** — animated artist backgrounds, adaptive colors, and artist wordmarks.
+- **Animated album artwork & Spotify Canvas** — bring your music to life with motion visuals.
+- **Advanced synchronized lyrics** — animated word-level lyrics, translation, and romanization.
+- **Classic & Centered Player layouts** — customize your fullscreen listening experience.
+- **Dynamic mesh gradients** — immersive backgrounds generated from artwork colors.
+- **Floating Player** — elegant playback controls with integrated lyrics and queue access.
+- **Picture-in-Picture** — enjoy supported music visuals while using other applications.
+- **Appearance customization** — light and dark themes, typography, blur, and visual effects.
+
+#### 💻 Desktop & Library Experience
+- **Designed for Windows & Linux** — desktop-focused layouts and platform integrations.
+- **Native Windows title bar** — integrated window controls and modern desktop styling.
+- **Personalized Radio & Supermix** — discover music through personalized stations and recommendations.
+- **BitChord Replay** — explore listening history, top songs, artists, albums, genres, and statistics.
+- **Organized music library** — dedicated tabs for playlists, albums, artists, and subscriptions.
+- **Quick Search** — instantly find music with `Ctrl+K`.
+- **Keyboard shortcuts** — access playback and navigation controls, with `Ctrl+/` for the shortcut guide.
+- **Native media controls** — control playback through your operating system.
+- **Unified Video Engine** — shared rendering architecture for animated artwork, Canvas, music videos, and Picture-in-Picture.
+- **Smart Memory Management** — adaptive cache management and native resource optimizations.
+- **Free & Open Source** — transparent, community-driven development under GPLv3.
+
+    </td>
+  </tr>
+</table>
+
 </div>
 
 <div align="center">
