@@ -108,11 +108,7 @@ private val bottomCategories = listOf(
     Category(DesktopSettingsPage.PERFORMANCE, BitChordIcons.Performance),
     Category(DesktopSettingsPage.LOCAL_MUSIC, DesktopIcons.Status.LibraryMusic),
     Category(DesktopSettingsPage.STORAGE, DesktopIcons.Settings.Storage),
-    Category(
-        DesktopSettingsPage.BACKUP_RESTORE,
-        DesktopIcons.Settings.Cached,
-        subtitle = "Replay, export, import, and Google Drive",
-    ),
+    Category(DesktopSettingsPage.BACKUP_RESTORE, DesktopIcons.Settings.Cached),
     Category(DesktopSettingsPage.MISCELLANEOUS, DesktopIcons.Settings.Miscellaneous),
     Category(DesktopSettingsPage.LANGUAGE, DesktopIcons.Settings.Language),
     Category(DesktopSettingsPage.WINDOW_SYSTEM, DesktopIcons.Settings.General),
