@@ -7907,19 +7907,36 @@ private fun DesktopArtistLatestRelease(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val hoverInteraction = remember { MutableInteractionSource() }
+    val hovered by hoverInteraction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(8.dp)
     Column(modifier) {
         SectionTitle("Latest Release", gutter = 0.dp)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick),
+            Modifier
+                .fillMaxWidth()
+                .height(145.dp)
+                .hoverable(hoverInteraction)
+                .desktopNoHoverClickable(hoverShape = shape, onClick = onClick),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DesktopArtwork(
-                release.thumbnailUrl,
-                modifier = Modifier.size(160.dp).clip(RoundedCornerShape(8.dp)),
-                px = 320,
-            )
-            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Box(
+                Modifier
+                    .size(145.dp)
+                    .clip(shape)
+                    .background(DesktopGlass)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape),
+            ) {
+                DesktopArtwork(
+                    release.thumbnailUrl,
+                    Modifier.fillMaxSize(),
+                    px = 320,
+                    hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                    hovered = hovered,
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
                 Regex("""\b(?:19|20)\d{2}\b""").find(release.subtitle)?.value?.let { year ->
                     Text(
                         year,
