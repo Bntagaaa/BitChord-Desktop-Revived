@@ -473,6 +473,7 @@ private fun AsioDriverRows(
     onOpenPanel: (String) -> Unit,
 ) {
     val selected by DesktopAudioOutputSettings.asioDevice.collectAsState()
+    val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
     val changes by DesktopAudioDevices.changes.collectAsState()
     val drivers = remember(changes) { DesktopAudioDevices.asioDrivers() }
 
@@ -492,6 +493,9 @@ private fun AsioDriverRows(
     val effectiveSelectedId = selected
         .takeIf { it.isNotBlank() }
         ?.let { id -> drivers.firstOrNull { it.id.equals(id, ignoreCase = true) }?.id }
+        ?: activeOutput.deviceId
+            .takeIf { activeOutput.effectiveMode == DesktopOutputMode.ASIO && it.isNotBlank() }
+            ?.let { id -> drivers.firstOrNull { it.id.equals(id, ignoreCase = true) }?.id }
         ?: drivers.first().id
 
     drivers.forEachIndexed { index, driver ->

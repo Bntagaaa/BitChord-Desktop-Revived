@@ -60,6 +60,53 @@ internal fun blendElapsedUs(samples: Long, channels: Int, sampleRate: Int): Long
     return (samples / channels) * 1_000_000L / sampleRate
 }
 
+/**
+ * Remixes interleaved float32 PCM between decoded [inChannels] and hardware [outChannels].
+ * Returns [samples] and [sampleCount] untouched when channel counts already match.
+ */
+internal fun remixInterleavedChannels(
+    samples: FloatArray,
+    sampleCount: Int,
+    inChannels: Int,
+    outChannels: Int,
+    scratch: FloatArray,
+): Pair<FloatArray, Int> {
+    if (sampleCount <= 0 || inChannels <= 0 || outChannels <= 0 || inChannels == outChannels) {
+        return samples to sampleCount
+    }
+    val frames = sampleCount / inChannels
+    if (frames <= 0) return samples to 0
+    val needed = frames * outChannels
+    val dst = if (scratch.size >= needed) scratch else FloatArray(needed)
+
+    if (outChannels == 1) {
+        val scale = 1f / inChannels
+        for (f in 0 until frames) {
+            val base = f * inChannels
+            var sum = 0f
+            for (c in 0 until inChannels) sum += samples[base + c]
+            dst[f] = sum * scale
+        }
+    } else if (inChannels == 1) {
+        for (f in 0 until frames) {
+            val mono = samples[f]
+            val outBase = f * outChannels
+            dst[outBase] = mono
+            dst[outBase + 1] = mono
+            for (c in 2 until outChannels) dst[outBase + c] = 0f
+        }
+    } else {
+        val copyCount = minOf(inChannels, outChannels)
+        for (f in 0 until frames) {
+            val inBase = f * inChannels
+            val outBase = f * outChannels
+            for (c in 0 until copyCount) dst[outBase + c] = samples[inBase + c]
+            for (c in copyCount until outChannels) dst[outBase + c] = 0f
+        }
+    }
+    return dst to needed
+}
+
 class DesktopPlaybackEngine internal constructor(
     private val onEnded: () -> Unit,
     private val onCrossfaded: (Song) -> Unit,
@@ -178,11 +225,30 @@ class DesktopPlaybackEngine internal constructor(
                 }
             }
         }
-        // The platform watchers report endpoint changes. The system-default mixer follows
-        // the desktop's routing itself, so only a disappeared named output needs reconfiguring.
+        // The platform watchers report endpoint changes. In Shared mode on Windows the native sink
+        // follows endpoint changes itself; in Exclusive/ASIO mode we re-probe on fallback or when
+        // the system default endpoint switches cleanly to a newly connected device.
         scope.launch {
-            DesktopAudioDevices.changes.collect {
-                if (DesktopPlatform.isWindows) return@collect // its native side moves the stream itself
+            var lastChangeRev = DesktopAudioDevices.changes.value
+            DesktopAudioDevices.changes.collect { rev ->
+                if (rev == lastChangeRev) return@collect
+                lastChangeRev = rev
+                if (DesktopPlatform.isWindows) {
+                    if (!outputMode.isExclusiveHardware) return@collect
+                    val fallback = sink.activeState.isFallbackToShared
+                    val defaultSwitched = outputMode == DesktopOutputMode.WASAPI_EXCLUSIVE &&
+                        DesktopAudioDevices.selected.value == DesktopAudioDevices.SYSTEM_DEFAULT &&
+                        DesktopWindowsNativeAudio.defaultWasapiDeviceId()
+                            ?.let { it != sink.activeState.deviceId } == true
+                    val selectedDisappeared = outputMode == DesktopOutputMode.WASAPI_EXCLUSIVE &&
+                        DesktopAudioDevices.selected.value != DesktopAudioDevices.SYSTEM_DEFAULT &&
+                        DesktopAudioDevices.available().none { it.id == DesktopAudioDevices.selected.value }
+                    if (fallback || defaultSwitched || selectedDisappeared) {
+                        DesktopAudioOutputSettings.resetFallbackNotice()
+                        commands += Command.Reconfigure
+                    }
+                    return@collect
+                }
                 observedOutputDevice.let { chosen ->
                     val disappeared = when {
                         chosen == DesktopAudioDevices.SYSTEM_DEFAULT -> false
@@ -1678,19 +1744,25 @@ class DesktopPlaybackEngine internal constructor(
 
     /** How much of the array [readSource] returned is this block. */
     private var sourceReadCount = 0
+    private var channelScratch = FloatArray(0)
 
     /**
-     * The next block of [track], at the output stream's rate.
+     * The next block of [track], at the output stream's channel count and rate.
      *
-     * The stream is opened at the rate of the track that started it, and a decoder hands over its
-     * file's own rate. Mixed in unconverted — the incoming track of every Automix blend whose rate
-     * differed — 48 kHz audio on a 44.1 kHz stream plays 8% slow and a semitone and a half flat,
-     * and stayed that way for the rest of the track, until Next reopened the stream at its rate.
-     * Android never meets it: each of its players has its own output.
+     * Usually both match and this returns the decoder block directly; when hardware forces a
+     * different channel layout (e.g. mono endpoint) or sample rate, samples are converted once.
      */
     private fun readSource(track: Track): FloatArray? {
-        val block = track.decoder.readSamples(DECODE_POLL_MS) ?: return null
-        val count = track.decoder.sampleCount
+        val rawBlock = track.decoder.readSamples(DECODE_POLL_MS) ?: return null
+        val rawCount = track.decoder.sampleCount
+        val inChannels = track.decoder.outputFormat.channels.coerceAtLeast(1)
+        val outChannels = sink.format.channels.coerceAtLeast(1)
+        val (block, count) = remixInterleavedChannels(
+            rawBlock, rawCount, inChannels, outChannels, channelScratch,
+        )
+        if (block !== rawBlock && block !== channelScratch) {
+            channelScratch = block
+        }
         val from = track.decoder.outputFormat.sampleRate
         val to = sink.format.sampleRate
         if (from <= 0 || to <= 0 || from == to) {
@@ -1698,11 +1770,12 @@ class DesktopPlaybackEngine internal constructor(
             sourceReadCount = count
             return block
         }
-        val converter = track.converter?.takeIf { it.fromRate == from && it.toRate == to }
-            ?: DesktopRateConverter(from, to, sink.format.channels.coerceAtLeast(1)).also {
-                DesktopTrackLog.log("converting '${track.song.title}' from $from Hz to the stream's $to Hz")
-                track.converter = it
-            }
+        val converter = track.converter?.takeIf {
+            it.fromRate == from && it.toRate == to && it.channels == outChannels
+        } ?: DesktopRateConverter(from, to, outChannels).also {
+            DesktopTrackLog.log("converting '${track.song.title}' from $from Hz to the stream's $to Hz")
+            track.converter = it
+        }
         val converted = converter.process(block, count)
         sourceReadCount = converter.outputCount
         return converted

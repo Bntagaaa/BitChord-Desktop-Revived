@@ -83,6 +83,11 @@ internal object DesktopWindowsNativeAudio {
         }.getOrNull()
     }
 
+    fun defaultWasapiDeviceId(): String? {
+        if (!available) return null
+        return runCatching { nativeDefaultWasapiDeviceId().takeIf(String::isNotBlank) }.getOrNull()
+    }
+
     fun asioDrivers(): List<DesktopAudioDevice> {
         if (!available) return emptyList()
         return runCatching {
@@ -204,6 +209,7 @@ internal object DesktopWindowsNativeAudio {
 
     @JvmStatic private external fun nativeSetHwnd(hwndPtr: Long)
     @JvmStatic private external fun nativeListWasapiDevices(): Array<String>
+    @JvmStatic private external fun nativeDefaultWasapiDeviceId(): String
     @JvmStatic private external fun nativeListAsioDrivers(): Array<String>
     @JvmStatic private external fun nativeOpenAsioPanel(deviceId: String): Boolean
     @JvmStatic private external fun nativePrepare(

@@ -24,6 +24,7 @@
 namespace bitchord::audio {
 
 std::vector<AudioDeviceInfo> list_wasapi_devices();
+std::string default_wasapi_device_id();
 
 struct WasapiProbeReport {
     bool ok = false;

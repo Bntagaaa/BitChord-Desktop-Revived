@@ -20,7 +20,7 @@ import kotlin.math.sin
 internal class DesktopRateConverter(
     val fromRate: Int,
     val toRate: Int,
-    private val channels: Int,
+    val channels: Int,
 ) {
     /** Input frames advanced per output frame. */
     private val step = fromRate.toDouble() / toRate

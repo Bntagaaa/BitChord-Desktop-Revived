@@ -271,6 +271,13 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeListWasapiDevice
     return device_list_to_jarray(env, list_wasapi_devices());
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeDefaultWasapiDeviceId(
+    JNIEnv* env, jclass) {
+    ensure_bridge_cached(env);
+    return utf8_to_jstring(env, default_wasapi_device_id());
+}
+
 JNIEXPORT jobjectArray JNICALL
 Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeListAsioDrivers(
     JNIEnv* env, jclass) {

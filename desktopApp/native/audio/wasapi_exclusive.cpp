@@ -402,6 +402,29 @@ std::vector<AudioDeviceInfo> list_wasapi_devices() {
     return out;
 }
 
+std::string default_wasapi_device_id() {
+    ComMtaScope com;
+    if (!com.ready()) return {};
+
+    IMMDeviceEnumerator* enumerator = nullptr;
+    HRESULT hr = CoCreateInstance(
+        __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+        __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
+    if (FAILED(hr) || enumerator == nullptr) return {};
+
+    IMMDevice* device = nullptr;
+    std::string out;
+    if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)) && device != nullptr) {
+        const std::string raw = get_endpoint_id(device);
+        if (!raw.empty()) {
+            out = "wasapi:" + raw;
+        }
+        device->Release();
+    }
+    enumerator->Release();
+    return out;
+}
+
 WasapiProbeReport probe_wasapi_exclusive_padding(const std::string& device_id, uint32_t want_rate, uint32_t want_bits) {
     WasapiProbeReport report;
     ComMtaScope com;
