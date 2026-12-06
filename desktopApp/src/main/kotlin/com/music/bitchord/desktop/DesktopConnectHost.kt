@@ -1696,8 +1696,13 @@ internal object DesktopConnectHost {
             } else {
                 engineState.positionMs.coerceAtLeast(0L)
             }
-            val track = song?.toConnectTrack(engineState.durationMs)
-            val effectiveDuration = engineState.durationMs.takeIf { it > 0L }
+            val fallbackDurationMs = engineState.durationMs.takeIf { it > 0L }
+                ?: song?.toConnectTrack()?.durationMs?.takeIf { it > 0L }
+                ?: service.selectedSong.value?.takeIf { it.videoId == song?.videoId }?.toConnectTrack()?.durationMs?.takeIf { it > 0L }
+                ?: queue.songs.firstOrNull { it.videoId == song?.videoId }?.toConnectTrack()?.durationMs?.takeIf { it > 0L }
+                ?: 0L
+            val track = song?.toConnectTrack(fallbackDurationMs)
+            val effectiveDuration = fallbackDurationMs.takeIf { it > 0L }
                 ?: track?.durationMs?.takeIf { it > 0L }
                 ?: 0L
             return ConnectPlaybackState(

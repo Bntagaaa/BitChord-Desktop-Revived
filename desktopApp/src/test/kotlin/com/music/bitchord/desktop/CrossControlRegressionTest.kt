@@ -961,4 +961,83 @@ class CrossControlRegressionTest {
             phone.stop()
         }
     }
+
+    @Test
+    fun phoneZeroDurationTriggersSyncAndRecoversDuration() = runBlocking {
+        val phonePlayer = FakeDelegate().apply {
+            state = state.copy(
+                track = ConnectTrack(videoId = "zero-dur-track", title = "Song Z", artist = "Artist", durationMs = null),
+                durationMs = 0L,
+                isPlaying = true,
+                buffering = true,
+            )
+            queue = ConnectQueueState(index = 0, items = listOfNotNull(state.track))
+        }
+        val token = ConnectCrypto.generateToken()
+        val phoneIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val pcIdentity = DesktopConnectHost.identity
+        val pcHostId = "pc-zero-dur-test"
+        val pcClientId = DesktopConnectHost.state.value.deviceId
+        val reverse = ConnectCrypto.deriveReverseToken(token, pcHostId, "phone-client-zero-dur")
+        val phoneId = "phone-zero-dur-" + java.util.UUID.randomUUID()
+        val phone = DesktopConnectServer(
+            deviceId = phoneId,
+            initialDeviceName = "Phone",
+            appVersion = "test",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPairedClients = listOf(
+                ConnectPairedClient(
+                    clientId = pcClientId,
+                    clientName = "PC",
+                    token = reverse,
+                    identityFingerprint = pcIdentity.fingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                ),
+            ),
+            delegate = phonePlayer,
+            controlledDeviceId = { null },
+            identity = phoneIdentity,
+        )
+        try {
+            phone.start()
+            PhoneConnectController.rememberReturnRoute(
+                clientId = "phone-client-zero-dur",
+                receiverId = phoneId,
+                name = "Phone",
+                host = "127.0.0.1",
+                port = phone.snapshot.value.port,
+                pairedToken = token,
+                peerFingerprint = phoneIdentity.fingerprint,
+                hostDeviceId = pcHostId,
+            )
+            PhoneConnectController.connect(phoneId)
+            withTimeout(5_000L) {
+                while (!PhoneConnectController.remote.value.active ||
+                    PhoneConnectController.state.value.connectedDeviceId != phoneId
+                ) {
+                    delay(10L)
+                }
+            }
+            assertEquals(0L, PhoneConnectController.remote.value.effectiveDurationMs())
+
+            // Simulate phone ExoPlayer finishing preparation and learning the real duration
+            // without sending a separate push frame — Desktop's automatic FRAME_SYNC retry recovers it.
+            phonePlayer.state = phonePlayer.state.copy(
+                durationMs = 195_000L,
+                buffering = false,
+            )
+            withTimeout(4_000L) {
+                while (PhoneConnectController.remote.value.effectiveDurationMs() != 195_000L) {
+                    delay(20L)
+                }
+            }
+            assertEquals(195_000L, PhoneConnectController.remote.value.effectiveDurationMs())
+            assertFalse(PhoneConnectController.remote.value.buffering)
+        } finally {
+            PhoneConnectController.disconnect(false)
+            PhoneConnectController.forgetDevice(phoneId)
+            phone.stop()
+        }
+    }
 }
