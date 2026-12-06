@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import java.util.concurrent.atomic.AtomicLong
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
@@ -12,8 +13,14 @@ internal interface DesktopAudioOutput {
     val isOpen: Boolean
     val deviceName: String?
     val bufferBytes: Int
+    val activeState: ActiveOutputState get() = ActiveOutputState()
+    val generation: Long get() = 0L
     fun isUsingSelection(id: String): Boolean
     fun open(requested: DesktopPcmFormat): Result<DesktopPcmFormat>
+    fun open(requested: DesktopPcmFormat, exactRateOnly: Boolean): Result<DesktopPcmFormat> = open(requested)
+    fun needsReopen(decoded: DesktopPcmFormat): Boolean =
+        !isOpen || format.sampleRate != decoded.sampleRate || format.channels != decoded.channels
+    fun updatePolicy(bitPerfect: Boolean, lockVolume: Boolean) {}
     fun write(samples: FloatArray, count: Int): Int
     fun framesPlayed(): Long
     fun pause()
@@ -24,7 +31,9 @@ internal interface DesktopAudioOutput {
 }
 
 /** The speakers, and the negotiation to reach them. */
-internal class DesktopAudioSink : DesktopAudioOutput {
+internal class DesktopAudioSink(
+    private val onNotice: (String) -> Unit = {},
+) : DesktopAudioOutput {
 
     private var line: SourceDataLine? = null
 
@@ -34,10 +43,25 @@ internal class DesktopAudioSink : DesktopAudioOutput {
     /** True while the Windows shared-mode sink owns the output instead of Java Sound. */
     private var windowsOutput = false
 
+    /** True while native WASAPI Exclusive or ASIO (`bitchord_audio.dll`) owns the output. */
+    private var nativeExclusiveOrAsio = false
+
     private var windowsBufferBytes = 0
 
-    /** The selection for which [line] was opened, including the blank system-default choice. */
+    /** The selection for which [line] or native session was opened. */
     private var openedForSelection: String? = null
+    private var openedAsioSelection: String? = null
+    private var openedMode: DesktopOutputMode = DesktopOutputMode.SHARED
+    private var openedSourceDepth: Int? = null
+    private var currentBitPerfect: Boolean = DesktopAudioOutputSettings.bitPerfect.value
+    private var currentLockVolume: Boolean = DesktopAudioOutputSettings.lockVolume.value
+
+    private val generationSeq = AtomicLong(0L)
+    override var generation: Long = 0L
+        private set
+
+    override var activeState: ActiveOutputState = DesktopAudioOutputSettings.idleState()
+        private set
 
     /** Reused conversion buffer; only the playback thread touches it. */
     private var staging = ByteArray(0)
@@ -46,7 +70,7 @@ internal class DesktopAudioSink : DesktopAudioOutput {
     /** Kept short: enough to distinguish real samples from a pipeline producing silence. */
     private var diagnosticBlocks = 0
 
-    /** The format the mixer accepted, valid once [open] has succeeded. */
+    /** The format the mixer/hardware accepted, valid once [open] has succeeded. */
     override var format: DesktopPcmFormat = DesktopPcmFormat(44_100, 2, 2)
         private set
 
@@ -54,14 +78,152 @@ internal class DesktopAudioSink : DesktopAudioOutput {
     @Volatile
     override var gain: Float = 1f
 
-    override val isOpen: Boolean get() = windowsOutput || linuxPulse != null || line != null
+    override val isOpen: Boolean
+        get() = nativeExclusiveOrAsio || windowsOutput || linuxPulse != null || line != null
 
-    /** Whether the live line already belongs to the choice currently shown in the player. */
-    override fun isUsingSelection(id: String): Boolean = isOpen && openedForSelection == id
+    /** Whether the live line already belongs to the active mode & device selection. */
+    override fun isUsingSelection(id: String): Boolean {
+        if (!isOpen) return false
+        val targetMode = DesktopAudioOutputSettings.currentMode()
+        if (nativeExclusiveOrAsio) {
+            if (openedMode != targetMode) return false
+            return if (targetMode == DesktopOutputMode.ASIO) {
+                openedAsioSelection == DesktopAudioOutputSettings.asioDevice.value
+            } else {
+                openedForSelection == id
+            }
+        }
+        return if (activeState.isFallbackToShared) {
+            false
+        } else {
+            openedMode == targetMode && openedForSelection == id
+        }
+    }
 
-    /** Opens the best line the mixer will give for [requested]. */
-    override fun open(requested: DesktopPcmFormat): Result<DesktopPcmFormat> = runCatching {
+    override fun needsReopen(decoded: DesktopPcmFormat): Boolean {
+        if (!isOpen) return true
+        val targetMode = DesktopAudioOutputSettings.currentMode()
+        if (openedMode != targetMode) return true
+        val selected = DesktopAudioDevices.selected.value
+        val asio = DesktopAudioOutputSettings.asioDevice.value
+        if (targetMode == DesktopOutputMode.ASIO && openedAsioSelection != asio) return true
+        if (targetMode != DesktopOutputMode.ASIO && openedForSelection != selected) return true
+        if (format.sampleRate != decoded.sampleRate || format.channels != decoded.channels) return true
+        if (nativeExclusiveOrAsio && decoded.bitDepth != openedSourceDepth) return true
+        return false
+    }
+
+    override fun updatePolicy(bitPerfect: Boolean, lockVolume: Boolean) {
+        currentBitPerfect = bitPerfect
+        currentLockVolume = lockVolume
+        val next = activeState.copy(
+            bitPerfectRequested = bitPerfect,
+            bitPerfectActive = activeState.effectiveMode.isExclusiveHardware && bitPerfect && activeState.fallbackReason == null,
+            lockVolumeRequested = lockVolume,
+            lockVolumeActive = activeState.effectiveMode.isExclusiveHardware && lockVolume && activeState.fallbackReason == null,
+        )
+        activeState = next
+        DesktopAudioOutputSettings.updateActiveState(next)
+    }
+
+    /** Opens the best line/hardware stream the system will give for [requested]. */
+    override fun open(requested: DesktopPcmFormat): Result<DesktopPcmFormat> = open(requested, exactRateOnly = false)
+
+    override fun open(requested: DesktopPcmFormat, exactRateOnly: Boolean): Result<DesktopPcmFormat> = runCatching {
         val selectedDevice = DesktopAudioDevices.selected.value
+        val selectedAsio = DesktopAudioOutputSettings.asioDevice.value
+        val requestedMode = DesktopAudioOutputSettings.currentMode()
+        val bitPerfect = DesktopAudioOutputSettings.bitPerfect.value
+        val lockVolume = DesktopAudioOutputSettings.lockVolume.value
+        currentBitPerfect = bitPerfect
+        currentLockVolume = lockVolume
+
+        // Always close any prior exclusive/ASIO handle before opening a new one (or falling back
+        // to Shared) so USB DACs do not keep an exclusive lock across transitions.
+        if (nativeExclusiveOrAsio) {
+            DesktopWindowsNativeAudio.close()
+            nativeExclusiveOrAsio = false
+            windowsBufferBytes = 0
+        }
+
+        var fallbackReason: String? = null
+        if (DesktopPlatform.isWindows && requestedMode.isExclusiveHardware) {
+            // Release our own shared WASAPI client first so the same DAC doesn't report AUDCLNT_E_DEVICE_IN_USE.
+            if (windowsOutput) {
+                DesktopWindowsAudio.close()
+                windowsOutput = false
+                windowsBufferBytes = 0
+            }
+            val nextGen = generationSeq.incrementAndGet()
+            generation = nextGen
+            val targetId = if (requestedMode == DesktopOutputMode.ASIO) selectedAsio else selectedDevice
+            val exclusiveResult = DesktopWindowsNativeAudio.prepare(
+                mode = requestedMode,
+                deviceId = targetId,
+                sampleRate = requested.sampleRate,
+                channels = requested.channels,
+                bitDepth = requested.bitDepth,
+                exactRateOnly = exactRateOnly,
+                generation = nextGen,
+            )
+            if (exclusiveResult.isSuccess) {
+                val neg = exclusiveResult.getOrThrow()
+                val previous = line
+                line = null
+                closeLine(previous)
+                nativeExclusiveOrAsio = true
+                windowsOutput = false
+                windowsBufferBytes = neg.bufferFrames * neg.channels * neg.containerBytes
+                openedOn = null
+                openedMode = neg.mode
+                openedForSelection = selectedDevice
+                openedAsioSelection = selectedAsio
+                openedSourceDepth = requested.bitDepth
+                val negotiatedFormat = neg.toPcmFormat()
+                format = negotiatedFormat
+                diagnosticBlocks = 0
+                DesktopAudioOutputSettings.resetFallbackNotice()
+                val nextState = ActiveOutputState(
+                    requestedMode = requestedMode,
+                    effectiveMode = neg.mode,
+                    outputApi = neg.mode.displayName(),
+                    deviceId = neg.deviceId,
+                    deviceName = neg.deviceName,
+                    sampleRateHz = neg.sampleRate,
+                    channels = neg.channels,
+                    validBits = neg.validBits,
+                    containerBytes = neg.containerBytes,
+                    isFloat = neg.isFloat,
+                    bufferFrames = neg.bufferFrames,
+                    bufferMs = neg.bufferMs,
+                    ringMs = neg.ringMs,
+                    bitPerfectRequested = bitPerfect,
+                    bitPerfectActive = bitPerfect,
+                    lockVolumeRequested = lockVolume,
+                    lockVolumeActive = lockVolume,
+                    isHardwareOpen = true,
+                    opensOnPlayback = false,
+                    fallbackReason = null,
+                    formatLabel = neg.formatLabel,
+                )
+                activeState = nextState
+                DesktopAudioOutputSettings.updateActiveState(nextState)
+                DesktopTrackLog.log(
+                    "audio output opened: ${neg.deviceName} · ${neg.sampleRate} Hz · " +
+                        "${neg.channels} ch · ${neg.formatLabel.ifBlank { "${neg.validBits}-bit" }} · " +
+                        "${neg.mode.displayName()} (${neg.bufferFrames} frames / ${neg.bufferMs}ms, ring ${neg.ringMs}ms)" +
+                        if (bitPerfect) " [Bit-perfect]" else "",
+                )
+                return@runCatching negotiatedFormat
+            }
+            fallbackReason = exclusiveResult.exceptionOrNull()?.message
+                ?: "${requestedMode.displayName()} is unavailable"
+            DesktopTrackLog.log("${requestedMode.displayName()} failed; falling back to Shared: $fallbackReason")
+            if (DesktopAudioOutputSettings.consumeFirstFallbackNotice()) {
+                onNotice("${requestedMode.displayName()} unavailable ($fallbackReason) — using Shared output")
+            }
+        }
+
         if (DesktopPlatform.isWindows) {
             val native = DesktopWindowsAudio.open(selectedDevice, requested)
             if (native.isSuccess) {
@@ -72,13 +234,39 @@ internal class DesktopAudioSink : DesktopAudioOutput {
                 // Read live from the native side instead: it moves the stream itself when the
                 // Windows default changes or a chosen device is unplugged.
                 openedOn = null
+                openedMode = DesktopOutputMode.SHARED
                 openedForSelection = selectedDevice
+                openedAsioSelection = selectedAsio
+                openedSourceDepth = requested.bitDepth
                 format = requested
                 diagnosticBlocks = 0
                 closeLine(previous)
+                val nextState = ActiveOutputState(
+                    requestedMode = requestedMode,
+                    effectiveMode = DesktopOutputMode.SHARED,
+                    outputApi = "WASAPI Shared",
+                    deviceId = selectedDevice,
+                    deviceName = deviceName ?: "Windows system default",
+                    sampleRateHz = requested.sampleRate,
+                    channels = requested.channels,
+                    validBits = if (requested.isFloat) 32 else requested.bytesPerSample * 8,
+                    containerBytes = requested.bytesPerSample,
+                    isFloat = requested.isFloat,
+                    bitPerfectRequested = bitPerfect,
+                    bitPerfectActive = false,
+                    lockVolumeRequested = lockVolume,
+                    lockVolumeActive = false,
+                    isHardwareOpen = true,
+                    opensOnPlayback = false,
+                    fallbackReason = fallbackReason,
+                    formatLabel = if (requested.isFloat) "32-bit float" else "${requested.bytesPerSample * 8}-bit",
+                )
+                activeState = nextState
+                DesktopAudioOutputSettings.updateActiveState(nextState)
                 DesktopTrackLog.log(
                     "audio output opened: ${deviceName ?: "Windows system default"} · " +
-                        "${requested.sampleRate} Hz · ${requested.channels} ch · WASAPI shared",
+                        "${requested.sampleRate} Hz · ${requested.channels} ch · WASAPI shared" +
+                        (fallbackReason?.let { " (fallback: $it)" } ?: ""),
                 )
                 return@runCatching requested
             }
@@ -97,19 +285,34 @@ internal class DesktopAudioSink : DesktopAudioOutput {
                 linuxPulse = opened
                 pulsePcm = DesktopNativePcm.open(requested)
                 openedOn = null
+                openedMode = DesktopOutputMode.SHARED
                 openedForSelection = selectedDevice
+                openedSourceDepth = requested.bitDepth
                 format = requested
                 diagnosticBlocks = 0
                 closeLine(previousLine)
                 runCatching { previousPulse?.close() }
+                val nextState = ActiveOutputState(
+                    requestedMode = DesktopOutputMode.SHARED,
+                    effectiveMode = DesktopOutputMode.SHARED,
+                    outputApi = "PulseAudio / PipeWire",
+                    deviceId = selectedDevice,
+                    deviceName = opened.outputName,
+                    sampleRateHz = requested.sampleRate,
+                    channels = requested.channels,
+                    validBits = if (requested.isFloat) 32 else requested.bytesPerSample * 8,
+                    containerBytes = requested.bytesPerSample,
+                    isFloat = requested.isFloat,
+                    isHardwareOpen = true,
+                )
+                activeState = nextState
+                DesktopAudioOutputSettings.updateActiveState(nextState)
                 DesktopTrackLog.log(
                     "audio output opened: ${opened.outputName} · " +
                         "${requested.sampleRate} Hz · ${requested.channels} ch · PulseAudio / PipeWire",
                 )
                 return@runCatching requested
             }
-            // A named Pulse sink must not silently render on an unrelated ALSA output.
-            // Leave the current output audible when a newly selected sink cannot be opened.
             if (selectedDevice.startsWith(DesktopLinuxPulseAudio.PREFIX)) {
                 throw IllegalStateException(
                     "Could not open selected audio output: ${native.exceptionOrNull()?.message}",
@@ -129,8 +332,6 @@ internal class DesktopAudioSink : DesktopAudioOutput {
         val ladder = buildList {
             add(requested)
             if (requested.isFloat) add(requested.copy(bytesPerSample = 2, isFloat = false))
-            // A device that will not take the source's own rate is rare, but a 44.1k-only or
-            // 48k-only card does exist and silence is not the right answer for it.
             for (rate in intArrayOf(48_000, 44_100)) {
                 if (rate != requested.sampleRate) {
                     add(requested.copy(sampleRate = rate))
@@ -140,8 +341,6 @@ internal class DesktopAudioSink : DesktopAudioOutput {
             if (requested.channels != 2) add(requested.copy(channels = 2, bytesPerSample = 2, isFloat = false))
         }
 
-        // The chosen device, when there is one and it is still plugged in; otherwise whatever the
-        // system calls the default.
         val mixer = DesktopAudioDevices.mixerFor(selectedDevice)
         val supports: (DesktopPcmFormat) -> Boolean = { candidate ->
             if (mixer == null) {
@@ -159,7 +358,6 @@ internal class DesktopAudioSink : DesktopAudioOutput {
             mixer.getLine(infoFor(accepted)) as SourceDataLine
         }
         try {
-            // Roughly a fifth of a second in the device's hands.
             opened.open(accepted.toAudioFormat(), accepted.byteRate / 5)
             opened.start()
         } catch (failure: Throwable) {
@@ -167,20 +365,36 @@ internal class DesktopAudioSink : DesktopAudioOutput {
             throw failure
         }
 
-        // Do not tear down the working route until its replacement is known to have opened. A
-        // Bluetooth device can disappear between enumeration and this call; that must not turn a
-        // failed switch into silent playback on every other device too.
         val previous = line
         val previousPulse = linuxPulse
         linuxPulse = null
         pulsePcm = null
         line = opened
         openedOn = mixer?.mixerInfo?.name
+        openedMode = DesktopOutputMode.SHARED
         openedForSelection = selectedDevice
+        openedSourceDepth = requested.bitDepth
         format = accepted
         diagnosticBlocks = 0
         closeLine(previous)
         runCatching { previousPulse?.close() }
+        val nextState = ActiveOutputState(
+            requestedMode = requestedMode,
+            effectiveMode = DesktopOutputMode.SHARED,
+            outputApi = "Java Sound",
+            deviceId = selectedDevice,
+            deviceName = openedOn ?: "System default",
+            sampleRateHz = accepted.sampleRate,
+            channels = accepted.channels,
+            validBits = if (accepted.isFloat) 32 else accepted.bytesPerSample * 8,
+            containerBytes = accepted.bytesPerSample,
+            isFloat = accepted.isFloat,
+            bufferFrames = (opened.bufferSize / accepted.frameBytes).coerceAtLeast(0),
+            isHardwareOpen = true,
+            fallbackReason = fallbackReason,
+        )
+        activeState = nextState
+        DesktopAudioOutputSettings.updateActiveState(nextState)
         DesktopTrackLog.log(
             "audio output opened: ${deviceName ?: "system default"} · " +
                 "${accepted.sampleRate} Hz · ${accepted.channels} ch · " +
@@ -189,34 +403,37 @@ internal class DesktopAudioSink : DesktopAudioOutput {
         accepted
     }
 
-    /**
-     * What the samples are actually being written to.
-     *
-     * The mixer's own name, not `lineInfo`, which describes the line's capabilities — "interface
-     * SourceDataLine supporting 36 audio formats" is not a device.
-     */
     override val deviceName: String?
         get() = runCatching {
             when {
+                nativeExclusiveOrAsio -> DesktopWindowsNativeAudio.deviceName() ?: activeState.deviceName
                 windowsOutput -> DesktopWindowsAudio.deviceName()
                 linuxPulse != null -> linuxPulse?.outputName
-                else -> line?.let { openedOn ?: AudioSystem.getMixer(null).mixerInfo?.name?.takeIf(String::isNotBlank) }
+                else -> openedOn ?: line?.lineInfo?.toString()
             }
         }.getOrNull()
 
-    /** The mixer this line was actually opened on, when it was not the system default. */
     private var openedOn: String? = null
 
-    /** How much audio the device is holding, in bytes; 0 before the line is open. */
+    /** How many bytes the open line or Windows endpoint holds at once. */
     override val bufferBytes: Int
         get() = when {
+            nativeExclusiveOrAsio -> windowsBufferBytes
             windowsOutput -> windowsBufferBytes
             linuxPulse != null -> linuxPulse?.bufferBytes ?: 0
-            else -> runCatching { line?.bufferSize ?: 0 }.getOrDefault(0)
+            else -> line?.bufferSize ?: 0
         }
 
-    /** Writes [count] interleaved samples, blocking until the device takes them. */
+    /**
+     * Hands [count] float samples to the open line and returns how many bytes it took, having
+     * packed them into whatever format [open] settled on.
+     */
     override fun write(samples: FloatArray, count: Int): Int {
+        if (nativeExclusiveOrAsio) {
+            val written = DesktopWindowsNativeAudio.write(samples, count, gain)
+            diagnose(samples, count, written)
+            return written
+        }
         if (windowsOutput) {
             val written = DesktopWindowsAudio.write(samples, count, gain)
             diagnose(samples, count, written)
@@ -264,25 +481,32 @@ internal class DesktopAudioSink : DesktopAudioOutput {
     /** Frames the device has actually rendered — the honest playback position. */
     override fun framesPlayed(): Long =
         when {
+            nativeExclusiveOrAsio -> DesktopWindowsNativeAudio.framesPlayed()
             windowsOutput -> DesktopWindowsAudio.framesPlayed()
             linuxPulse != null -> linuxPulse?.framesPlayed() ?: 0L
             else -> line?.longFramePosition ?: 0L
         }
 
     override fun pause() {
-        if (windowsOutput) DesktopWindowsAudio.pause()
-        else if (linuxPulse == null) line?.stop()
-        // pa_simple cannot cork; the engine stops writing on pause.
+        when {
+            nativeExclusiveOrAsio -> DesktopWindowsNativeAudio.pause()
+            windowsOutput -> DesktopWindowsAudio.pause()
+            linuxPulse == null -> line?.stop()
+        }
     }
 
     override fun resume() {
-        if (windowsOutput) DesktopWindowsAudio.resume()
-        else if (linuxPulse == null) line?.start()
+        when {
+            nativeExclusiveOrAsio -> DesktopWindowsNativeAudio.resume()
+            windowsOutput -> DesktopWindowsAudio.resume()
+            linuxPulse == null -> line?.start()
+        }
     }
 
     /** Throws away what is queued, so a seek is heard at once. */
     override fun flush() {
         when {
+            nativeExclusiveOrAsio -> DesktopWindowsNativeAudio.flush()
             windowsOutput -> DesktopWindowsAudio.flush()
             linuxPulse != null -> linuxPulse?.flush()
             else -> line?.flush()
@@ -292,6 +516,7 @@ internal class DesktopAudioSink : DesktopAudioOutput {
     /** Waits for the queue to finish, so the end of a track is not clipped. */
     override fun drain() {
         when {
+            nativeExclusiveOrAsio -> DesktopWindowsNativeAudio.drain()
             windowsOutput -> DesktopWindowsAudio.drain()
             linuxPulse != null -> linuxPulse?.drain()
             else -> runCatching { line?.drain() }
@@ -299,6 +524,20 @@ internal class DesktopAudioSink : DesktopAudioOutput {
     }
 
     override fun close() {
+        if (nativeExclusiveOrAsio) {
+            DesktopWindowsNativeAudio.close()
+            nativeExclusiveOrAsio = false
+            windowsBufferBytes = 0
+            openedOn = null
+            openedForSelection = null
+            openedAsioSelection = null
+            openedSourceDepth = null
+            diagnosticBlocks = 0
+            val idle = DesktopAudioOutputSettings.idleState()
+            activeState = idle
+            DesktopAudioOutputSettings.updateActiveState(idle)
+            return
+        }
         val pulse = linuxPulse
         if (pulse != null) {
             linuxPulse = null
@@ -307,6 +546,9 @@ internal class DesktopAudioSink : DesktopAudioOutput {
             openedForSelection = null
             diagnosticBlocks = 0
             pulse.close()
+            val idle = DesktopAudioOutputSettings.idleState()
+            activeState = idle
+            DesktopAudioOutputSettings.updateActiveState(idle)
             return
         }
         if (windowsOutput) {
@@ -316,6 +558,9 @@ internal class DesktopAudioSink : DesktopAudioOutput {
             openedOn = null
             openedForSelection = null
             diagnosticBlocks = 0
+            val idle = DesktopAudioOutputSettings.idleState()
+            activeState = idle
+            DesktopAudioOutputSettings.updateActiveState(idle)
             return
         }
         val target = line ?: return
@@ -324,6 +569,9 @@ internal class DesktopAudioSink : DesktopAudioOutput {
         openedForSelection = null
         diagnosticBlocks = 0
         closeLine(target)
+        val idle = DesktopAudioOutputSettings.idleState()
+        activeState = idle
+        DesktopAudioOutputSettings.updateActiveState(idle)
     }
 
     private fun closeLine(target: SourceDataLine?) {

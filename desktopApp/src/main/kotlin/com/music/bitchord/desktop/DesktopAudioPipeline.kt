@@ -16,10 +16,21 @@ internal data class DesktopAudioPipeline(
     val outputChannels: Int? = null,
     val outputIsFloat: Boolean? = null,
     val outputBytesPerSample: Int? = null,
+    val outputValidBits: Int? = null,
     val deviceName: String? = null,
     val bufferBytes: Int = 0,
+    val bufferMs: Int = 0,
+    val ringMs: Int = 0,
+    val outputApi: String? = null,
+    val requestedMode: DesktopOutputMode = DesktopOutputMode.SHARED,
+    val effectiveMode: DesktopOutputMode = DesktopOutputMode.SHARED,
+    val bitPerfectActive: Boolean = false,
+    val lockVolumeActive: Boolean = false,
+    val fallbackReason: String? = null,
     val equalizerEnabled: Boolean = false,
     val skipSilence: Boolean = false,
+    val spatialEnabled: Boolean = false,
+    val playbackSpeed: Float = 1f,
 ) {
     /** The decoder under its usual name, the same one the quality badge shows. */
     val decoderLabel: String?
