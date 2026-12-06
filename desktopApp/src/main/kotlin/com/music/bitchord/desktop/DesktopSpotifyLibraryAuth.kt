@@ -9,9 +9,12 @@ import javafx.scene.web.WebView
 import netscape.javascript.JSObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -43,7 +46,12 @@ internal object DesktopSpotifyLibraryAuth {
     private const val CLIENT_TOKEN_URL = "https://clienttoken.spotify.com/v1/clienttoken"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val harvestMutex = Mutex()
+    // Keep token harvesting detached from short-lived UI scopes (e.g. Now Playing Details
+    // LaunchedEffect) so metadata updates or panel toggles do not abort an in-flight harvest.
+    private val harvestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val harvestLock = Any()
+    private var inFlightCookie: String? = null
+    private var inFlightHarvest: Deferred<HarvestedToken?>? = null
 
     @Volatile private var cachedCookie: String? = null
     @Volatile private var cachedAccessToken: String? = null
@@ -52,6 +60,7 @@ internal object DesktopSpotifyLibraryAuth {
     @Volatile private var cachedClientToken: String? = null
     @Volatile private var clientTokenExpiresAtMs = 0L
     @Volatile private var cachedSession: SessionInfo? = null
+    @Volatile private var webEngineFailedInSession = false
 
     private data class SessionInfo(val clientVersion: String, val deviceId: String)
     internal data class HarvestedToken(val token: String, val expiresAt: Long, val clientId: String?)
@@ -68,15 +77,39 @@ internal object DesktopSpotifyLibraryAuth {
         SpotifyLibrary.Tokens(bearer, clientToken())
     }
 
+    /**
+     * Pre-warms the Spotify bearer and client tokens in the background when a saved `sp_dc` cookie
+     * exists, so Now Playing Details Canvas does not have to wait for a cold harvest.
+     */
+    fun warmTokens() {
+        val cookie = DesktopSpotifyToken.cookie().ifBlank { return }
+        harvestScope.launch {
+            runCatching {
+                useCookie(cookie)
+                if (accessToken(cookie) != null) {
+                    clientToken()
+                }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                DesktopTrackLog.log("spotify: background token warm-up failed (${it.javaClass.simpleName})")
+            }
+        }
+    }
+
     /** Clear cached access/client tokens without discarding the user's saved Spotify login. */
-    @Synchronized
     fun invalidate() {
-        cachedAccessToken = null
-        accessTokenExpiresAtMs = 0L
-        cachedClientId = null
-        cachedClientToken = null
-        clientTokenExpiresAtMs = 0L
-        cachedSession = null
+        synchronized(harvestLock) {
+            inFlightHarvest?.cancel()
+            inFlightHarvest = null
+            inFlightCookie = null
+            cachedAccessToken = null
+            accessTokenExpiresAtMs = 0L
+            cachedClientId = null
+            cachedClientToken = null
+            clientTokenExpiresAtMs = 0L
+            cachedSession = null
+            webEngineFailedInSession = false
+        }
     }
 
     /** Cached companion header for the synchronous HTTP helpers in the Canvas provider. */
@@ -91,8 +124,13 @@ internal object DesktopSpotifyLibraryAuth {
 
     private fun useCookie(cookie: String) {
         if (cachedCookie == cookie) return
-        synchronized(this) {
+        synchronized(harvestLock) {
             if (cachedCookie == cookie) return
+            if (inFlightCookie != cookie) {
+                inFlightHarvest?.cancel()
+                inFlightHarvest = null
+                inFlightCookie = null
+            }
             cachedCookie = cookie
             cachedAccessToken = null
             accessTokenExpiresAtMs = 0L
@@ -100,34 +138,60 @@ internal object DesktopSpotifyLibraryAuth {
             cachedClientToken = null
             clientTokenExpiresAtMs = 0L
             cachedSession = null
+            webEngineFailedInSession = false
         }
     }
 
-    private suspend fun accessToken(cookie: String): String? {
+    internal suspend fun accessToken(cookie: String): String? {
+        useCookie(cookie)
         val now = System.currentTimeMillis()
-        cachedAccessToken?.let { if (now < accessTokenExpiresAtMs - 30_000) return it }
+        cachedAccessToken?.let { if (cachedCookie == cookie && now < accessTokenExpiresAtMs - 30_000) return it }
 
-        return harvestMutex.withLock {
+        val deferred = synchronized(harvestLock) {
             val stillNow = System.currentTimeMillis()
-            cachedAccessToken?.let { if (stillNow < accessTokenExpiresAtMs - 30_000) return@withLock it }
+            cachedAccessToken?.let { if (cachedCookie == cookie && stillNow < accessTokenExpiresAtMs - 30_000) return it }
 
-            // A token refresh may follow a web-player release; do not reuse its old client token
-            // or version/device tuple with the newly harvested bearer.
-            cachedClientToken = null
-            clientTokenExpiresAtMs = 0L
-            cachedSession = null
-            val harvested = harvestToken(cookie)
-            if (harvested == null) {
-                DesktopTrackLog.log("spotify: no authenticated web-player token was obtained")
-                return@withLock null
+            val active = inFlightHarvest
+            if (active != null && active.isActive && inFlightCookie == cookie) {
+                active
+            } else {
+                if (active != null && active.isActive && inFlightCookie != cookie) {
+                    active.cancel()
+                }
+                inFlightCookie = cookie
+                val created = harvestScope.async {
+                    // A token refresh may follow a web-player release; do not reuse its old client token
+                    // or version/device tuple with the newly harvested bearer.
+                    cachedClientToken = null
+                    clientTokenExpiresAtMs = 0L
+                    cachedSession = null
+                    val harvested = harvestToken(cookie)
+                    if (harvested == null) {
+                        DesktopTrackLog.log("spotify: no authenticated web-player token was obtained")
+                        return@async null
+                    }
+                    synchronized(harvestLock) {
+                        if (cachedCookie != cookie) return@async null
+                        cachedAccessToken = harvested.token
+                        accessTokenExpiresAtMs = harvested.expiresAt
+                        harvested.clientId?.let { cachedClientId = it }
+                    }
+                    DesktopTrackLog.log("spotify: web-player token harvested")
+                    harvested
+                }
+                inFlightHarvest = created
+                created.invokeOnCompletion {
+                    synchronized(harvestLock) {
+                        if (inFlightHarvest === created) {
+                            inFlightHarvest = null
+                            inFlightCookie = null
+                        }
+                    }
+                }
+                created
             }
-            if (cachedCookie != cookie) return@withLock null
-            cachedAccessToken = harvested.token
-            accessTokenExpiresAtMs = harvested.expiresAt
-            harvested.clientId?.let { cachedClientId = it }
-            DesktopTrackLog.log("spotify: web-player token harvested")
-            harvested.token
         }
+        return deferred.await()?.token
     }
 
     @Volatile
@@ -148,19 +212,21 @@ internal object DesktopSpotifyLibraryAuth {
     }
 
     /**
-     * Prefers short-lived out-of-process Chromium when JavaFX is not yet started so
-     * BitChord avoids retaining ~100–200 MB of JavaFX WebKit RAM when Chromium succeeds.
+     * Prefers short-lived out-of-process Chromium when JavaFX is not yet started (or already failed
+     * to load Spotify's web player in this session) so BitChord avoids retaining ~100–200 MB of
+     * JavaFX WebKit RAM or repeating a 15s WebEngine timeout when Chromium succeeds.
      */
     internal suspend fun harvestToken(cookie: String): HarvestedToken? {
-        val preferChromium = !fxStartedProvider() && chromiumAvailableProvider()
+        val preferChromium = (!fxStartedProvider() || webEngineFailedInSession) && chromiumAvailableProvider()
         if (preferChromium) {
             chromiumHarvester(cookie)?.let { return it }
             DesktopTrackLog.log("spotify: Chromium capture failed; falling back to JavaFX WebView")
             return webEngineHarvester(cookie)
         }
-        return webEngineHarvester(cookie) ?: run {
-            DesktopTrackLog.log("spotify: JavaFX token capture unavailable; trying local Chromium")
-            chromiumHarvester(cookie)
+        webEngineHarvester(cookie)?.let { return it }
+        DesktopTrackLog.log("spotify: JavaFX token capture unavailable; trying local Chromium")
+        return chromiumHarvester(cookie)?.also {
+            webEngineFailedInSession = true
         }
     }
 

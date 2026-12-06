@@ -1,6 +1,9 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDate
@@ -50,6 +53,7 @@ data class DesktopReplaySummary(
     val songs: List<DesktopReplayEntry> = emptyList(),
     val artists: List<DesktopRankedEntry> = emptyList(),
     val albums: List<DesktopRankedEntry> = emptyList(),
+    val genres: List<DesktopRankedEntry> = emptyList(),
     val hourOfDay: List<Long> = List(24) { 0L },
     /** `YYYY-MM-DD` of the day with the most listening. */
     val busiestDay: String? = null,
@@ -82,6 +86,8 @@ object DesktopListeningStats {
     private val lock = Any()
     private var cachedPeriod: DesktopReplayPeriod? = null
     private var cachedSummary: DesktopReplaySummary? = null
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision.asStateFlow()
 
     /** A month's listening. */
     internal data class Bucket(
@@ -119,11 +125,31 @@ object DesktopListeningStats {
             if (cachedPeriod == period && cachedSummary != null) {
                 return cachedSummary!!
             }
-            val res = summarise(read(), period, LocalDate.now())
+            val combined = mergeBucketsForSummary(read(), DesktopPeerListening.allBuckets())
+            val res = summarise(combined, period, LocalDate.now())
             cachedPeriod = period
             cachedSummary = res
             res
         }
+
+    fun peersChanged() = synchronized(lock) {
+        cachedPeriod = null
+        cachedSummary = null
+        _revision.value++
+    }
+
+    /** Everything recorded on this device, in Android-compatible [StoredBucket] form. */
+    fun exportAll(): List<StoredBucket> = synchronized(lock) {
+        read().map(::toStoredBucket)
+    }
+
+    /** Replaces this device's listening history with [buckets]. */
+    fun importAll(buckets: List<StoredBucket>) = synchronized(lock) {
+        cachedPeriod = null
+        cachedSummary = null
+        write(buckets.map(::fromStoredBucket))
+        _revision.value++
+    }
 
     /** Everything recorded, thrown away. */
     fun clear() = synchronized(lock) {
@@ -131,6 +157,7 @@ object DesktopListeningStats {
         cachedSummary = null
         DesktopPreferenceChunks.write(preferences, KEY_BUCKETS, "")
         DesktopPreferenceChunks.write(preferences, KEY_ENTRIES, "")
+        _revision.value++
     }
 
     /**
@@ -164,14 +191,42 @@ object DesktopListeningStats {
         }
         val busiest = days.maxByOrNull { it.value }
 
+        val rankedArtists = rank(entries) { it.song.artist.ifBlank { "Unknown Artist" } }
+        val rankedAlbums = rankAlbums(entries)
+        val rankedGenres = if (DesktopArtistFacts.genresAvailable) {
+            val genreMs = LinkedHashMap<String, Long>()
+            val genrePlays = LinkedHashMap<String, Int>()
+            val genreArt = LinkedHashMap<String, String?>()
+            rankedArtists.forEach { artist ->
+                DesktopArtistFacts.genresFor(artist.title).forEach { genre ->
+                    genreMs[genre] = (genreMs[genre] ?: 0L) + artist.ms
+                    genrePlays[genre] = (genrePlays[genre] ?: 0) + artist.plays
+                    if (genreArt[genre] == null) genreArt[genre] = artist.artworkUrl
+                }
+            }
+            genreMs.keys.map { genre ->
+                DesktopRankedEntry(
+                    title = genre,
+                    subtitle = null,
+                    artworkUrl = genreArt[genre],
+                    browseId = null,
+                    ms = genreMs.getValue(genre),
+                    plays = genrePlays.getValue(genre),
+                )
+            }.sortedByDescending(DesktopRankedEntry::ms)
+        } else {
+            emptyList()
+        }
+
         return DesktopReplaySummary(
             period = period,
             label = labelFor(period, today),
             totalMs = entries.sumOf(DesktopReplayEntry::listenedMs),
             totalPlays = entries.sumOf(DesktopReplayEntry::plays),
             songs = entries.sortedByDescending(DesktopReplayEntry::listenedMs),
-            artists = rank(entries) { it.song.artist.ifBlank { "Unknown Artist" } },
-            albums = rankAlbums(entries),
+            artists = rankedArtists,
+            albums = rankedAlbums,
+            genres = rankedGenres,
             hourOfDay = hours.toList(),
             busiestDay = busiest?.key,
             busiestDayMs = busiest?.value ?: 0L,
@@ -232,6 +287,99 @@ object DesktopListeningStats {
         albumId = current.albumId ?: old.albumId,
         albumName = current.albumName ?: old.albumName,
     ) ?: current
+
+    private fun mergeBucketsForSummary(local: List<Bucket>, peers: List<StoredBucket>): List<Bucket> {
+        if (peers.isEmpty()) return local
+        val byMonth = LinkedHashMap<String, Bucket>()
+        local.forEach { bucket ->
+            byMonth[bucket.month] = Bucket(
+                month = bucket.month,
+                tracks = LinkedHashMap(bucket.tracks),
+                hours = bucket.hours.copyOf(),
+                days = LinkedHashMap(bucket.days),
+            )
+        }
+        peers.map(::fromStoredBucket).forEach { peer ->
+            val target = byMonth.getOrPut(peer.month) { Bucket(peer.month) }
+            peer.tracks.forEach { (id, entry) ->
+                val prev = target.tracks[id]
+                target.tracks[id] = if (prev == null) entry else DesktopReplayEntry(
+                    song = mergeSong(prev.song, entry.song),
+                    listenedMs = prev.listenedMs + entry.listenedMs,
+                    plays = prev.plays + entry.plays,
+                )
+            }
+            for (h in 0..23) target.hours[h] += peer.hours[h]
+            peer.days.forEach { (day, ms) -> target.days[day] = (target.days[day] ?: 0L) + ms }
+        }
+        return byMonth.values.toList()
+    }
+
+    internal fun toStoredBucket(bucket: Bucket): StoredBucket {
+        val entries = bucket.tracks.values.toList()
+        val artists = rank(entries) { it.song.artist.ifBlank { "Unknown Artist" } }.map {
+            NameEntry(name = it.title, art = it.artworkUrl, id = it.browseId, ms = it.ms, plays = it.plays)
+        }
+        val albums = rankAlbums(entries).map {
+            NameEntry(name = it.title, sub = it.subtitle, art = it.artworkUrl, id = it.browseId, ms = it.ms, plays = it.plays)
+        }
+        val daysMap = LinkedHashMap<Int, Long>()
+        bucket.days.forEach { (dateStr, ms) ->
+            val day = dateStr.substringAfterLast('-').toIntOrNull()
+            if (day != null && day in 1..31 && ms > 0L) {
+                daysMap[day] = (daysMap[day] ?: 0L) + ms
+            }
+        }
+        return StoredBucket(
+            version = 1,
+            month = bucket.month,
+            tracks = entries.map { e ->
+                TrackEntry(
+                    id = e.song.videoId,
+                    title = e.song.title,
+                    artist = e.song.artist,
+                    album = e.song.albumName,
+                    albumId = e.song.albumId,
+                    art = e.song.thumbnailUrl,
+                    ms = e.listenedMs,
+                    plays = e.plays,
+                )
+            },
+            artists = artists,
+            albums = albums,
+            hours = bucket.hours.toList(),
+            days = daysMap,
+        )
+    }
+
+    internal fun fromStoredBucket(stored: StoredBucket): Bucket {
+        val tracks = LinkedHashMap<String, DesktopReplayEntry>()
+        stored.tracks.forEach { t ->
+            if (t.id.isNotBlank()) {
+                tracks[t.id] = DesktopReplayEntry(
+                    song = Song(
+                        videoId = t.id,
+                        title = t.title,
+                        artist = t.artist,
+                        thumbnailUrl = t.art,
+                        albumName = t.album,
+                        albumId = t.albumId,
+                    ),
+                    listenedMs = t.ms.coerceAtLeast(0L),
+                    plays = t.plays.coerceAtLeast(0),
+                )
+            }
+        }
+        val hours = LongArray(24) { stored.hours.getOrElse(it) { 0L }.coerceAtLeast(0L) }
+        val days = LinkedHashMap<String, Long>()
+        stored.days.forEach { (day, ms) ->
+            if (day in 1..31 && ms > 0L) {
+                val key = "${stored.month}-${day.toString().padStart(2, '0')}"
+                days[key] = (days[key] ?: 0L) + ms
+            }
+        }
+        return Bucket(month = stored.month, tracks = tracks, hours = hours, days = days)
+    }
 
     // ── Storage ──────────────────────────────────────────────────────────
 

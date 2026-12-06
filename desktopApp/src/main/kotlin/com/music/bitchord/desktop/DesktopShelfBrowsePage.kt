@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +38,9 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
+import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 
 /** Full grid opened by a shelf's chevron; playlist see-all targets use the collection page instead. */
@@ -55,19 +59,21 @@ internal fun DesktopShelfBrowsePage(
         .flatMap(HomeShelf::items)
         .distinctBy { it.browseId ?: it.videoId ?: "${it.title}\n${it.subtitle}" }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 176.dp),
-        state = gridState,
-        modifier = modifier.fillMaxSize().desktopTopScrollFade(gridState),
-        contentPadding = PaddingValues(
-            start = 24.dp,
-            top = 20.dp,
-            end = 24.dp,
-            bottom = contentPadding.calculateBottomPadding() + 30.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val columns = desktopShelfCardCount(maxWidth)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
+            contentPadding = PaddingValues(
+                start = DESKTOP_PAGE_GUTTER,
+                top = 20.dp,
+                end = DESKTOP_PAGE_GUTTER,
+                bottom = contentPadding.calculateBottomPadding() + 30.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "browse-title") {
             Text(
                 text = title,
@@ -132,6 +138,7 @@ internal fun DesktopShelfBrowsePage(
                 }
             }
         }
+    }
     }
 }
 

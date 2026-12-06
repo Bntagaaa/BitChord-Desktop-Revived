@@ -94,6 +94,10 @@ import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import java.util.Locale
 import com.music.bitchord.data.model.artworkAt
+import androidx.compose.material3.HorizontalDivider
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.HERO_CARD_RATIO
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
@@ -104,6 +108,8 @@ import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.SignInBanner
+import com.music.bitchord.ui.components.desktopShelfCardWidth
+import com.music.bitchord.ui.components.desktopTrackColumnWidth
 import com.music.bitchord.ui.components.feedMoreSkeleton
 import com.music.bitchord.ui.components.feedSkeleton
 import com.music.bitchord.ui.components.recentlyPlayedSkeleton
@@ -450,7 +456,10 @@ private fun RecentShelf(
     viewType: LibraryViewType,
     onViewTypeToggle: () -> Unit,
 ) {
-    Column(Modifier.padding(bottom = 26.dp)) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+    val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
+    Column(Modifier.padding(bottom = bottomPadding)) {
         RecentSectionHeader(
             title = shelf.title,
             subtitle = shelf.subtitle,
@@ -459,20 +468,22 @@ private fun RecentShelf(
         )
         if (viewType == LibraryViewType.LIST) {
             BoxWithConstraints {
-                val columnWidth = trackColumnWidth(maxWidth)
+                val columnWidth = if (desktop) desktopTrackColumnWidth(maxWidth, gutter) else trackColumnWidth(maxWidth)
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 12.dp),
                 ) {
                     items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
                         Column(Modifier.width(columnWidth)) {
-                            column.forEach { item ->
+                            column.forEachIndexed { idx, item ->
                                 RecentTrackRow(
                                     item = item,
                                     onClick = { onItemClick(item) },
                                     onLongPress = onItemLongPress?.let { { it(item) } },
                                     isCurrent = item.matchesCurrentlyPlaying(currentSong),
                                     isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
+                                    showDivider = desktop && idx < column.lastIndex,
                                 )
                             }
                         }
@@ -483,8 +494,9 @@ private fun RecentShelf(
             BoxWithConstraints {
                 val cardWidth = heroCardWidth(maxWidth)
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 14.dp),
                 ) {
                     items(shelf.items) { item ->
                         if (item.isVideo) VideoShelfCard(item, onClick = { onItemClick(item) },
@@ -513,9 +525,11 @@ private fun RecentSectionHeader(
     viewType: LibraryViewType,
     onViewTypeToggle: () -> Unit,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     Row(
         modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+            .padding(horizontal = gutter, vertical = if (desktop) 8.dp else 10.dp)
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -572,6 +586,7 @@ private fun RecentTrackRow(
     onLongPress: (() -> Unit)?,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    showDivider: Boolean = false,
 ) {
     CompactTrackRow(
         title = item.title,
@@ -582,6 +597,7 @@ private fun RecentTrackRow(
         isCurrent = isCurrent,
         isPlaying = isPlaying,
         isVideo = item.isVideo,
+        showDivider = showDivider,
     )
 }
 
@@ -601,54 +617,70 @@ fun CompactTrackRow(
     isPlaying: Boolean = false,
     /** A music video: its thumbnail at 16:9 rather than squared off. */
     isVideo: Boolean = false,
+    showDivider: Boolean = false,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val artSize = if (desktop) 42.dp else 48.dp
+    val artCorner = if (desktop) 6.dp else 7.dp
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .hoverable(rowHoverInteraction)
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
-            .contextClick(onLongPress)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ArtworkHover(
-            modifier = Modifier.size(48.dp).thumbnailBorder(RoundedCornerShape(7.dp)),
-            shape = RoundedCornerShape(7.dp),
-            mode = ArtworkHoverMode.DARKEN_AND_PLAY,
-            hovered = rowHovered,
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .hoverable(rowHoverInteraction)
+                .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+                .contextClick(onLongPress)
+                .padding(vertical = if (desktop) 3.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            ArtworkHover(
+                modifier = Modifier.size(artSize).thumbnailBorder(RoundedCornerShape(artCorner)),
+                shape = RoundedCornerShape(artCorner),
+                mode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                hovered = rowHovered,
+            ) {
 
-            RetryableHomeArtwork(
-                url = thumbnailUrl.artworkAt(ROW_ART_PX),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-            )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+                RetryableHomeArtwork(
+                    url = thumbnailUrl.artworkAt(ROW_ART_PX),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+            }
+            Spacer(Modifier.width(if (desktop) 10.dp else 12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = if (desktop) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = if (desktop) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (onLongPress != null) {
+                // Compact rows are packed into 12dp-spaced columns on Home (and into
+                // multi-column lists on New). The button's 36dp hit/hover area
+                // must stay inside its own column instead of hanging 14dp into the next one.
+                RowMoreButton(
+                    onClick = onLongPress,
+                    outset = 0.dp,
+                    icon = if (desktop) SfStyleIcons.MoreHorizontalRounded else SfStyleIcons.MoreVertical,
+                )
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (onLongPress != null) {
-            // Compact rows are packed into 12dp-spaced columns on Home (and into
-            // multi-column lists on New). The button's 36dp hit/hover area
-            // must stay inside its own column instead of hanging 14dp into the next one.
-            RowMoreButton(onClick = onLongPress, outset = 0.dp)
         }
     }
 }
@@ -664,12 +696,13 @@ fun CompactTrackRow(
 @Composable
 private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
     val compactHeadings = LocalDesktopCompactHeadings.current
+    val gutter = if (compactHeadings) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val style = if (compactHeadings) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayLarge
     val logoHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() }
     Column(
         modifier = modifier.padding(
-            start = PAGE_GUTTER,
-            end = PAGE_GUTTER,
+            start = gutter,
+            end = gutter,
             top = if (LocalDesktopIntegratedTitleBar.current) 0.dp else 8.dp,
             bottom = 8.dp,
         ),
@@ -714,11 +747,13 @@ internal fun SectionHeader(
     onShowAll: (() -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
     Row(
         modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+            .padding(horizontal = gutter, vertical = if (desktop) 8.dp else 10.dp)
             .fillMaxWidth()
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
@@ -940,7 +975,11 @@ private fun HeroShelf(
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
     val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
-    Column(Modifier.padding(bottom = 26.dp)) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
+    val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
+    Column(Modifier.padding(bottom = bottomPadding)) {
         SectionHeader(shelf.title, shelf.subtitle, onOpen = openShelf)
         // Measured rather than taken as a share of the parent, because the card
         // has a ceiling as well as a fraction — see [heroCardWidth]. A fixed
@@ -950,8 +989,9 @@ private fun HeroShelf(
             val cardWidth = heroCardWidth(maxWidth)
             ShelfRow(
                 state = rememberLazyListState(),
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 items(shelf.items) { item ->
                     HeroCard(
@@ -1055,32 +1095,41 @@ internal fun Shelf(
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
     val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
-    Column(Modifier.padding(bottom = 26.dp)) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+    val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
+    val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
+    Column(Modifier.padding(bottom = bottomPadding)) {
         SectionHeader(shelf.title, shelf.subtitle, onOpen = openShelf)
-        ShelfRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            leadingCard?.let { card -> item(key = "leading") { card() } }
-            items(shelf.items) { item ->
-                if (item.isVideo) {
-                    VideoShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        isCurrent = item.matchesCurrentlyPlaying(currentSong),
-                        isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
-                    )
-                } else {
-                    ShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        isCurrent = item.matchesCurrentlyPlaying(currentSong),
-                        isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
-                    )
-                }
+        BoxWithConstraints {
+            val cardWidth = if (desktop) desktopShelfCardWidth(maxWidth, gutter) else SHELF_CARD_WIDTH
+            ShelfRow(
+                modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                leadingCard?.let { card -> item(key = "leading") { card() } }
+                items(shelf.items) { item ->
+                    if (item.isVideo) {
+                        VideoShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            isCurrent = item.matchesCurrentlyPlaying(currentSong),
+                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
+                        )
+                    } else {
+                        ShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            modifier = Modifier.width(cardWidth),
+                            isCurrent = item.matchesCurrentlyPlaying(currentSong),
+                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
+                        )
+                    }
 
+                }
             }
         }
     }
@@ -1165,22 +1214,25 @@ internal fun NewShelfCard(
     /** A full-colour mark drawn in place of [icon], for a card that stands for a brand. */
     logo: DrawableResource? = null,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val cardCorner = if (desktop) 10.dp else 12.dp
+    val cardShape = RoundedCornerShape(cardCorner)
     val cardHoverInteraction = remember { MutableInteractionSource() }
     val cardHovered by cardHoverInteraction.collectIsHoveredAsState()
     val cardHoverBackground by animateColorAsState(
-        targetValue = if (cardHovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f) else Color.Transparent,
+        targetValue = if (!desktop && cardHovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f) else Color.Transparent,
         animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
         label = "new-playlist-card-hover-background",
     )
     Column(
         modifier = modifier
             .hoverable(cardHoverInteraction)
-            .background(cardHoverBackground, RoundedCornerShape(12.dp))
+            .then(if (desktop) Modifier else Modifier.background(cardHoverBackground, cardShape))
             .clickable(interactionSource = cardHoverInteraction, indication = null, onClick = onClick),
     ) {
         ArtworkHover(
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(cardShape),
+            shape = cardShape,
             mode = ArtworkHoverMode.DARKEN_ONLY,
             hovered = cardHovered,
         ) {
@@ -1207,17 +1259,17 @@ internal fun NewShelfCard(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (desktop) 8.dp else 10.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (desktop) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (desktop) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1271,6 +1323,9 @@ internal fun ShelfCard(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val cardCorner = if (desktop) 10.dp else 12.dp
+    val cardShape = RoundedCornerShape(cardCorner)
     val cardHoverInteraction = remember { MutableInteractionSource() }
     val cardHovered by cardHoverInteraction.collectIsHoveredAsState()
     Column(
@@ -1279,7 +1334,7 @@ internal fun ShelfCard(
             .longPressMenuClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
-                hoverShape = RoundedCornerShape(12.dp),
+                hoverShape = cardShape,
             )
             .contextClick(onLongPress),
     ) {
@@ -1340,12 +1395,12 @@ internal fun ShelfCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(if (item.isVideo) VIDEO_ASPECT else 1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(cardShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     ArtworkHover(
-                        modifier = Modifier.fillMaxSize().thumbnailBorder(RoundedCornerShape(12.dp)),
-                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxSize().thumbnailBorder(cardShape),
+                        shape = cardShape,
                         mode = ArtworkHoverMode.DARKEN_ONLY,
                         hovered = cardHovered,
                     ) {
@@ -1359,7 +1414,7 @@ internal fun ShelfCard(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (desktop) 8.dp else 10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1375,7 +1430,7 @@ internal fun ShelfCard(
             }
             Text(
                 text = item.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (desktop) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1385,7 +1440,7 @@ internal fun ShelfCard(
         val displaySubtitle = localizeCardSubtitle(item.subtitle)
         Text(
             text = displaySubtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (desktop) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

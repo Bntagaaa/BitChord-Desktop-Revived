@@ -236,6 +236,10 @@ internal object DesktopPlayerHost : PlayerHost {
         messages.value = message
     }
 
+    /** Opens the LAN Connect pairing panel from anywhere in the shared player chrome. */
+    @Volatile
+    var onOpenConnect: (() -> Unit)? = null
+
     /** The desktop's signal-chain readout, supplied by the window that has the engine. */
     @Volatile
     var pipelineDialog: (@Composable (onDismiss: () -> Unit) -> Unit)? = null
@@ -279,6 +283,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val prioritizeSpotifyCanvas = MutableStateFlow(false)
     override val reduceAnimation = DesktopAppearanceSettings.reduceAnimation
     override val reduceDynamicBlur = DesktopAppearanceSettings.reduceDynamicBlur
+    override val disableBlendEffects = DesktopAppearanceSettings.disableBlendEffects
     override val showNerdStats = MutableStateFlow(false)
     override val smartAnalysis = MutableStateFlow(SmartAnalysis())
     override val smartFadeEnabled = MutableStateFlow(false)

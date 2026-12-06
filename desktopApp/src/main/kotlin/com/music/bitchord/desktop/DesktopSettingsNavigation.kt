@@ -22,6 +22,7 @@ internal enum class DesktopSettingsPage(private val key: String, private val fal
     MAIN("settings", "Settings"),
     INTEGRATIONS("account_integrations", "Account & integrations"),
     LISTEN_TOGETHER("listen_together", "Listen Together"),
+    CONNECT("cross_control_settings", "Cross Control Settings"),
     SOURCES("d_music_sources", "Music sources"),
     AUDIO_QUALITY("audio_quality", "Audio quality"),
     DOWNLOADS("download_channel_name", "Downloads"),
@@ -33,6 +34,9 @@ internal enum class DesktopSettingsPage(private val key: String, private val fal
     WINDOW_SYSTEM("d_window_system", "Window & system"),
     LOCAL_MUSIC("local_music", "Local music"),
     STORAGE("storage", "Storage"),
+    BACKUP_RESTORE("backup_restore", "Backup and Restore"),
+    DRIVE_BACKUP("drive_backup_title", "Google Drive backup"),
+    DRIVE_DEVICES("drive_devices_title", "Devices"),
     LANGUAGE("language", "Language"),
     MISCELLANEOUS("miscellaneous", "Miscellaneous"),
     APP_UPDATES("d_about_bitchord", "About BitChord"),
@@ -89,6 +93,11 @@ private val topCategories = listOf(
         DesktopIcons.Status.Groups,
         subtitle = "Share a code and play the same music, in time",
     ),
+    Category(
+        DesktopSettingsPage.CONNECT,
+        DesktopIcons.Audio.Phone,
+        subtitle = "Control this PC from BitChord Android on Wi-Fi",
+    ),
 )
 
 private val bottomCategories = listOf(
@@ -99,6 +108,7 @@ private val bottomCategories = listOf(
     Category(DesktopSettingsPage.PERFORMANCE, BitChordIcons.Performance),
     Category(DesktopSettingsPage.LOCAL_MUSIC, DesktopIcons.Status.LibraryMusic),
     Category(DesktopSettingsPage.STORAGE, DesktopIcons.Settings.Storage),
+    Category(DesktopSettingsPage.BACKUP_RESTORE, DesktopIcons.Settings.Cached),
     Category(DesktopSettingsPage.MISCELLANEOUS, DesktopIcons.Settings.Miscellaneous),
     Category(DesktopSettingsPage.LANGUAGE, DesktopIcons.Settings.Language),
     Category(DesktopSettingsPage.WINDOW_SYSTEM, DesktopIcons.Settings.General),

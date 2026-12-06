@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object DesktopMemoryOptimizer {
     private val hidden = AtomicBoolean(false)
     private const val TRAY_POTOKEN_IDLE_MS = 30L * 1_000L
+    private const val TRAY_ONNX_IDLE_MS = 30L * 1_000L
 
     fun onWindowShown() { hidden.set(false) }
 
@@ -18,10 +19,12 @@ object DesktopMemoryOptimizer {
         // Run all cache eviction and native trimming off the UI/audio path without
         // forcing a Stop-The-World System.gc() that can starve the 200ms audio sink.
         DesktopApplicationResources.owner.scope.launch(Dispatchers.IO) {
+            DesktopPoTokenWebView.trimIfIdle(TRAY_POTOKEN_IDLE_MS)
+            DesktopTrackAnalyzer.trimIdleSessions(TRAY_ONNX_IDLE_MS)
+            DesktopModuleSource.trimIdle()
             DesktopPageMemoryPolicy.trimProcessMemory()
             runCatching { DesktopMediaCache.trim() }
-            DesktopPoTokenWebView.trimIfIdle(TRAY_POTOKEN_IDLE_MS)
-            DesktopTrackLog.log("memory: trimmed inactive artwork, coil cache, and media cache")
+            DesktopTrackLog.log("memory: trimmed inactive artwork, coil cache, idle runtimes, and media cache")
         }
     }
 }

@@ -113,6 +113,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
  * The left and right inset every page's content sits at — the artist page's
@@ -120,6 +121,20 @@ import androidx.compose.foundation.border
  * heading starts at the same place whichever page it is on.
  */
 val PAGE_GUTTER = 16.dp
+
+/** Desktop Home and New/Explore page gutter for breathing room against the sidebar and window edge. */
+val DESKTOP_PAGE_GUTTER = 32.dp
+
+/** Active horizontal page gutter: [DESKTOP_PAGE_GUTTER] on desktop, [PAGE_GUTTER] on mobile. */
+@Composable
+fun desktopPageGutter(): Dp =
+    if (com.music.bitchord.ui.screens.LocalDesktopCompactHeadings.current) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+
+/** Desktop horizontal card gap in Home/Explore shelves. */
+val DESKTOP_SHELF_SPACING = 18.dp
+
+/** Desktop vertical spacing below each Home/Explore shelf. */
+val DESKTOP_SECTION_BOTTOM_PADDING = 32.dp
 
 /** Artwork hover treatment shared by song rows and square music cards. */
 enum class ArtworkHoverMode {
@@ -289,6 +304,65 @@ private val TRACK_COLUMN_MAX_WIDTH = 400.dp
  */
 fun trackColumnWidth(available: Dp): Dp =
     minOf(available * TRACK_COLUMN_FRACTION, TRACK_COLUMN_MAX_WIDTH)
+
+/**
+ * Breakpoint-driven integer column count for desktop track-list shelves
+ * (Home Recents / Listen again, New Trending).
+ */
+fun desktopTrackColumnCount(available: Dp): Int = when {
+    available >= 1140.dp -> 4
+    available >= 820.dp -> 3
+    else -> 2
+}
+
+/**
+ * Desktop track-column width scaled so an exact integer number of columns fills
+ * 100% of the inner width between [gutter]s with zero clipped peeking columns.
+ */
+fun desktopTrackColumnWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
+    val cols = desktopTrackColumnCount(available)
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * (cols - 1)).coerceAtLeast(220.dp)
+    return (usable / cols.toFloat()).coerceAtLeast(180.dp)
+}
+
+/**
+ * Breakpoint-driven integer card count for desktop square-card shelves
+ * (Playlists, Find Your Mood, New Releases).
+ */
+fun desktopShelfCardCount(available: Dp): Int = when {
+    available >= 1180.dp -> 6
+    available >= 940.dp -> 5
+    available >= 720.dp -> 4
+    else -> 3
+}
+
+/**
+ * Desktop square-card width scaled so an exact integer number of cards fills
+ * 100% of the inner width between [gutter]s with zero clipped peeking cards.
+ */
+fun desktopShelfCardWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
+    val cols = desktopShelfCardCount(available)
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * (cols - 1)).coerceAtLeast(150.dp)
+    return (usable / cols.toFloat()).coerceAtLeast(140.dp)
+}
+
+/**
+ * Breakpoint-driven integer card count for desktop 16:9 video shelves.
+ */
+fun desktopVideoCardCount(available: Dp): Int = when {
+    available >= 1160.dp -> 4
+    available >= 860.dp -> 3
+    else -> 2
+}
+
+/**
+ * Desktop 16:9 video card width scaled to fill 100% of the inner width.
+ */
+fun desktopVideoCardWidth(available: Dp, gutter: Dp = DESKTOP_PAGE_GUTTER): Dp {
+    val cols = desktopVideoCardCount(available)
+    val usable = (available - gutter * 2 - DESKTOP_SHELF_SPACING * (cols - 1)).coerceAtLeast(220.dp)
+    return (usable / cols.toFloat()).coerceAtLeast(180.dp)
+}
 
 /** How many cards sit across a library grid row, and how wide each lands. */
 data class LibraryGridSpec(val columns: Int, val cardWidth: Dp)
@@ -518,7 +592,7 @@ private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
                 }
             }
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-            .padding(horizontal = PAGE_GUTTER),
+            .padding(horizontal = desktopPageGutter()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -583,6 +657,7 @@ private fun SongRowContent(
     // has no match: shown, but not something a tap or a menu can act on.
     val matching = song.isMatchPending
     val unavailable = song.isMatchMissing
+    val gutter = desktopPageGutter()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -591,7 +666,7 @@ private fun SongRowContent(
             .background(activeBackground, RoundedCornerShape(8.dp))
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = false)
             .contextClick(onMore ?: onLongPress)
-            .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+            .padding(horizontal = gutter, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (trackNumber != null) {
@@ -645,7 +720,7 @@ private fun SongRowContent(
         // A number is followed by the page gutter again, so the gap from the
         // screen edge to the number and from the number to the title match,
         // whatever its digit count.
-        Spacer(Modifier.width(if (trackNumber == null) 14.dp else PAGE_GUTTER))
+        Spacer(Modifier.width(if (trackNumber == null) 14.dp else gutter))
         Column(Modifier.weight(1f)) {
             ExplicitSongTitle(
                 song = song,
@@ -723,6 +798,7 @@ fun RowMoreButton(
     iconSize: Dp = 20.dp,
     /** Full-width rows may overhang into their page gutter; compact columns must pass 0.dp. */
     outset: Dp = ROW_MORE_OUTSET,
+    icon: ImageVector = SfStyleIcons.MoreVertical,
 ) {
     Box(
         modifier = modifier
@@ -733,7 +809,7 @@ fun RowMoreButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            SfStyleIcons.MoreVertical,
+            icon,
             contentDescription = stringResource(Res.string.more),
             tint = tint,
             modifier = Modifier.size(iconSize),
@@ -878,7 +954,7 @@ fun SignInBanner(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+            .padding(horizontal = desktopPageGutter(), vertical = 8.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -940,7 +1016,7 @@ fun MessageState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER + 6.dp, vertical = 48.dp),
+            .padding(horizontal = desktopPageGutter() + 6.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

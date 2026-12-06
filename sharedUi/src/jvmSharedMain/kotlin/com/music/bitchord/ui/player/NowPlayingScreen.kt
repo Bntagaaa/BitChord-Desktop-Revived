@@ -1816,16 +1816,15 @@ fun NowPlayingScreen(
     // fixed white, see [LocalPlayerTint].
     // Back to plain white while a Spotify Canvas fills the screen: the video
     // is the backdrop then, not the sleeve the tint was read from.
+    val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val playerTint by animateColorAsState(
-        targetValue = if (spotifyCanvasPresentation) Color.White else artworkTint,
+        targetValue = if (spotifyCanvasPresentation || disableBlendEffects) Color.White else artworkTint,
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "playerTint",
     )
-    val reduceBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     // Mobile uses additive white chrome for titles, artists and captions. Keep it
-    // scoped to the player and avoid extra graphics layers when Reduce Blur is on
-    // or a full-screen music video is the backdrop.
-    val chrome = mobileTextChrome && !reduceBlur && !videoMode
+    // scoped to the player and controlled independently via Disable blend effects.
+    val chrome = mobileTextChrome && !disableBlendEffects && !videoMode
     val reducePlayerMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalPlayerTint provides playerTint,
@@ -2094,14 +2093,11 @@ fun NowPlayingScreen(
                     val backdropModifier = backgroundModifier.hazeSource(playerHaze)
                     Box(backdropModifier) {
                         when (playerBackdropTheme) {
-                            PlayerTheme.DEFAULT ->
-                                if (artMesh != null) {
-                                    ArtworkMeshBackdrop(
-                                        mesh = artMesh,
-                                        seam = 0.dp,
-                                        modifier = Modifier.matchParentSize(),
-                                    )
-                                } else fullArtworkBlurContent(Modifier.matchParentSize())
+                            PlayerTheme.DEFAULT -> ArtworkMeshBackdrop(
+                                mesh = artMesh,
+                                seam = 0.dp,
+                                modifier = Modifier.matchParentSize(),
+                            )
                             PlayerTheme.LEGACY -> MeshGradientBackground(
                                 palette = rememberArtworkColors(remoteArt, canvasFrame),
                                 trackKey = song.videoId,

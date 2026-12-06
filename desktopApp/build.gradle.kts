@@ -87,6 +87,8 @@ val desktopModuleIndexUrl = localProperty("MODULE_INDEX_URL")
 val listenTogetherServer = localProperty("LISTEN_TOGETHER_SERVER")
 val lastfmApiKey = localProperty("LASTFM_API_KEY")
 val lastfmSecret = localProperty("LASTFM_SECRET")
+val driveClientId = localProperty("DRIVE_CLIENT_ID")
+val driveClientSecret = localProperty("DRIVE_CLIENT_SECRET")
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -177,6 +179,11 @@ dependencies {
     // Listen Together speaks over a WebSocket; the Discord gateway already uses the same engine.
     implementation("io.ktor:ktor-client-websockets:3.0.3")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.3")
+    // BitChord LAN Connect: embedded HTTP/WebSocket receiver + mDNS discovery for Android remote control.
+    implementation("io.ktor:ktor-server-core:3.5.2")
+    implementation("io.ktor:ktor-server-cio:3.5.2")
+    implementation("io.ktor:ktor-server-websockets:3.5.2")
+    implementation("org.jmdns:jmdns:3.6.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
     implementation("org.slf4j:slf4j-nop:2.0.16")
@@ -459,6 +466,8 @@ val windowsPortableAssemble by tasks.registering {
     val moduleIndex = desktopModuleIndexUrl
     val lastfmKey = lastfmApiKey
     val lastfmSharedSecret = lastfmSecret
+    val driveOAuthClientId = driveClientId
+    val driveOAuthClientSecret = driveClientSecret
     val mainClass = composeMainClass
     // Declared, not implied.
     inputs.file(appJar)
@@ -466,6 +475,7 @@ val windowsPortableAssemble by tasks.registering {
     inputs.property("version", version)
     inputs.property("moduleIndex", moduleIndex)
     inputs.property("lastfm", lastfmKey.isNotBlank())
+    inputs.property("driveOAuth", driveOAuthClientId.isNotBlank())
     inputs.property("mainClass", mainClass)
     outputs.dir(stage)
     doLast {
@@ -493,10 +503,16 @@ val windowsPortableAssemble by tasks.registering {
                 appendLine("set \"HERE=%~dp0\"")
                 appendLine("set \"RUNNER=java\"")
                 appendLine("if defined JAVA_HOME set \"RUNNER=%JAVA_HOME%\\bin\\java\"")
-                append("\"%RUNNER%\" -Xms32m -Xmx512m -XX:+UseG1GC -XX:+ExplicitGCInvokesConcurrent -XX:+UseStringDeduplication -XX:G1PeriodicGCInterval=10000 -XX:G1PeriodicGCSystemLoadThreshold=0 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:SoftRefLRUPolicyMSPerMB=50 -XX:-ShrinkHeapInSteps -Dbitchord.version=$version -Dbitchord.distribution=portable")
+                append("\"%RUNNER%\" -Xms32m -Xmx512m -XX:MaxDirectMemorySize=128m -XX:ReservedCodeCacheSize=128m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC -XX:ParallelGCThreads=4 -XX:ConcGCThreads=2 -XX:+ExplicitGCInvokesConcurrent -XX:+UseStringDeduplication -XX:G1PeriodicGCInterval=10000 -XX:G1PeriodicGCSystemLoadThreshold=0 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:SoftRefLRUPolicyMSPerMB=50 -XX:-ShrinkHeapInSteps -Dorg.bytedeco.javacpp.maxphysicalbytes=0 -Dorg.bytedeco.javacpp.maxbytes=256M -Dskiko.gpu.resourceCacheLimit=96M -Djavax.accessibility.assistive_technologies= -Dbitchord.version=$version -Dbitchord.distribution=portable")
                 if (moduleIndex.isNotBlank()) append(" -Dbitchord.module.index=$moduleIndex")
                 if (lastfmKey.isNotBlank() && lastfmSharedSecret.isNotBlank()) {
                     append(" -Dbitchord.lastfm.key=$lastfmKey -Dbitchord.lastfm.secret=$lastfmSharedSecret")
+                }
+                if (driveOAuthClientId.isNotBlank()) {
+                    append(" -Dbitchord.drive.clientId=$driveOAuthClientId")
+                    if (driveOAuthClientSecret.isNotBlank()) {
+                        append(" -Dbitchord.drive.clientSecret=$driveOAuthClientSecret")
+                    }
                 }
                 appendLine(" -cp \"%HERE%lib\\*\" $mainClass %*")
                 appendLine("endlocal")
@@ -560,7 +576,12 @@ compose.desktop {
         mainClass = composeMainClass
         jvmArgs("-Xms32m", "-Xmx512m")
         jvmArgs(
+            "-XX:MaxDirectMemorySize=128m",
+            "-XX:ReservedCodeCacheSize=128m",
+            "-XX:MaxMetaspaceSize=256m",
             "-XX:+UseG1GC",
+            "-XX:ParallelGCThreads=4",
+            "-XX:ConcGCThreads=2",
             "-XX:+ExplicitGCInvokesConcurrent",
             "-XX:+UseStringDeduplication",
             "-XX:G1PeriodicGCInterval=10000",
@@ -569,7 +590,21 @@ compose.desktop {
             "-XX:MaxHeapFreeRatio=20",
             "-XX:SoftRefLRUPolicyMSPerMB=50",
             "-XX:-ShrinkHeapInSteps",
+            // JavaCPP defaults maxPhysicalBytes to 2x -Xmx (1 GiB) and checks the entire OS
+            // process Working Set/RSS (JVM + Skia/GPU driver + WebKit + ONNX + FFmpeg). On
+            // 16-32 GiB machines, Windows leaves idle pages in the Working Set until JavaCPP
+            // throws OutOfMemoryError: "Physical memory usage is too high", freezing playback.
+            // Disable the whole-process RSS kill-switch while still capping JavaCPP's own native
+            // allocations via maxbytes.
+            "-Dorg.bytedeco.javacpp.maxphysicalbytes=0",
+            "-Dorg.bytedeco.javacpp.maxbytes=256M",
+            // Cap Skia's GPU texture/surface cache (default 256 MiB) so discrete GPUs and
+            // HiDPI displays do not mirror hundreds of MiB into the process Working Set.
+            "-Dskiko.gpu.resourceCacheLimit=96M",
         )
+        // An explicit empty value stops AWT reading ~/.accessibility.properties. The bundled runtime has no
+        // jdk.accessibility, so a file naming AccessBridge crashes the Swing timer thread at startup.
+        jvmArgs("-Djavax.accessibility.assistive_technologies=")
         jvmArgs("-Dbitchord.version=$appVersion", "-Dbitchord.distribution=installed")
         // The slim runtime has no jdk.accessibility, so a user-level ~/.accessibility.properties
         // naming com.sun.java.accessibility.AccessBridge (written by some JDK installers) makes
@@ -581,6 +616,12 @@ compose.desktop {
         }
         if (lastfmApiKey.isNotBlank() && lastfmSecret.isNotBlank()) {
             jvmArgs("-Dbitchord.lastfm.key=$lastfmApiKey", "-Dbitchord.lastfm.secret=$lastfmSecret")
+        }
+        if (driveClientId.isNotBlank()) {
+            jvmArgs("-Dbitchord.drive.clientId=$driveClientId")
+            if (driveClientSecret.isNotBlank()) {
+                jvmArgs("-Dbitchord.drive.clientSecret=$driveClientSecret")
+            }
         }
         if (listenTogetherServer.isNotBlank()) {
             jvmArgs("-Dbitchord.listentogether.server=$listenTogetherServer")

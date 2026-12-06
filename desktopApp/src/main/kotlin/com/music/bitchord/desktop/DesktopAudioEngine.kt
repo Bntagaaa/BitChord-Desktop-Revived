@@ -148,6 +148,8 @@ class DesktopPlaybackEngine internal constructor(
     @Volatile private var volume = 1f
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
+    @Volatile private var requestedPlay = false
+    val playingOrStarting: Boolean get() = state.value.run { isPlaying || (isLoading && requestedPlay) }
     @Volatile private var paused = true
     // Volatile, every one of them: these are set from the UI thread when a setting changes and read
     // from the audio thread on the next block.
@@ -401,6 +403,7 @@ class DesktopPlaybackEngine internal constructor(
     ) {
         if (!ensureAudioThread()) return
         trace?.mark("engine")
+        requestedPlay = playWhenReady
         val requestGeneration = loadGeneration.incrementAndGet()
         nextGeneration.incrementAndGet()
         nextSong = null
@@ -763,11 +766,13 @@ class DesktopPlaybackEngine internal constructor(
             load(failedSong, startAtMs = state.positionMs)
             return
         }
+        requestedPlay = true
         paused = false
         _state.update { it.copy(isPlaying = true) }
     }
 
     fun pause() {
+        requestedPlay = false
         paused = true
         _state.update { it.copy(isPlaying = false) }
     }
@@ -2182,8 +2187,8 @@ class DesktopPlaybackEngine internal constructor(
         outgoingFilter.configure(sink.format.channels, sink.format.sampleRate)
         incomingFilter.configure(sink.format.channels, sink.format.sampleRate)
         resetPlayhead(track, track.startUs)
-        paused = !playWhenReady
-        publishTrack(track, isPlaying = playWhenReady)
+        paused = !requestedPlay
+        publishTrack(track, isPlaying = !paused)
         _state.update { it.copy(awaitingAudio = true) }
     }
 

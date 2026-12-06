@@ -56,8 +56,12 @@ internal object DesktopWindowsCaptionMetrics {
     val INTEGRATED_TITLE_BAR_HEIGHT: Dp = 32.dp
     val TOP_PLAYER_HEIGHT: Dp = 64.dp
 
-    fun isIntegratedTitleBarActive(isWindows: Boolean, isFullscreen: Boolean): Boolean =
-        isWindows && !isFullscreen
+    fun isIntegratedTitleBarActive(
+        isWindows: Boolean,
+        isFullscreen: Boolean,
+        isNativeCaptionAttached: Boolean = true,
+    ): Boolean =
+        isWindows && !isFullscreen && isNativeCaptionAttached
 
     fun integratedTitleBarHeight(uiScalePercent: Int = 100): Dp =
         INTEGRATED_TITLE_BAR_HEIGHT * (100f / uiScalePercent.coerceAtLeast(1))
@@ -66,8 +70,9 @@ internal object DesktopWindowsCaptionMetrics {
         isWindows: Boolean,
         isFullscreen: Boolean,
         uiScalePercent: Int = 100,
+        isNativeCaptionAttached: Boolean = true,
     ): Dp =
-        if (isIntegratedTitleBarActive(isWindows, isFullscreen)) {
+        if (isIntegratedTitleBarActive(isWindows, isFullscreen, isNativeCaptionAttached)) {
             TOTAL_WIDTH * (100f / uiScalePercent.coerceAtLeast(1))
         } else {
             0.dp
@@ -123,6 +128,8 @@ internal object DesktopWindowsNativeCaption {
     private var hwndPtr: Long = 0L
     var attachedRevision by mutableStateOf(0)
         private set
+    val isAttached: Boolean
+        get() = hwndPtr != 0L
 
     fun attach(window: Window, titleBarHeightPx: Int): Boolean {
         if (!available || window !is Frame || window.isUndecorated || !window.isDisplayable) return false

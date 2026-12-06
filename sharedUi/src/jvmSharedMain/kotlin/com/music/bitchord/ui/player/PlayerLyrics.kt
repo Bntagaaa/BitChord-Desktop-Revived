@@ -369,8 +369,8 @@ private val GAP_ROW_SPACING = 16.dp
  * only past that does the panel let go. The last entry stands for everything
  * further out, which is most of the list.
  */
-private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.8f, 0.7f, 0.58f, 0.46f)
-private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.dp, 1.dp, 1.7.dp, 2.4.dp)
+private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.65f, 0.50f, 0.38f, 0.28f)
+private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.3.dp, 2.0.dp, 2.8.dp, 3.4.dp)
 
 /**
  * The shape of the page the lyrics are going to fill.
@@ -403,7 +403,7 @@ private const val SKELETON_PERIOD_MS = 1_400
 private const val BROWSING_ALPHA = 0.8f
 
 /** The playing line sits at 1; the rest sit fractionally back from it. */
-private const val INACTIVE_SCALE = 0.98f
+private const val INACTIVE_SCALE = 0.96f
 
 /** A line under a finger dips, the way a button does. */
 private const val PRESSED_SCALE = 0.96f
@@ -423,8 +423,8 @@ private const val GAP_DOT_REST = 0.25f
 private const val GAP_REST_SCALE = 0.76f
 
 /** How long the panel takes to settle on a new line, and how far ahead it starts. */
-private const val SCROLL_LEAD_MIN_MS = 350L
-private const val SCROLL_LEAD_MAX_MS = 500L
+private const val SCROLL_LEAD_MIN_MS = 420L
+private const val SCROLL_LEAD_MAX_MS = 620L
 
 /**
  * The curve every handover runs on: away quickly, in slowly and softly.
@@ -434,7 +434,8 @@ private const val SCROLL_LEAD_MAX_MS = 500L
  * start together.
  */
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
-private const val LYRIC_SETTLE_MS = 400
+private val CASCADE_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val LYRIC_SETTLE_MS = 560
 
 /**
  * How the rows fan out as the panel moves between lines.
@@ -1968,6 +1969,23 @@ internal fun LyricsPanel(
     // every line while the reader's place in the song is unchanged, and a reset
     // here would snap the panel back to the top mid-read.
     var placed by remember(trackKey) { mutableStateOf(false) }
+    val cascadeProgress = remember {
+        Animatable(if (!landscapeViewport || reduceAnimation) 1f else 0f)
+    }
+    var cascadeFirstIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(landscapeViewport, reduceAnimation, lines.isEmpty()) {
+        if (!landscapeViewport || reduceAnimation || lines.isEmpty()) {
+            cascadeProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        cascadeProgress.snapTo(0f)
+        delay(100)
+        cascadeFirstIndex = listState.firstVisibleItemIndex
+        cascadeProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 720, easing = LinearEasing),
+        )
+    }
     // Unsynced text has no line to hold anywhere, and centred it would only
     // open with half a screen of nothing above the first verse.
     val centered = centerFocus && isSynced
@@ -2102,7 +2120,7 @@ internal fun LyricsPanel(
             start = PLAYER_GUTTER - GLOW_ROOM,
             end = PLAYER_GUTTER - GLOW_ROOM,
         ),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (landscapeViewport) 8.dp else 0.dp),
     ) {
         itemsIndexed(lines) { index, line ->
             if (!isSynced && isGeniusSectionHeader(line.text)) {
@@ -2156,7 +2174,7 @@ internal fun LyricsPanel(
                     !isSynced || reduceDynamicBlur || !lyricsBlur || browsing || isActive -> 0.dp
                     else -> LINE_FALLOFF_BLUR[step]
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = if (reduceAnimation) snap() else tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "lyricBlur",
             )
             val lineAlpha by animateFloatAsState(
@@ -2168,7 +2186,7 @@ internal fun LyricsPanel(
                     browsing -> BROWSING_ALPHA
                     else -> if (panelPalette.isLight) maxOf(LINE_FALLOFF_ALPHA[step], 0.72f) else LINE_FALLOFF_ALPHA[step]
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = if (reduceAnimation) snap() else tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "lyricAlpha",
             )
             if (line.isGap) {
@@ -2260,15 +2278,17 @@ internal fun LyricsPanel(
                 val alignEnd = duet && line.alignment == LyricAlignment.End
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 34.sp,
-                        lineHeight = 41.sp,
+                        fontSize = if (landscapeViewport) 46.sp else 34.sp,
+                        lineHeight = if (landscapeViewport) 54.sp else 41.sp,
+                        letterSpacing = if (landscapeViewport) (-0.7).sp else TextStyle.Default.letterSpacing,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 38.sp,
+                        fontSize = if (landscapeViewport) 38.sp else 30.sp,
+                        lineHeight = if (landscapeViewport) 46.sp else 38.sp,
+                        letterSpacing = if (landscapeViewport) (-0.4).sp else TextStyle.Default.letterSpacing,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
@@ -2298,10 +2318,14 @@ internal fun LyricsPanel(
                         isActive -> 1f
                         else -> INACTIVE_SCALE
                     },
-                    animationSpec = tween(
-                        durationMillis = if (pressed) 120 else LYRIC_SETTLE_MS,
-                        easing = LYRIC_EASING,
-                    ),
+                    animationSpec = if (reduceAnimation) {
+                        snap()
+                    } else {
+                        tween(
+                            durationMillis = if (pressed) 120 else LYRIC_SETTLE_MS,
+                            easing = LYRIC_EASING,
+                        )
+                    },
                     label = "lyricScale",
                 )
                 // Apple's bloom on the line being sung. Fades in and out with
@@ -2325,10 +2349,20 @@ internal fun LyricsPanel(
                         end = if (duet && !alignEnd) DUET_LANE else 0.dp,
                     )
                     .graphicsLayer {
+                        val cascade = cascadeProgress.value
+                        val cascadeEase = if (cascade >= 1f) {
+                            1f
+                        } else {
+                            val visibleOrder = (index - cascadeFirstIndex).coerceIn(0, 7)
+                            val rowStart = visibleOrder * 0.08f
+                            val rowWindow = (1f - rowStart).coerceAtLeast(0.28f)
+                            val t = ((cascade - rowStart) / rowWindow).coerceIn(0f, 1f)
+                            CASCADE_EASING.transform(t)
+                        }
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
-                        alpha = lineAlpha
+                        alpha = lineAlpha * cascadeEase
                         // Held back against the list's own movement: the list
                         // has already taken this row part of the way, so giving
                         // back what it has not earned yet is what leaves it
@@ -2339,7 +2373,7 @@ internal fun LyricsPanel(
                         // Rows with nothing to catch up on never read the clock
                         // at all, so a handover only invalidates the handful of
                         // layers that are actually fanning out.
-                        translationY = if (staggerDelay <= 0f) {
+                        val staggerOffset = if (staggerDelay <= 0f) {
                             0f
                         } else {
                             val elapsed = since.floatValue
@@ -2352,6 +2386,7 @@ internal fun LyricsPanel(
                                 )
                                 )
                         }
+                        translationY = staggerOffset + (1f - cascadeEase) * 20.dp.toPx()
                     }
                     .blur(blur, BlurredEdgeTreatment.Unbounded)
                     .clip(RoundedCornerShape(10.dp))
@@ -2612,8 +2647,15 @@ private fun PanelVoice(
     // (see [LocalPlayerTint]). Faded across the handover rather than cut, so a
     // line warms to white as it is reached and cools as it is left. Lyrics
     // with no timing have no line being sung, and stay white throughout.
+    val panelColors = LocalLyricsPanelColors.current
+    val vibrant = !panelColors.isLight && desktopVibrantChromeEnabled(LocalPlayerChrome.current)
+    val inactiveColor = if (vibrant) {
+        if (LocalChromeSoftened.current) Color(0xFFA8A8A8) else Color(0xFFB0B0B0)
+    } else {
+        panelColors.inactive
+    }
     val color by animateColorAsState(
-        targetValue = if (isActive || !synced) LocalLyricsPanelColors.current.primary else LocalLyricsPanelColors.current.inactive,
+        targetValue = if (isActive || !synced) panelColors.primary else inactiveColor,
         label = "lyricLineColor",
     )
     if (line.isWordSynced && !browsing) {

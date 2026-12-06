@@ -154,12 +154,18 @@ object DesktopCanvasClient {
         // Only cache successful Spotify results. Authentication and Canvas endpoints are
         // external, so a timeout/401/temporary miss must not poison the next retry.
         val key = "spotify|song|${song.videoId}|${title}|${artist}"
+        synchronized(cache) { cache[key]?.artwork }?.let { return it }
         return spotifyGate.withLock {
             synchronized(cache) { cache[key]?.artwork }?.let { return@withLock it }
             val found = withContext(Dispatchers.IO) {
-                runCatching { DesktopSpotifyCanvas.search(title, artist, album) }
-                    .onFailure { DesktopTrackLog.log("canvas: Spotify lookup failed (${it.message})") }
-                    .getOrNull()
+                try {
+                    DesktopSpotifyCanvas.search(title, artist, album)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    DesktopTrackLog.log("canvas: Spotify lookup failed (${failure.message})")
+                    null
+                }
             }?.takeIf {
                 it.source == DesktopCanvasSource.SPOTIFY && it.matches(title, artist, null)
             }

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -11,8 +12,11 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +61,8 @@ import org.jetbrains.compose.resources.stringResource
 private enum class CenteredSlot { Artwork, Controls, Panes, BottomLeft, BottomRight, VolumePopup }
 
 private val CENTERED_MAX_CONTENT_WIDTH = 1200.dp
-private val CENTERED_MAX_ART_SIZE = 520.dp
+private val CENTERED_MAX_ART_SIZE = 500.dp
+private val CENTERED_LYRICS_MAX_WIDTH = 520.dp
 private val CENTERED_MIN_CONTROLS_WIDTH = 280.dp
 
 internal data class CenteredLandscapeGeometry(
@@ -135,7 +141,11 @@ internal fun CenteredLandscapePlayerLayout(
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LandscapePlayerShell(background = background, modifier = modifier) { compact, gutter, reduceMotion, _ ->
+    LandscapePlayerShell(
+        background = background,
+        showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
+        modifier = modifier,
+    ) { compact, gutter, reduceMotion, _ ->
         CenteredLandscapePlayerColumns(
             pane = pane,
             compact = compact,
@@ -202,7 +212,11 @@ internal fun CenteredLandscapePlayerColumns(
     val panelTransition = updateTransition(pane, label = "centeredPlayerPosition")
     val paneFraction by panelTransition.animateFloat(
         transitionSpec = {
-            if (reduceMotion) snap() else tween(360)
+            if (reduceMotion) snap()
+            else tween(
+                durationMillis = 440,
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+            )
         },
         label = "centeredPaneFraction",
     ) { if (it == PlayerPane.Main) 0f else 1f }
@@ -212,11 +226,10 @@ internal fun CenteredLandscapePlayerColumns(
         val height = constraints.maxHeight
         val maxContentPx = CENTERED_MAX_CONTENT_WIDTH.roundToPx()
         val contentWidth = minOf(width, maxContentPx)
-        val leftWidth = contentWidth / 2
-        val rightWidth = contentWidth - leftWidth
-        val inset = gutter.roundToPx().coerceAtMost(minOf(leftWidth, rightWidth) / 2)
+        val mainLeftWidth = contentWidth / 2
+        val inset = gutter.roundToPx().coerceAtMost(mainLeftWidth / 2)
         val cornerInset = (if (compact) 16.dp else 24.dp).roundToPx().coerceAtMost(width / 4)
-        val leftContentWidth = (leftWidth - inset * 2).coerceAtLeast(0)
+        val leftContentWidth = (mainLeftWidth - inset * 2).coerceAtLeast(0)
         val stackGap = (if (compact) 10.dp else 22.dp).roundToPx()
         val controlGap = (if (compact) 4.dp else 10.dp).roundToPx()
         val bottomGap = (if (compact) 8.dp else 16.dp).roundToPx()
@@ -237,7 +250,7 @@ internal fun CenteredLandscapePlayerColumns(
                     )
                 }
             }
-        }.single().measure(Constraints(maxWidth = leftWidth, maxHeight = height))
+        }.single().measure(Constraints(maxWidth = mainLeftWidth, maxHeight = height))
 
         val bottomRight = subcompose(CenteredSlot.BottomRight) {
             Row(
@@ -267,7 +280,7 @@ internal fun CenteredLandscapePlayerColumns(
                     )
                 }
             }
-        }.single().measure(Constraints(maxWidth = rightWidth, maxHeight = height))
+        }.single().measure(Constraints(maxWidth = contentWidth - mainLeftWidth, maxHeight = height))
 
         val bottomBarHeight = maxOf(bottomLeft.height, bottomRight.height)
         val stackAreaHeight = (height - bottomBarHeight - bottomGap).coerceAtLeast(0)
@@ -326,36 +339,62 @@ internal fun CenteredLandscapePlayerColumns(
             Box(Modifier.testTag("landscape-artwork")) { artwork(Modifier.fillMaxSize()) }
         }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
 
+        val rightWidth = (geometry.rightPaneWidth + inset * 2).coerceAtLeast(0)
         val stackBottom = geometry.stackTop + art.height + stackGap + controls.height
         val paneTopPadding = geometry.stackTop.toDp()
         val paneBottomPadding = (height - stackBottom).coerceAtLeast(bottomBarHeight + bottomGap).toDp()
         val rightPane = subcompose(CenteredSlot.Panes) {
-            AnimatedContent(
-                targetState = pane,
-                transitionSpec = {
-                    if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
-                    else fadeIn(tween(180, delayMillis = 180)) togetherWith fadeOut(tween(100))
-                },
-                modifier = Modifier.fillMaxSize(),
-                label = "centeredSidePane",
-            ) { shown ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(
-                            start = inset.toDp(),
-                            end = inset.toDp(),
-                            top = paneTopPadding,
-                            bottom = paneBottomPadding,
-                        )
-                        .testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane")
-                        .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
-                        .then(if (shown == PlayerPane.Lyrics) Modifier.landscapeLyricEdges(fadeBottom = false) else Modifier),
-                ) {
-                    when (shown) {
-                        PlayerPane.Main -> Unit
-                        PlayerPane.Lyrics -> lyricsPane()
-                        PlayerPane.Queue -> queuePane()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .vibrantDiscChrome(
+                        pane == PlayerPane.Lyrics && desktopVibrantChromeEnabled(LocalPlayerChrome.current),
+                    ),
+            ) {
+                AnimatedContent(
+                    targetState = pane,
+                    transitionSpec = {
+                        when {
+                            reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                            targetState == PlayerPane.Lyrics -> fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                            else -> fadeIn(tween(180, delayMillis = 180)) togetherWith fadeOut(tween(100))
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "centeredSidePane",
+                ) { shown ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(
+                                start = inset.toDp(),
+                                end = inset.toDp(),
+                                top = paneTopPadding,
+                                bottom = paneBottomPadding,
+                            ),
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                        Box(
+                            Modifier
+                                .widthIn(max = CENTERED_LYRICS_MAX_WIDTH)
+                                .fillMaxSize()
+                                .testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane")
+                                .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
+                                .then(
+                                    if (shown == PlayerPane.Lyrics) {
+                                        Modifier.landscapeLyricEdges(
+                                            fadeTop = true,
+                                            fadeBottom = true,
+                                        )
+                                    } else Modifier,
+                                ),
+                        ) {
+                            when (shown) {
+                                PlayerPane.Main -> Unit
+                                PlayerPane.Lyrics -> lyricsPane()
+                                PlayerPane.Queue -> queuePane()
+                            }
+                        }
                     }
                 }
             }
@@ -365,15 +404,23 @@ internal fun CenteredLandscapePlayerColumns(
             Box {
                 AnimatedVisibility(
                     visible = volume != null && volumeOpen,
-                    enter = fadeIn(tween(140)),
-                    exit = fadeOut(tween(120)),
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)) + scaleIn(
+                        initialScale = 0.95f,
+                        animationSpec = tween(180),
+                        transformOrigin = TransformOrigin(1f, 1f),
+                    ),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150)) + scaleOut(
+                        targetScale = 0.95f,
+                        animationSpec = tween(150),
+                        transformOrigin = TransformOrigin(1f, 1f),
+                    ),
                 ) {
                     Box(
                         modifier = Modifier
                             .width(236.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                            .background(Color(0xFF1E2028).copy(alpha = 0.78f))
+                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(20.dp))
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                             .testTag("centered-volume-popup"),
                     ) {

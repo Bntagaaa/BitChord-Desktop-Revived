@@ -31,6 +31,8 @@ jobs:
         run: |
           echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
           echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
+          echo "DRIVE_CLIENT_ID=${{ secrets.DRIVE_CLIENT_ID }}" >> local.properties
+          echo "DRIVE_CLIENT_SECRET=${{ secrets.DRIVE_CLIENT_SECRET }}" >> local.properties
 
       - run: chmod +x gradlew
 
@@ -139,6 +141,8 @@ jobs:
         run: |
           echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
           echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
+          echo "DRIVE_CLIENT_ID=${{ secrets.DRIVE_CLIENT_ID }}" >> local.properties
+          echo "DRIVE_CLIENT_SECRET=${{ secrets.DRIVE_CLIENT_SECRET }}" >> local.properties
 
       - name: CMake version
         run: cmake --version
@@ -249,6 +253,8 @@ jobs:
         run: |
           echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
           echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
+          echo "DRIVE_CLIENT_ID=${{ secrets.DRIVE_CLIENT_ID }}" >> local.properties
+          echo "DRIVE_CLIENT_SECRET=${{ secrets.DRIVE_CLIENT_SECRET }}" >> local.properties
 
       - run: chmod +x gradlew
 

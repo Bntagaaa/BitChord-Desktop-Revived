@@ -154,8 +154,18 @@ class CenteredLandscapeLayoutTest {
             val settledControls = onNodeWithTag("centered-stack-controls").getUnclippedBoundsInRoot()
             val lyricsPaneBounds = onNodeWithTag("test-lyrics-pane").getUnclippedBoundsInRoot()
             assertTrue(settledArt.right <= 550.dp, "Settled artwork must sit in the left column")
+            assertEquals(
+                (mainArt.right - mainArt.left).value,
+                (settledArt.right - settledArt.left).value,
+                1f,
+                "Artwork keeps its full size while shifting left",
+            )
             onNodeWithTag("centered-lyric-strip").assertDoesNotExist()
             onNodeWithTag("test-lyrics-pane").assertIsDisplayed()
+            assertTrue(
+                lyricsPaneBounds.right - lyricsPaneBounds.left >= settledArt.right - settledArt.left - 1.dp,
+                "Lyrics pane stays balanced beside the left artwork stack",
+            )
             assertEquals(settledArt.top.value, lyricsPaneBounds.top.value, 2f)
             assertEquals(settledControls.bottom.value, lyricsPaneBounds.bottom.value, 2f)
 

@@ -139,6 +139,25 @@ class DesktopAudioDecoderTest {
         decoder.close()
     }
 
+    @Test
+    fun `repeated open read and close cycles clean up native resources cleanly`() {
+        val file = tone(seconds = 0.2, rate = 44_100, hz = 440.0)
+        repeat(15) {
+            val decoder = DesktopAudioDecoder()
+            decoder.open(
+                file.absolutePath,
+                requested = DesktopPcmFormat(44_100, 2, bytesPerSample = 4, isFloat = true),
+            ).getOrThrow()
+            try {
+                assertNotNull(decoder.readSamples())
+            } finally {
+                decoder.close()
+            }
+            // Calling close() twice must remain idempotent.
+            decoder.close()
+        }
+    }
+
     private fun DesktopAudioDecoder.readAll(): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         while (true) {

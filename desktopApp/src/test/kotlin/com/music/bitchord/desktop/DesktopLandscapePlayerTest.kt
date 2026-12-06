@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /** Exercise the real slot contents; a one-box control placeholder missed the overlap. */
 @OptIn(ExperimentalTestApi::class)
@@ -46,7 +47,10 @@ class DesktopLandscapePlayerTest {
 
     private fun verify(width: Int, height: Int, density: Float = 1f, reduceBlur: Boolean = true,
         verifyTrackChange: Boolean = false, verifyScroll: Boolean = true, verifyOutputMenu: Boolean = false,
-        verifyBestPart: Boolean = false) = runDesktopComposeUiTest(width = width, height = height) {
+        verifyBestPart: Boolean = false) = kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
+        val uiTest = createDesktopComposeUiTest(width = width, height = height)
+        uiTest.runTest {
+            with(uiTest) {
         mainClock.autoAdvance = false
         val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
         val host = object : PlayerHost by DesktopPlayerHost {
@@ -74,7 +78,10 @@ class DesktopLandscapePlayerTest {
         val index = mutableStateOf(0)
         val bestPartSeeks = mutableListOf<Long>()
         val playhead = PlaybackPosition().apply { report(28_000) }
+        val previousOpenConnect = DesktopPlayerHost.onOpenConnect
+        var openedConnect = 0
         try {
+            if (verifyOutputMenu) DesktopPlayerHost.onOpenConnect = { openedConnect++ }
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(density, 1f)) {
                     if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
@@ -137,7 +144,7 @@ class DesktopLandscapePlayerTest {
                 mainClock.advanceTimeBy(500)
                 button.assertDoesNotExist()
                 runOnIdle { assertEquals(listOf(90_000L), bestPartSeeks) }
-                return@runDesktopComposeUiTest
+                return@runTest
             }
             if (verifyOutputMenu) {
                 val title = DesktopStrings["audio_output", "Audio output"]
@@ -146,7 +153,7 @@ class DesktopLandscapePlayerTest {
                     hasText(DesktopStrings["d_system_default", "System default"]) and
                         SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected),
                 )
-                val pipeline = onNodeWithText("Audio pipeline", ignoreCase = true)
+                val crossControl = onNodeWithText(DesktopSettingsPage.CONNECT.title)
                 val triggers = listOf(
                     "expanded" to onNodeWithContentDescription(title),
                     "expanded-caption" to onNodeWithTag("player-output-caption"),
@@ -158,14 +165,22 @@ class DesktopLandscapePlayerTest {
                     val bounds = menu.getUnclippedBoundsInRoot()
                     assertTrue(bounds.bottom < anchor.top, "Expanded output menu should open above its trigger: $bounds vs $anchor")
                     defaultOutput.assertIsDisplayed()
-                    pipeline.assertExists()
+                    crossControl.assertIsDisplayed()
                     assertEquals(1, onAllNodes(isRoot()).fetchSemanticsNodes().size, "The menu must stay in the player window")
                     saveLandscapePlayerScreenshot(onRoot().captureToImage(), "audio-output-$variant.png")
                     menu.performKeyInput { pressKey(Key.Escape) }
                     mainClock.advanceTimeBy(240)
                     menu.assertDoesNotExist()
                 }
-                return@runDesktopComposeUiTest
+                // Cross Control replaces the old diagnostics row in the compact route picker.
+                // Its shortcut must dismiss the portal and invoke the settings action.
+                triggers.first().second.performMouseInput { click(center) }
+                mainClock.advanceTimeBy(320)
+                crossControl.assertIsDisplayed().performClick()
+                mainClock.advanceTimeBy(240)
+                menu.assertDoesNotExist()
+                runOnIdle { assertEquals(1, openedConnect) }
+                return@runTest
             }
             val artwork = onNodeWithTag("landscape-artwork").getUnclippedBoundsInRoot()
             val header = onNodeWithTag("landscape-track-header").getUnclippedBoundsInRoot()
@@ -243,7 +258,7 @@ class DesktopLandscapePlayerTest {
                 onNodeWithText("Landscape Track A").assertDoesNotExist()
                 onNodeWithText("Test Artist").assertDoesNotExist()
                 assertEquals(viewport, onNodeWithTag("landscape-lyrics-viewport").getUnclippedBoundsInRoot())
-                return@runDesktopComposeUiTest
+                return@runTest
             }
 
             onNodeWithTag("landscape-lyrics-frame").performMouseInput { enter(center) }
@@ -333,17 +348,39 @@ class DesktopLandscapePlayerTest {
             runOnIdle { mounted.value = false; DesktopWindowMode.exit() }
             waitForIdle()
             PlayerPlatform.install(DesktopPlayerHost)
+            if (verifyOutputMenu) DesktopPlayerHost.onOpenConnect = previousOpenConnect
             previewArtwork?.delete()
+        }
+            }
         }
     }
 }
 
-internal fun saveLandscapePlayerScreenshot(bitmap: androidx.compose.ui.graphics.ImageBitmap, name: String) {
-    val pixels = bitmap.toPixelMap()
-    val output = java.awt.image.BufferedImage(bitmap.width, bitmap.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-    val argb = IntArray(bitmap.width * bitmap.height) {
-        pixels[it % bitmap.width, it / bitmap.width].toArgb()
+@OptIn(ExperimentalTestApi::class)
+private fun createDesktopComposeUiTest(width: Int, height: Int): DesktopComposeUiTest {
+    val ctor = DesktopComposeUiTest::class.java.constructors.first {
+        it.parameterCount >= 8 &&
+            it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+            it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+            it.parameterTypes[it.parameterCount - 2] == Int::class.javaPrimitiveType
     }
+    val args = arrayOfNulls<Any?>(ctor.parameterCount)
+    args[0] = width
+    args[1] = height
+    args[2] = null
+    args[3] = null
+    args[4] = 0L
+    args[5] = null
+    if (ctor.parameterCount >= 9) args[6] = false
+    args[ctor.parameterCount - 2] = 0b1111100
+    args[ctor.parameterCount - 1] = null
+    return ctor.newInstance(*args) as DesktopComposeUiTest
+}
+
+internal fun saveLandscapePlayerScreenshot(bitmap: androidx.compose.ui.graphics.ImageBitmap, name: String) {
+    val output = java.awt.image.BufferedImage(bitmap.width, bitmap.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+    val argb = IntArray(bitmap.width * bitmap.height)
+    bitmap.readPixels(argb)
     output.setRGB(0, 0, bitmap.width, bitmap.height, argb, 0, bitmap.width)
     val target = java.io.File("build/reports/landscape-player/$name")
     target.parentFile.mkdirs()

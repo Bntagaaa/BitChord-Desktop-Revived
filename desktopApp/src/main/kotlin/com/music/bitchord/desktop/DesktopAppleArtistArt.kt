@@ -15,7 +15,16 @@ import kotlinx.serialization.json.intOrNull
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.text.Normalizer
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+data class DesktopAppleAlbumInfo(
+    val releaseDate: String?,
+    val copyright: String?,
+    val genre: String?,
+)
 
 /**
  * The header Apple Music's artist page draws: a still, the looping clip that replaces it, the
@@ -66,6 +75,59 @@ internal object DesktopAppleArtistArtRepository {
 
     fun isSettled(artistName: String): Boolean =
         synchronized(cache) { cache[artistName.key()]?.reusable() == true }
+
+    private val albumCache = LinkedHashMap<String, DesktopAppleAlbumInfo?>()
+
+    suspend fun albumInfoFor(album: String, artist: String): DesktopAppleAlbumInfo? {
+        val albumKey = album.key()
+        if (albumKey.isEmpty()) return null
+        val artistKey = artist.key()
+        val cacheKey = "$artistKey|$albumKey"
+        synchronized(albumCache) {
+            if (albumCache.containsKey(cacheKey)) return albumCache[cacheKey]
+        }
+        val info = withContext(Dispatchers.IO) {
+            runCatching { lookupAlbumInfo(album, artist, albumKey, artistKey) }.getOrNull()
+        }
+        synchronized(albumCache) { albumCache[cacheKey] = info }
+        return info
+    }
+
+    private fun lookupAlbumInfo(
+        album: String,
+        artist: String,
+        albumKey: String,
+        artistKey: String,
+    ): DesktopAppleAlbumInfo? {
+        val query = if (artist.isNotBlank()) "$artist $album" else album
+        val raw = canvasGet(
+            "https://itunes.apple.com/search?term=" +
+                URLEncoder.encode(query, StandardCharsets.UTF_8) +
+                "&entity=album&limit=8",
+        ) ?: return null
+        val results = (json.parseToJsonElement(raw) as? JsonObject)?.get("results") as? JsonArray
+            ?: return null
+        val match = results.asSequence()
+            .mapNotNull { it as? JsonObject }
+            .firstOrNull { hit ->
+                val hitAlbum = hit.text("collectionName")?.key().orEmpty()
+                val hitArtist = hit.text("artistName")?.key().orEmpty()
+                val albumMatches = hitAlbum == albumKey || hitAlbum.contains(albumKey) || albumKey.contains(hitAlbum)
+                val artistMatches = artistKey.isEmpty() || hitArtist == artistKey || hitArtist.contains(artistKey) || artistKey.contains(hitArtist)
+                albumMatches && artistMatches
+            } ?: results.firstOrNull() as? JsonObject ?: return null
+
+        val formattedDate = match.text("releaseDate")?.let(::formatIsoReleaseDate)
+        val copyright = match.text("copyright")?.takeIf { it.isNotBlank() }
+        val genre = match.text("primaryGenreName")?.takeIf { it.isNotBlank() }
+        if (formattedDate == null && copyright == null && genre == null) return null
+        return DesktopAppleAlbumInfo(releaseDate = formattedDate, copyright = copyright, genre = genre)
+    }
+
+    private fun formatIsoReleaseDate(iso: String): String? = runCatching {
+        val date = Instant.parse(iso).atZone(ZoneOffset.UTC).toLocalDate()
+        DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH).format(date)
+    }.getOrNull()
 
     suspend fun artFor(artistName: String): DesktopAppleArtistArt? {
         val key = artistName.key()

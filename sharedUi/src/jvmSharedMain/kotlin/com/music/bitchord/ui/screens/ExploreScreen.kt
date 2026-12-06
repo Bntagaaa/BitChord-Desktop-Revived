@@ -51,7 +51,10 @@ import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.ShimmerBox
 import com.music.bitchord.ui.components.feedSkeleton
@@ -83,7 +86,9 @@ fun ExploreScreen(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val compactHeadings = LocalDesktopCompactHeadings.current
-            val columns = moodColumns(maxWidth)
+            val gutter = if (compactHeadings) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+            val spacing = if (compactHeadings) DESKTOP_SHELF_SPACING else MOOD_SPACING
+            val columns = if (compactHeadings) desktopShelfCardCount(maxWidth) else moodColumns(maxWidth, gutter)
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -99,8 +104,8 @@ fun ExploreScreen(
                             // 14dp under the title, the same gap Library leaves
                             // above its first card (8dp title + 6dp Replay row).
                             modifier = Modifier.padding(
-                                start = PAGE_GUTTER,
-                                end = PAGE_GUTTER,
+                                start = gutter,
+                                end = gutter,
                                 top = 8.dp,
                                 bottom = 14.dp,
                             ),
@@ -108,7 +113,7 @@ fun ExploreScreen(
                     }
                 }
                 when (state) {
-                    UiState.Loading -> item { ExploreSkeletonRows(columns) }
+                    UiState.Loading -> item { ExploreSkeletonRows(columns, gutter, spacing) }
                     is UiState.Error -> item {
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                     }
@@ -122,8 +127,8 @@ fun ExploreScreen(
                                         fontWeight = if (compactHeadings) FontWeight.Bold else FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onBackground,
                                         modifier = Modifier.padding(
-                                            start = PAGE_GUTTER,
-                                            end = PAGE_GUTTER,
+                                            start = gutter,
+                                            end = gutter,
                                             top = 14.dp,
                                             bottom = 10.dp,
                                         ),
@@ -136,7 +141,7 @@ fun ExploreScreen(
                                     rows,
                                     key = { row -> "${section.title}:${row.first().browseId}|${row.first().params}" },
                                 ) { row ->
-                                    MoodGenreRow(row = row, columns = columns, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
+                                    MoodGenreRow(row = row, columns = columns, gutter = gutter, spacing = spacing, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
                                 }
                             }
                         } else {
@@ -145,7 +150,7 @@ fun ExploreScreen(
                                 .distinctBy { it.browseId to it.params }
                                 .chunked(columns)
                             items(rows, key = { row -> row.first().let { "${it.browseId}|${it.params}" } }) { row ->
-                                MoodGenreRow(row = row, columns = columns, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
+                                MoodGenreRow(row = row, columns = columns, gutter = gutter, spacing = spacing, onCategoryClick = onCategoryClick, useOldCards = useOldCards)
                             }
                         }
                     }
@@ -159,14 +164,16 @@ fun ExploreScreen(
 private fun MoodGenreRow(
     row: List<MoodGenre>,
     columns: Int,
+    gutter: Dp,
+    spacing: Dp,
     onCategoryClick: (MoodGenre) -> Unit,
     useOldCards: Boolean,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(MOOD_SPACING),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
         modifier = Modifier
-            .padding(horizontal = PAGE_GUTTER)
-            .padding(bottom = MOOD_SPACING),
+            .padding(horizontal = gutter)
+            .padding(bottom = spacing),
     ) {
         row.forEach { item ->
             MoodGenreCard(
@@ -408,18 +415,18 @@ private val MOOD_MIN_CARD_WIDTH = 220.dp
 
 private const val MOOD_MAX_COLUMNS = 6
 
-private fun moodColumns(available: Dp): Int {
-    val row = available - PAGE_GUTTER * 2
+private fun moodColumns(available: Dp, gutter: Dp = PAGE_GUTTER): Int {
+    val row = available - gutter * 2
     return ((row + MOOD_SPACING) / (MOOD_MIN_CARD_WIDTH + MOOD_SPACING)).toInt().coerceIn(2, MOOD_MAX_COLUMNS)
 }
 
 @Composable
-private fun ExploreSkeletonRows(columns: Int) {
-    Column(Modifier.padding(horizontal = PAGE_GUTTER)) {
+private fun ExploreSkeletonRows(columns: Int, gutter: Dp = PAGE_GUTTER, spacing: Dp = MOOD_SPACING) {
+    Column(Modifier.padding(horizontal = gutter)) {
         repeat(6) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(MOOD_SPACING),
-                modifier = Modifier.padding(bottom = MOOD_SPACING),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                modifier = Modifier.padding(bottom = spacing),
             ) {
                 repeat(columns) {
                     ShimmerBox(Modifier.weight(1f).aspectRatio(MOOD_CARD_ASPECT), MOOD_CARD_SHAPE)
@@ -441,6 +448,7 @@ fun MoodGenrePlaylistsScreen(
     modifier: Modifier = Modifier,
 ) {
     val compactHeadings = LocalDesktopCompactHeadings.current
+    val gutter = if (compactHeadings) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
@@ -454,7 +462,7 @@ fun MoodGenrePlaylistsScreen(
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = gutter, vertical = 8.dp),
             )
         }
         when (state) {

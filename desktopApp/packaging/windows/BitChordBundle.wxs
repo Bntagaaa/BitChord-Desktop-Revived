@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:bal="http://schemas.microsoft.com/wix/BalExtension">
+  <!-- Standard WiX Burn bootstrapper wrapping the exact released BitChord MSI.
+       Burn caches the MSI in %LOCALAPPDATA%\Package Cache (outside the install
+       root) so Windows Installer repair and future major upgrades never lose
+       their original source package, without custom PE overlays or PowerShell
+       preflight execution inside setup.exe. -->
+  <Bundle
+      Name="BitChord"
+      Version="$(var.ProductVersion)"
+      Manufacturer="BitChord contributors"
+      UpgradeCode="c4d7a182-9e53-4b6f-a821-7d3e9f4b2c15"
+      IconSourceFile="$(var.IconPath)"
+      Copyright="Copyright (c) 2026 BitChord contributors"
+      AboutUrl="https://github.com/Bntagaaa/BitChord-Desktop-Revived"
+      DisableModify="yes">
+    <BootstrapperApplicationRef Id="WixStandardBootstrapperApplication.HyperlinkLicense">
+      <bal:WixStandardBootstrapperApplication
+          LicenseUrl=""
+          SuppressOptionsUI="yes" />
+    </BootstrapperApplicationRef>
+
+    <Chain>
+      <MsiPackage
+          Id="BitChordMsi"
+          SourceFile="$(var.MsiPath)"
+          Name="BitChord.msi"
+          Compressed="yes"
+          Cache="yes"
+          Visible="no"
+          Vital="yes"
+          ForcePerMachine="no" />
+    </Chain>
+  </Bundle>
+</Wix>

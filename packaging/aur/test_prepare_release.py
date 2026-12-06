@@ -38,6 +38,26 @@ class PrepareReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Expected built Debian artifact"):
                 prepare_release.prepare("1.8.9", file)
 
+    def test_hotfix_version_normalizes_arch_pkgver_without_hyphens(self):
+        with tempfile.TemporaryDirectory() as dirname:
+            root = Path(dirname)
+            recipe = root / "PKGBUILD"
+            recipe.write_text(BASE_RECIPE, encoding="utf-8")
+            file = root / "BitChord-1.10.3-Hotfix-linux-amd64.deb"
+            file.write_bytes(b"hotfix deb payload")
+            expected_sha = hashlib.sha256(file.read_bytes()).hexdigest()
+
+            with patch.object(prepare_release, "PKGBUILD", recipe):
+                cached, sha = prepare_release.prepare("1.10.3-Hotfix", file)
+
+            self.assertEqual(expected_sha, sha)
+            self.assertEqual(root / "bitchord-desktop-revived-bin-1.10.3.hotfix1.deb", cached)
+            updated = recipe.read_text(encoding="utf-8")
+            self.assertIn("pkgver=1.10.3.hotfix1", updated)
+            self.assertIn('_deb="BitChord-1.10.3-Hotfix-linux-amd64.deb"', updated)
+            self.assertIn('source=("${_localdeb}::${url}/releases/download/v1.10.3-Hotfix/${_deb}")', updated)
+            self.assertIn(f"sha256sums=('{expected_sha}')", updated)
+
     def test_rejects_invalid_release_version(self):
         with self.assertRaisesRegex(ValueError, "MAJOR.MINOR.PATCH"):
             prepare_release.prepare("1.8.9;echo unsafe", Path("irrelevant.deb"))

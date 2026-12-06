@@ -175,6 +175,7 @@ private val NoCast = MutableStateFlow(CastUi())
 private val DefaultHideStatusBar = MutableStateFlow(false)
 private val DefaultPlayerLayout = MutableStateFlow(PlayerLayout.CLASSIC)
 private val DefaultPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
+private val DefaultDisableBlendEffects = MutableStateFlow(false)
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 
 /** Final calibrated desktop menu glass: fixed 47% tint and 35 dp blur.
@@ -296,6 +297,7 @@ interface PlayerSettingsSource {
     val prioritizeSpotifyCanvas: StateFlow<Boolean>
     val reduceAnimation: StateFlow<Boolean>
     val reduceDynamicBlur: StateFlow<Boolean>
+    val disableBlendEffects: StateFlow<Boolean> get() = DefaultDisableBlendEffects
     val showNerdStats: StateFlow<Boolean>
     val smartAnalysis: StateFlow<SmartAnalysis>
     /**

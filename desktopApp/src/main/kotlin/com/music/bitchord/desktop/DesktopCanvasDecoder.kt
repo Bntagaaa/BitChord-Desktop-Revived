@@ -153,7 +153,10 @@ internal class DesktopCanvasDecoder(
         }
         val status = try {
             avformat_open_input(opened, openTarget, null, options)
-        } finally { av_dict_free(options) }
+        } finally {
+            av_dict_free(options)
+            options.deallocate()
+        }
         if (status < 0 && windowed && wrapper?.source?.unsupportedRange == true) {
             close()
             readDeadline = System.nanoTime() + IO_TIMEOUT_NANOS
@@ -195,7 +198,8 @@ internal class DesktopCanvasDecoder(
         codec = context
         check(avcodec_parameters_to_context(context, parameters) >= 0) { "bad codec parameters" }
         if (!loopAtEnd) {
-            context.thread_count(Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
+            // Cap frame-threading to 4 so high-core machines do not retain 6 full-res reference frames.
+            context.thread_count(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
             context.thread_type(AVCodecContext.FF_THREAD_FRAME or AVCodecContext.FF_THREAD_SLICE)
         } else if (maxOf(parameters.width(), parameters.height()) > maxEdge) {
             // Two frame threads parallelize single-slice H.264 >540p clips with minimal buffer RAM.

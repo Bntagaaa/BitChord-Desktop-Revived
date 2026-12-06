@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Size
 import com.music.bitchord.ui.LocalDesktopPresentationVisible
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -70,10 +71,15 @@ internal fun DesktopMotionArtwork(
     contentScale: ContentScale,
     publishBackdrop: Boolean,
     trackViewport: Boolean = false,
+    onVideoSize: ((Size) -> Unit)? = null,
 ) {
     var inViewport by remember(source) { mutableStateOf(!trackViewport) }
     val presentation = rememberMotionPresentation(source, playing, inViewport)
     val size by remember(presentation) { derivedStateOf { presentation.latest?.size } }
+    val latestOnVideoSize by rememberUpdatedState(onVideoSize)
+    LaunchedEffect(size) {
+        size?.let { latestOnVideoSize?.invoke(it) }
+    }
     val owner = remember(source) { Any() }
     val hasFrame = size != null
     LaunchedEffect(owner, publishBackdrop, hasFrame) {
