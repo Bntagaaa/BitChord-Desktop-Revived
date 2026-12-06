@@ -136,7 +136,7 @@ internal fun DesktopAudioPipelineDialog(
                 PipelineRow(
                     DesktopStrings["pipeline_pcm_format", "PCM format"],
                     when {
-                        pipeline.outputIsFloat == true -> "32-bit float"
+                        pipeline.outputIsFloat == true -> if (pipeline.outputValidBits == 64) "64-bit float" else "32-bit float"
                         pipeline.outputValidBits != null && pipeline.outputValidBits > 0 ->
                             "${pipeline.outputValidBits}-bit PCM"
                         pipeline.outputBytesPerSample != null -> "${pipeline.outputBytesPerSample * 8}-bit PCM"

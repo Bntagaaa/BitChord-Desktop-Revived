@@ -23,7 +23,9 @@ internal data class NativeNegotiatedFormat(
     fun toPcmFormat(): DesktopPcmFormat = DesktopPcmFormat(
         sampleRate = sampleRate,
         channels = channels,
-        bytesPerSample = if (isFloat) 4 else (validBits / 8).coerceIn(2, 4),
+        // Native JNI write returns `pushed_samples * container_bytes`, which differs from
+        // `validBits / 8` for padded 24-in-32 / 16..20-in-32 and 64-bit float streams.
+        bytesPerSample = containerBytes.coerceAtLeast(1),
         isFloat = isFloat,
         bitDepth = validBits.takeIf { !isFloat && it > 0 },
     )

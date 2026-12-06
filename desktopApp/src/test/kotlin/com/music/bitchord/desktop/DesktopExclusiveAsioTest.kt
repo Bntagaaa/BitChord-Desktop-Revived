@@ -47,10 +47,33 @@ class DesktopExclusiveAsioTest {
         return DesktopStream(file.absolutePath)
     }
 
+    private fun toneWav24(seconds: Int = 8, rate: Int = 48_000): DesktopStream {
+        val frames = rate * seconds
+        val pcm = ByteArray(frames * 6)
+        // 24-bit signed value ~0.35 full scale
+        val sample24 = 2_900_000
+        val b0 = (sample24 and 0xFF).toByte()
+        val b1 = ((sample24 ushr 8) and 0xFF).toByte()
+        val b2 = ((sample24 ushr 16) and 0xFF).toByte()
+        var i = 0
+        while (i < pcm.size) {
+            pcm[i] = b0; pcm[i + 1] = b1; pcm[i + 2] = b2
+            pcm[i + 3] = b0; pcm[i + 4] = b1; pcm[i + 5] = b2
+            i += 6
+        }
+        val wav = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(36 + pcm.size); put("WAVEfmt ".toByteArray())
+            putInt(16); putShort(1); putShort(2); putInt(rate); putInt(rate * 6)
+            putShort(6); putShort(24); put("data".toByteArray()); putInt(pcm.size); put(pcm)
+        }.array()
+        val file = File.createTempFile("bitchord-excl24-", ".wav").also { files += it; it.writeBytes(wav) }
+        return DesktopStream(file.absolutePath)
+    }
+
     private class MockExclusiveOutput(
         var mode: DesktopOutputMode = DesktopOutputMode.WASAPI_EXCLUSIVE,
     ) : DesktopAudioOutput {
-        override var format = DesktopPcmFormat(44100, 2, 3, isFloat = false, bitDepth = 24)
+        override var format = DesktopPcmFormat(44100, 2, 4, isFloat = false, bitDepth = 24)
         @Volatile override var gain = 1f
         @Volatile override var isOpen = false
         override val deviceName = "Mock DAC (Exclusive)"
@@ -76,8 +99,8 @@ class DesktopExclusiveAsioTest {
                 sampleRateHz = format.sampleRate,
                 channels = format.channels,
                 validBits = format.bitDepth ?: 24,
-                containerBytes = 4,
-                isFloat = false,
+                containerBytes = format.bytesPerSample,
+                isFloat = format.isFloat,
                 bufferFrames = 1920,
                 bufferMs = 40,
                 ringMs = 125,
@@ -98,7 +121,8 @@ class DesktopExclusiveAsioTest {
         override fun open(requested: DesktopPcmFormat): Result<DesktopPcmFormat> {
             generation++
             openCount++
-            format = requested.copy(bytesPerSample = 3, isFloat = false, bitDepth = requested.bitDepth ?: 24)
+            val containerBytes = if (DesktopAudioOutputSettings.currentMode().isExclusiveHardware) 4 else requested.bytesPerSample
+            format = requested.copy(bytesPerSample = containerBytes, isFloat = false, bitDepth = requested.bitDepth ?: 24)
             isOpen = true
             return Result.success(format)
         }
@@ -113,10 +137,8 @@ class DesktopExclusiveAsioTest {
             Thread.sleep(5)
             frames += (count / format.channels.coerceAtLeast(1)).toLong()
             writes++
-            return count * format.containerBytesOrDefault()
+            return count * format.bytesPerSample.coerceAtLeast(2)
         }
-
-        private fun DesktopPcmFormat.containerBytesOrDefault() = bytesPerSample.coerceAtLeast(2)
 
         override fun framesPlayed(): Long = frames
         override fun pause() {}
@@ -344,7 +366,8 @@ class DesktopExclusiveAsioTest {
         assertTrue(DesktopWindowsNativeAudio.lastError().isNotBlank())
         assertFalse(DesktopWindowsNativeAudio.isOpen())
 
-        // On hosts with active physical/virtual WASAPI endpoints that permit exclusive mode, run full E2E playback.
+        // On hosts with active physical/virtual WASAPI endpoints that permit exclusive mode, run full E2E playback
+        // through writePcmFully with 8192-sample blocks (32768 bytes when containerBytes == 4).
         if (wasapi.isNotEmpty()) {
             val prep = DesktopWindowsNativeAudio.prepare(
                 mode = DesktopOutputMode.WASAPI_EXCLUSIVE,
@@ -357,17 +380,25 @@ class DesktopExclusiveAsioTest {
             )
             if (prep.isSuccess) {
                 val neg = prep.getOrThrow()
+                val pcmFmt = neg.toPcmFormat()
                 assertEquals(DesktopOutputMode.WASAPI_EXCLUSIVE, neg.mode)
+                assertEquals(neg.containerBytes, pcmFmt.bytesPerSample)
                 assertTrue(neg.sampleRate > 0)
                 assertTrue(DesktopWindowsNativeAudio.isOpen())
 
-                val frames = neg.sampleRate / 3
-                val samples = FloatArray(frames * neg.channels) { idx ->
+                val block = FloatArray(8192) { idx ->
                     val f = idx / neg.channels
                     0.001f * kotlin.math.sin(2.0 * Math.PI * 440.0 * f / neg.sampleRate).toFloat()
                 }
-                val writtenBytes = DesktopWindowsNativeAudio.write(samples, samples.size, 1.0f)
-                assertTrue(writtenBytes > 0)
+                val writtenBytes = writePcmFully(
+                    samples = block,
+                    count = block.size,
+                    channels = pcmFmt.channels,
+                    bytesPerSample = pcmFmt.bytesPerSample,
+                    write = { s, n -> DesktopWindowsNativeAudio.write(s, n, 1.0f) },
+                    accepted = {},
+                )
+                assertEquals(block.size * neg.containerBytes, writtenBytes)
                 Thread.sleep(250)
                 assertTrue(DesktopWindowsNativeAudio.framesPlayed() > 0L)
 
@@ -380,7 +411,8 @@ class DesktopExclusiveAsioTest {
             }
         }
 
-        // On hosts with ASIO drivers installed, probe each cleanly (skipping drivers whose USB hardware is unplugged).
+        // On hosts with ASIO drivers installed, probe each cleanly and write 8192-sample blocks via writePcmFully
+        // (regression guard for 24-in-32 container stride = 32768 bytes).
         for (driver in asio) {
             val prep = DesktopWindowsNativeAudio.prepare(
                 mode = DesktopOutputMode.ASIO,
@@ -393,17 +425,192 @@ class DesktopExclusiveAsioTest {
             )
             if (prep.isSuccess) {
                 val neg = prep.getOrThrow()
-                val frames = neg.sampleRate / 4
-                val samples = FloatArray(frames * neg.channels) { idx ->
+                val pcmFmt = neg.toPcmFormat()
+                assertEquals(neg.containerBytes, pcmFmt.bytesPerSample)
+                val block = FloatArray(8192) { idx ->
                     val f = idx / neg.channels
                     0.001f * kotlin.math.sin(2.0 * Math.PI * 440.0 * f / neg.sampleRate).toFloat()
                 }
-                DesktopWindowsNativeAudio.write(samples, samples.size, 1.0f)
+                val writtenBytes = writePcmFully(
+                    samples = block,
+                    count = block.size,
+                    channels = pcmFmt.channels,
+                    bytesPerSample = pcmFmt.bytesPerSample,
+                    write = { s, n -> DesktopWindowsNativeAudio.write(s, n, 1.0f) },
+                    accepted = {},
+                )
+                assertEquals(block.size * neg.containerBytes, writtenBytes)
                 DesktopWindowsNativeAudio.start()
                 Thread.sleep(250)
                 DesktopWindowsNativeAudio.close()
                 assertFalse(DesktopWindowsNativeAudio.isOpen())
             }
+        }
+    }
+
+    @Test
+    fun `native negotiated container bytes match writePcmFully across padded ASIO and exclusive formats`() {
+        val cases = listOf(
+            Triple(16, 2, false) to "I16",
+            Triple(24, 3, false) to "I24 packed",
+            Triple(24, 4, false) to "I24In32 / ASIO Int32LSB24",
+            Triple(20, 4, false) to "ASIO Int32LSB20",
+            Triple(18, 4, false) to "ASIO Int32LSB18",
+            Triple(16, 4, false) to "ASIO Int32LSB16",
+            Triple(32, 4, true) to "F32",
+            Triple(64, 8, true) to "ASIO Float64",
+        )
+        val block = FloatArray(8192) { 0.001f }
+        for ((spec, label) in cases) {
+            val (validBits, containerBytes, isFloat) = spec
+            val neg = NativeNegotiatedFormat(
+                mode = DesktopOutputMode.ASIO,
+                deviceId = "mock",
+                deviceName = label,
+                sampleRate = 48_000,
+                channels = 2,
+                validBits = validBits,
+                containerBytes = containerBytes,
+                isFloat = isFloat,
+                bufferFrames = 512,
+                bufferMs = 10,
+                ringMs = 125,
+                formatLabel = if (isFloat) "$validBits-bit float" else "$validBits-bit",
+            )
+            val fmt = neg.toPcmFormat()
+            assertEquals(containerBytes, fmt.bytesPerSample, "container stride mismatch for $label")
+            var framesAccepted = 0
+            val written = writePcmFully(
+                samples = block,
+                count = block.size,
+                channels = fmt.channels,
+                bytesPerSample = fmt.bytesPerSample,
+                write = { _, sampleCount -> sampleCount * containerBytes },
+                accepted = { framesAccepted += it },
+            )
+            assertEquals(block.size * containerBytes, written, "byte count mismatch for $label")
+            assertEquals(block.size / 2, framesAccepted, "frame count mismatch for $label")
+        }
+    }
+
+    @Test
+    fun `switching between shared wasapi and asio keeps sink format synchronized with container writes`() {
+        if (!DesktopPlatform.isWindows) return
+        val sink = DesktopAudioSink()
+        val prevAsioId = DesktopAudioOutputSettings.asioDevice.value
+        val prevAsioName = DesktopAudioOutputSettings.selectedAsioLabel()
+        try {
+            val sharedReq = DesktopPcmFormat(48_000, 2, 2, isFloat = false, bitDepth = 16)
+            val block = FloatArray(8192) { 0.0005f }
+
+            fun exerciseCurrentSink(label: String) {
+                val ch = sink.format.channels.coerceAtLeast(1)
+                val count = block.size - (block.size % ch)
+                var frames = 0
+                val written = writePcmFully(
+                    samples = block,
+                    count = count,
+                    channels = ch,
+                    bytesPerSample = sink.format.bytesPerSample,
+                    write = sink::write,
+                    accepted = { frames += it },
+                )
+                assertEquals(count * sink.format.bytesPerSample, written, "PCM write mismatch after $label")
+                assertEquals(count / ch, frames, "Frame count mismatch after $label")
+            }
+
+            DesktopAudioOutputSettings.selectMode(DesktopOutputMode.SHARED)
+            if (sink.open(sharedReq).isSuccess) exerciseCurrentSink("SHARED initial")
+
+            DesktopAudioOutputSettings.selectMode(DesktopOutputMode.WASAPI_EXCLUSIVE)
+            if (sink.open(sharedReq.copy(bitDepth = 24)).isSuccess) exerciseCurrentSink("WASAPI_EXCLUSIVE 24-bit")
+
+            val drivers = DesktopWindowsNativeAudio.asioDrivers()
+            if (drivers.isEmpty()) {
+                DesktopAudioOutputSettings.selectMode(DesktopOutputMode.ASIO)
+                if (sink.open(sharedReq.copy(bitDepth = 24)).isSuccess) exerciseCurrentSink("ASIO default")
+            } else {
+                for (driver in drivers) {
+                    DesktopAudioOutputSettings.selectAsioDevice(driver.id, driver.name)
+                    DesktopAudioOutputSettings.selectMode(DesktopOutputMode.ASIO)
+                    if (sink.open(sharedReq.copy(bitDepth = 24)).isSuccess) {
+                        exerciseCurrentSink("ASIO ${driver.name}")
+                    }
+                    DesktopAudioOutputSettings.selectMode(DesktopOutputMode.SHARED)
+                    if (sink.open(sharedReq).isSuccess) {
+                        exerciseCurrentSink("SHARED after ${driver.name}")
+                    }
+                }
+            }
+        } finally {
+            sink.close()
+            DesktopAudioOutputSettings.selectAsioDevice(prevAsioId, prevAsioName)
+        }
+    }
+
+    @Test
+    fun `live playback engine switches between shared exclusive and asio without interrupting PCM writes`() {
+        if (!DesktopPlatform.isWindows) return
+        val stream = toneWav24(seconds = 8, rate = 48_000)
+        val realSink = DesktopAudioSink()
+        val notices = CopyOnWriteArrayList<String>()
+        val prevAsioId = DesktopAudioOutputSettings.asioDevice.value
+        val prevAsioName = DesktopAudioOutputSettings.selectedAsioLabel()
+        val engine = DesktopPlaybackEngine(
+            onEnded = {},
+            onCrossfaded = {},
+            sink = realSink,
+            onNotice = { notices += it },
+            resolveSource = { _, _, _, _ -> Result.success(DesktopLiveResolution(stream)) },
+        ).also { engines += it }
+
+        try {
+            DesktopAudioOutputSettings.selectMode(DesktopOutputMode.SHARED)
+            engine.load(song("live-switch-test"))
+            waitFor("initial playback started") { engine.state.value.isPlaying || engine.state.value.error != null }
+            if (engine.state.value.error?.contains("No audio output") == true) {
+                return
+            }
+            assertNull(engine.state.value.error)
+            Thread.sleep(200)
+            assertNull(engine.state.value.error)
+
+            DesktopAudioOutputSettings.selectMode(DesktopOutputMode.WASAPI_EXCLUSIVE)
+            waitFor("reconfigured to WASAPI Exclusive request") {
+                engine.pipeline().requestedMode == DesktopOutputMode.WASAPI_EXCLUSIVE
+            }
+            Thread.sleep(250)
+            assertNull(engine.state.value.error, "unexpected error in WASAPI Exclusive: ${engine.state.value.error}")
+
+            val drivers = DesktopWindowsNativeAudio.asioDrivers()
+            if (drivers.isEmpty()) {
+                DesktopAudioOutputSettings.selectMode(DesktopOutputMode.ASIO)
+                waitFor("reconfigured to ASIO request") {
+                    engine.pipeline().requestedMode == DesktopOutputMode.ASIO
+                }
+                Thread.sleep(250)
+                assertNull(engine.state.value.error, "unexpected error in ASIO: ${engine.state.value.error}")
+            } else {
+                for (driver in drivers) {
+                    DesktopAudioOutputSettings.selectAsioDevice(driver.id, driver.name)
+                    DesktopAudioOutputSettings.selectMode(DesktopOutputMode.ASIO)
+                    waitFor("ASIO switch to ${driver.name}") {
+                        engine.pipeline().requestedMode == DesktopOutputMode.ASIO
+                    }
+                    Thread.sleep(250)
+                    assertNull(engine.state.value.error, "unexpected error on ASIO (${driver.name}): ${engine.state.value.error}")
+
+                    DesktopAudioOutputSettings.selectMode(DesktopOutputMode.SHARED)
+                    waitFor("Shared switch after ${driver.name}") {
+                        engine.pipeline().requestedMode == DesktopOutputMode.SHARED
+                    }
+                    Thread.sleep(200)
+                    assertNull(engine.state.value.error, "unexpected error switching back to Shared: ${engine.state.value.error}")
+                }
+            }
+        } finally {
+            engine.shutdown()
+            DesktopAudioOutputSettings.selectAsioDevice(prevAsioId, prevAsioName)
         }
     }
 }

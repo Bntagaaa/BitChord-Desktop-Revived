@@ -79,7 +79,10 @@ public:
     bool open_panel_if_active(const std::string& device_id, bool& out_matched, std::string& out_error);
     void close();
 
-    bool is_open() const noexcept { return open_.load(std::memory_order_acquire); }
+    bool is_open() const noexcept {
+        return open_.load(std::memory_order_acquire) &&
+               !stream_lost_.load(std::memory_order_acquire);
+    }
     const NegotiatedFormat& negotiated() const noexcept { return negotiated_; }
 
 private:
@@ -107,6 +110,7 @@ private:
     std::atomic<bool> paused_{false};
     std::atomic<bool> closing_{false};
     std::atomic<bool> stop_requested_{false};
+    std::atomic<bool> stream_lost_{false};
     std::atomic<float> gain_{1.0f};
     std::atomic<uint64_t> frames_played_{0};
     std::atomic<uint32_t> callbacks_seen_{0};

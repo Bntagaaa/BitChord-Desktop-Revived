@@ -1535,6 +1535,17 @@ class DesktopPlaybackEngine internal constructor(
             writePcmFully(samples, count, sink.format.channels.coerceAtLeast(1),
                 sink.format.bytesPerSample, sink::write) { framesWritten += it }
         } catch (failure: IllegalStateException) {
+            val pendingLost = commands.firstOrNull { it is Command.HardwareLost } as? Command.HardwareLost
+            if (pendingLost != null) {
+                commands.remove(pendingLost)
+                handleHardwareLost(pendingLost.generation, pendingLost.reason)
+                return
+            }
+            if (sink.isHardwareStreamLost) {
+                val reason = DesktopWindowsNativeAudio.lastError().ifBlank { "audio device disconnected" }
+                handleHardwareLost(sink.generation, reason)
+                return
+            }
             paused = true
             _state.update { it.copy(isPlaying = false, error = "Audio output interrupted: ${failure.message}") }
             throw failure

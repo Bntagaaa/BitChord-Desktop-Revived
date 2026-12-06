@@ -558,6 +558,7 @@ bool WasapiExclusiveEngine::prepare(
 
     closing_.store(false, std::memory_order_relaxed);
     stop_requested_.store(false, std::memory_order_relaxed);
+    stream_lost_.store(false, std::memory_order_relaxed);
     started_.store(false, std::memory_order_relaxed);
     paused_.store(false, std::memory_order_relaxed);
     frames_played_.store(0, std::memory_order_relaxed);
@@ -704,6 +705,7 @@ void WasapiExclusiveEngine::worker_main(
         client->Release();
         device->Release();
         enumerator->Release();
+        stream_lost_.store(true, std::memory_order_release);
         if (on_lost && !closing_.load(std::memory_order_acquire)) {
             on_lost(generation, format_hresult("Starting WASAPI Exclusive stream", hr));
         }
@@ -745,6 +747,7 @@ void WasapiExclusiveEngine::worker_main(
             continue;
         }
         if (hr == AUDCLNT_E_DEVICE_INVALIDATED || FAILED(hr) || target == nullptr) {
+            stream_lost_.store(true, std::memory_order_release);
             if (on_lost && !closing_.load(std::memory_order_acquire)) {
                 const std::string reason = (hr == AUDCLNT_E_DEVICE_INVALIDATED)
                     ? "the audio device was disconnected"
@@ -772,6 +775,7 @@ void WasapiExclusiveEngine::worker_main(
         }
 
         if (hr == AUDCLNT_E_DEVICE_INVALIDATED || FAILED(hr)) {
+            stream_lost_.store(true, std::memory_order_release);
             if (on_lost && !closing_.load(std::memory_order_acquire)) {
                 const std::string reason = (hr == AUDCLNT_E_DEVICE_INVALIDATED)
                     ? "the audio device was disconnected"
@@ -811,14 +815,19 @@ bool WasapiExclusiveEngine::start() {
 }
 
 size_t WasapiExclusiveEngine::push_pcm(const float* samples, size_t count) {
-    if (!open_.load(std::memory_order_acquire) || ring_ == nullptr || samples == nullptr || count == 0) {
+    if (!open_.load(std::memory_order_acquire) ||
+        stream_lost_.load(std::memory_order_acquire) ||
+        ring_ == nullptr ||
+        samples == nullptr ||
+        count == 0) {
         return 0;
     }
 
     size_t offset = 0;
     while (offset < count &&
            !closing_.load(std::memory_order_acquire) &&
-           !stop_requested_.load(std::memory_order_acquire)) {
+           !stop_requested_.load(std::memory_order_acquire) &&
+           !stream_lost_.load(std::memory_order_acquire)) {
         const size_t pushed = ring_->push(samples + offset, count - offset);
         offset += pushed;
 
@@ -888,11 +897,14 @@ void WasapiExclusiveEngine::drain() {
     }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!closing_.load(std::memory_order_acquire) &&
+           !stream_lost_.load(std::memory_order_acquire) &&
            ring_->readable() > 0 &&
            std::chrono::steady_clock::now() < deadline) {
         Sleep(2);
     }
-    if (!closing_.load(std::memory_order_acquire) && negotiated_.buffer_ms > 0) {
+    if (!closing_.load(std::memory_order_acquire) &&
+        !stream_lost_.load(std::memory_order_acquire) &&
+        negotiated_.buffer_ms > 0) {
         Sleep(std::min<DWORD>(negotiated_.buffer_ms, 100));
     }
 }

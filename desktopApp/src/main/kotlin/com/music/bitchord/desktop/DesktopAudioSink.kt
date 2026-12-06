@@ -15,6 +15,7 @@ internal interface DesktopAudioOutput {
     val bufferBytes: Int
     val activeState: ActiveOutputState get() = ActiveOutputState()
     val generation: Long get() = 0L
+    val isHardwareStreamLost: Boolean get() = false
     fun isUsingSelection(id: String): Boolean
     fun open(requested: DesktopPcmFormat): Result<DesktopPcmFormat>
     fun open(requested: DesktopPcmFormat, exactRateOnly: Boolean): Result<DesktopPcmFormat> = open(requested)
@@ -59,6 +60,8 @@ internal class DesktopAudioSink(
     private val generationSeq = AtomicLong(0L)
     override var generation: Long = 0L
         private set
+    override val isHardwareStreamLost: Boolean
+        get() = nativeExclusiveOrAsio && DesktopPlatform.isWindows && !DesktopWindowsNativeAudio.isOpen()
 
     override var activeState: ActiveOutputState = DesktopAudioOutputSettings.idleState()
         private set
@@ -140,7 +143,8 @@ internal class DesktopAudioSink(
 
         // Always close any prior exclusive/ASIO handle before opening a new one (or falling back
         // to Shared) so USB DACs do not keep an exclusive lock across transitions.
-        if (nativeExclusiveOrAsio) {
+        val releasedExclusive = nativeExclusiveOrAsio
+        if (releasedExclusive) {
             DesktopWindowsNativeAudio.close()
             nativeExclusiveOrAsio = false
             windowsBufferBytes = 0
@@ -225,7 +229,14 @@ internal class DesktopAudioSink(
         }
 
         if (DesktopPlatform.isWindows) {
-            val native = DesktopWindowsAudio.open(selectedDevice, requested)
+            var native = DesktopWindowsAudio.open(selectedDevice, requested)
+            if (releasedExclusive && native.isFailure) {
+                repeat(3) {
+                    if (native.isSuccess) return@repeat
+                    Thread.sleep(30)
+                    native = DesktopWindowsAudio.open(selectedDevice, requested)
+                }
+            }
             if (native.isSuccess) {
                 val previous = line
                 line = null

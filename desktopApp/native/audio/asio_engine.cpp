@@ -306,6 +306,7 @@ struct CallbackData {
     std::atomic<float> gain{1.0f};
     std::atomic<uint64_t>* frames_played = nullptr;
     std::atomic<uint32_t>* callbacks_seen = nullptr;
+    std::atomic<bool>* stream_lost = nullptr;
     std::atomic<bool> reset_sent{false};
     LostCallback on_lost;
 };
@@ -333,6 +334,9 @@ struct CallbackGuard {
 
 void fire_lost_once(CallbackData* d, const std::string& reason) {
     if (d == nullptr || d->closing.load(std::memory_order_acquire)) return;
+    if (d->stream_lost != nullptr) {
+        d->stream_lost->store(true, std::memory_order_release);
+    }
     bool expected = false;
     if (d->reset_sent.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
         if (d->on_lost) {
@@ -743,6 +747,7 @@ bool AsioEngine::prepare(
 
     closing_.store(false, std::memory_order_relaxed);
     stop_requested_.store(false, std::memory_order_relaxed);
+    stream_lost_.store(false, std::memory_order_relaxed);
     started_.store(false, std::memory_order_relaxed);
     paused_.store(false, std::memory_order_relaxed);
     frames_played_.store(0, std::memory_order_relaxed);
@@ -1005,6 +1010,7 @@ void AsioEngine::worker_main(
         cb_data->iasio_raw.store(raw, std::memory_order_release);
         cb_data->frames_played = &frames_played_;
         cb_data->callbacks_seen = &callbacks_seen_;
+        cb_data->stream_lost = &stream_lost_;
         cb_data->on_lost = on_lost;
         cb_data->scratch.assign(static_cast<size_t>(buffer_size) * channels, 0.0f);
         cb_data->channel_formats = ch_formats;
@@ -1166,6 +1172,7 @@ bool AsioEngine::start() {
 
 size_t AsioEngine::push_pcm(const float* samples, size_t count) {
     if (!open_.load(std::memory_order_acquire) ||
+        stream_lost_.load(std::memory_order_acquire) ||
         impl_ == nullptr ||
         impl_->callback_data == nullptr ||
         impl_->callback_data->ring == nullptr ||
@@ -1178,7 +1185,9 @@ size_t AsioEngine::push_pcm(const float* samples, size_t count) {
     size_t offset = 0;
     while (offset < count &&
            !closing_.load(std::memory_order_acquire) &&
-           !stop_requested_.load(std::memory_order_acquire)) {
+           !stop_requested_.load(std::memory_order_acquire) &&
+           !stream_lost_.load(std::memory_order_acquire) &&
+           !impl_->callback_data->closing.load(std::memory_order_acquire)) {
         const size_t pushed = ring->push(samples + offset, count - offset);
         offset += pushed;
 
@@ -1269,11 +1278,15 @@ void AsioEngine::drain() {
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!closing_.load(std::memory_order_acquire) &&
+           !stream_lost_.load(std::memory_order_acquire) &&
+           !impl_->callback_data->closing.load(std::memory_order_acquire) &&
            impl_->callback_data->ring->readable() > 0 &&
            std::chrono::steady_clock::now() < deadline) {
         Sleep(2);
     }
-    if (!closing_.load(std::memory_order_acquire) && negotiated_.buffer_ms > 0) {
+    if (!closing_.load(std::memory_order_acquire) &&
+        !stream_lost_.load(std::memory_order_acquire) &&
+        negotiated_.buffer_ms > 0) {
         Sleep(std::min<DWORD>(negotiated_.buffer_ms, 100));
     }
 }
