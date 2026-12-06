@@ -142,6 +142,9 @@ internal object DesktopAudioOutputSettings {
     private val _activeState = MutableStateFlow(idleState())
     val activeState: StateFlow<ActiveOutputState> = _activeState
 
+    private val _retryRevision = MutableStateFlow(0)
+    val retryRevision: StateFlow<Int> = _retryRevision
+
     private val fallbackNotified = AtomicBoolean(false)
 
     fun currentMode(): DesktopOutputMode =
@@ -176,6 +179,11 @@ internal object DesktopAudioOutputSettings {
 
     fun resetFallbackNotice() {
         fallbackNotified.set(false)
+    }
+
+    fun requestRetry() {
+        fallbackNotified.set(false)
+        _retryRevision.value = _retryRevision.value + 1
     }
 
     fun consumeFirstFallbackNotice(): Boolean = fallbackNotified.compareAndSet(false, true)

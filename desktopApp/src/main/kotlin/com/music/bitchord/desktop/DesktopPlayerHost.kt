@@ -348,18 +348,56 @@ internal fun classifyDesktopAudioOutput(id: String, name: String): Pair<AudioOut
     return kind to BluetoothForm.UNKNOWN
 }
 
-private fun DesktopAudioPipeline.toOutputFormat(): OutputFormatUi {
+internal fun DesktopAudioPipeline.toOutputFormat(): OutputFormatUi {
     val depth = when {
         outputIsFloat == true -> "32-bit float"
+        outputValidBits != null && outputValidBits > 0 -> "$outputValidBits-bit PCM"
         outputBytesPerSample != null -> "${outputBytesPerSample * 8}-bit PCM"
         else -> null
     }
     val rate = outputSampleRateHz?.takeIf { it > 0 }
         ?.let { "${"%.1f".format(Locale.ROOT, it / 1000f).removeSuffix(".0")} kHz" }
+    val shortBits = when {
+        outputIsFloat == true -> "32-bit float"
+        outputValidBits != null && outputValidBits > 0 -> "$outputValidBits-bit"
+        outputBytesPerSample != null -> "${outputBytesPerSample * 8}-bit"
+        else -> null
+    }
+    val hardwarePath = when {
+        !fallbackReason.isNullOrBlank() -> "Shared (fallback)"
+        effectiveMode == DesktopOutputMode.WASAPI_EXCLUSIVE -> {
+            val metrics = listOfNotNull(rate, shortBits).joinToString(" ")
+            val suffix = if (bitPerfectActive) " (Bit-perfect)" else ""
+            if (metrics.isNotBlank()) "Exclusive $metrics$suffix" else "Exclusive (opens on playback)"
+        }
+        effectiveMode == DesktopOutputMode.ASIO -> {
+            val metrics = listOfNotNull(rate, shortBits).joinToString(" ")
+            val suffix = if (bitPerfectActive) " (Bit-perfect)" else ""
+            if (metrics.isNotBlank()) "ASIO $metrics$suffix" else "ASIO (opens on playback)"
+        }
+        requestedMode.isExclusiveHardware && outputSampleRateHz == null ->
+            "${requestedMode.displayName()} (opens on playback)"
+        else -> ""
+    }
+    val apiLabel = when {
+        !fallbackReason.isNullOrBlank() -> "Shared (fallback)"
+        effectiveMode.isExclusiveHardware -> effectiveMode.displayName()
+        else -> outputApi?.takeIf { it.isNotBlank() }
+    }
+    val summaryParts = buildList {
+        if (effectiveMode.isExclusiveHardware || !fallbackReason.isNullOrBlank()) {
+            apiLabel?.let(::add)
+        }
+        depth?.let(::add)
+        rate?.let(::add)
+        if (bitPerfectActive) add("Bit-perfect")
+    }
     return OutputFormatUi(
-        summary = listOfNotNull(depth, rate).joinToString(" · "),
-        carriesHiRes = outputIsFloat == true || (outputBytesPerSample ?: 2) > 2 ||
+        summary = summaryParts.joinToString(" · "),
+        carriesHiRes = outputIsFloat == true ||
+            (outputValidBits ?: ((outputBytesPerSample ?: 2) * 8)) > 16 ||
             (outputSampleRateHz ?: 0) > 48_000,
+        hardwarePath = hardwarePath,
     )
 }
 

@@ -168,6 +168,15 @@ class DesktopPlaybackEngine internal constructor(
                     }
                 }
             }
+            scope.launch {
+                var lastRetry = DesktopAudioOutputSettings.retryRevision.value
+                DesktopAudioOutputSettings.retryRevision.collect { rev ->
+                    if (rev != lastRetry) {
+                        lastRetry = rev
+                        commands += Command.Reconfigure
+                    }
+                }
+            }
         }
         // The platform watchers report endpoint changes. The system-default mixer follows
         // the desktop's routing itself, so only a disappeared named output needs reconfiguring.

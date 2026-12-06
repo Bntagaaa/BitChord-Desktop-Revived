@@ -362,6 +362,8 @@ data class OutputFormatUi(
     val summary: String = "",
     /** Whether the negotiated output could carry more than 16-bit / 48 kHz. */
     val carriesHiRes: Boolean = false,
+    /** Hardware output suffix rendered in Stats for nerds (e.g. "Exclusive 44.1 kHz 24-bit (Bit-perfect)"). */
+    val hardwarePath: String = "",
 )
 
 data class PartyUi(

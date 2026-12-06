@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +36,10 @@ internal fun DesktopAudioPipelineDialog(
     onDismiss: () -> Unit,
 ) {
     DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 460) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
             Text(
                 DesktopStrings["audio_pipeline", "Audio pipeline"],
                 style = MaterialTheme.typography.titleLarge,
@@ -66,28 +71,76 @@ internal fun DesktopAudioPipelineDialog(
                     DesktopStrings["pipeline_resampler", "Resampler"],
                     if (pipeline.resampling) {
                         "${pipeline.decodedSampleRateHz?.div(1000.0)} kHz → ${pipeline.outputSampleRateHz?.div(1000.0)} kHz"
-                    } else {
+                    } else if (pipeline.bitPerfectActive) {
                         DesktopStrings["d_bit_perfect", "Bit-perfect · no conversion"]
+                    } else {
+                        "Direct rate match"
                     },
                 )
             }
             PipelineStage(DesktopStrings["pipeline_dsp", "DSP"]) {
+                val bypassed = DesktopStrings["d_bypassed_bit_perfect", "Bypassed (Bit-perfect)"]
                 PipelineRow(
                     DesktopStrings["equalizer", "Equalizer"],
-                    if (pipeline.equalizerEnabled) DesktopStrings["on", "On"] else DesktopStrings["off", "Off"],
+                    when {
+                        pipeline.bitPerfectActive -> bypassed
+                        pipeline.equalizerEnabled -> DesktopStrings["on", "On"]
+                        else -> DesktopStrings["off", "Off"]
+                    },
                 )
                 PipelineRow(
                     DesktopStrings["skip_silence", "Skip silence"],
-                    if (pipeline.skipSilence) DesktopStrings["on", "On"] else DesktopStrings["off", "Off"],
+                    when {
+                        pipeline.bitPerfectActive -> bypassed
+                        pipeline.skipSilence -> DesktopStrings["on", "On"]
+                        else -> DesktopStrings["off", "Off"]
+                    },
+                )
+                PipelineRow(
+                    DesktopStrings["spatial_audio", "Spatial audio"],
+                    when {
+                        pipeline.bitPerfectActive -> bypassed
+                        pipeline.spatialEnabled -> DesktopStrings["on", "On"]
+                        else -> DesktopStrings["off", "Off"]
+                    },
+                )
+                PipelineRow(
+                    DesktopStrings["d_playback_speed", "Playback speed"],
+                    when {
+                        pipeline.bitPerfectActive -> "1.00× ($bypassed)"
+                        pipeline.playbackSpeed != 1f -> "${"%.2f".format(java.util.Locale.ROOT, pipeline.playbackSpeed)}×"
+                        else -> "1.00×"
+                    },
                 )
             }
             PipelineStage(DesktopStrings["pipeline_output_device", "Output"]) {
-                PipelineRow(DesktopStrings["pipeline_output_api", "Output API"], "javax.sound")
+                PipelineRow(
+                    DesktopStrings["pipeline_output_api", "Output API"],
+                    when {
+                        !pipeline.fallbackReason.isNullOrBlank() -> "Shared (fallback from ${pipeline.requestedMode.displayName()})"
+                        !pipeline.outputApi.isNullOrBlank() -> pipeline.outputApi
+                        DesktopPlatform.isWindows -> "WASAPI Shared"
+                        else -> "javax.sound"
+                    },
+                )
+                if (!pipeline.fallbackReason.isNullOrBlank()) {
+                    PipelineRow("Fallback reason", pipeline.fallbackReason)
+                }
+                if (pipeline.effectiveMode.isExclusiveHardware) {
+                    PipelineRow(
+                        "Signal path",
+                        if (pipeline.bitPerfectActive) "Bit-perfect (direct hardware)" else "Exclusive hardware",
+                    )
+                }
                 PipelineRow(DesktopStrings["pipeline_device_name", "Device"], pipeline.deviceName)
                 PipelineRow(
                     DesktopStrings["pipeline_pcm_format", "PCM format"],
-                    pipeline.outputBytesPerSample?.let {
-                        if (pipeline.outputIsFloat == true) "32-bit float" else "${it * 8}-bit"
+                    when {
+                        pipeline.outputIsFloat == true -> "32-bit float"
+                        pipeline.outputValidBits != null && pipeline.outputValidBits > 0 ->
+                            "${pipeline.outputValidBits}-bit PCM"
+                        pipeline.outputBytesPerSample != null -> "${pipeline.outputBytesPerSample * 8}-bit PCM"
+                        else -> null
                     },
                 )
                 PipelineRow(
@@ -97,8 +150,16 @@ internal fun DesktopAudioPipelineDialog(
                 PipelineRow(DesktopStrings["pipeline_channels", "Channels"], channelLabel(pipeline.outputChannels))
                 PipelineRow(
                     DesktopStrings["pipeline_buffers", "Buffer"],
-                    pipeline.bufferBytes.takeIf { it > 0 }?.let { "${it / 1024} KB" },
+                    when {
+                        pipeline.bufferMs > 0 && pipeline.ringMs > 0 ->
+                            "${pipeline.bufferMs} ms DAC · ${pipeline.ringMs} ms ring"
+                        pipeline.bufferBytes > 0 -> "${pipeline.bufferBytes / 1024} KB"
+                        else -> null
+                    },
                 )
+                if (pipeline.lockVolumeActive) {
+                    PipelineRow("App volume", "Locked at 100% (Unity gain)")
+                }
             }
         }
     }
