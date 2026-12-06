@@ -10,6 +10,7 @@
 #include <jni.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -39,39 +40,49 @@ struct LostEvent {
     std::string reason;
 };
 
-JavaVM* g_jvm = nullptr;
-jclass g_bridge_class = nullptr;
-jmethodID g_on_stream_lost_mid = nullptr;
+struct AudioJniState {
+    JavaVM* jvm = nullptr;
+    jclass bridge_class = nullptr;
+    jmethodID on_stream_lost_mid = nullptr;
+    std::atomic<uintptr_t> hwnd{0};
+    std::atomic<bool> process_exiting{false};
 
-std::atomic<uintptr_t> g_hwnd{0};
+    std::mutex session_mutex;
+    std::shared_ptr<ActiveSession> session;
 
-std::mutex g_session_mutex;
-std::shared_ptr<ActiveSession> g_session;
+    std::mutex meta_mutex;
+    std::string last_error;
+    std::string device_id;
+    std::string device_name;
+    std::string format_label;
 
-std::mutex g_meta_mutex;
-std::string g_last_error;
-std::string g_device_id;
-std::string g_device_name;
-std::string g_format_label;
+    std::mutex lost_mutex;
+    std::condition_variable lost_cv;
+    std::deque<LostEvent> lost_queue;
+    bool lost_stop = false;
+    bool lost_started = false;
+};
 
-std::mutex g_lost_mutex;
-std::condition_variable g_lost_cv;
-std::deque<LostEvent> g_lost_queue;
-bool g_lost_stop = false;
-std::thread g_lost_thread;
+// Immortal heap allocation prevents Windows DLL_PROCESS_DETACH static destructors
+// from triggering std::terminate on std::thread or deadlocking under loader lock.
+AudioJniState& state() {
+    static auto* s = new AudioJniState();
+    return *s;
+}
 
 void ensure_bridge_cached(JNIEnv* env) {
-    if (g_jvm == nullptr && env != nullptr) {
-        env->GetJavaVM(&g_jvm);
+    auto& st = state();
+    if (st.jvm == nullptr && env != nullptr) {
+        env->GetJavaVM(&st.jvm);
     }
-    if (env == nullptr || g_bridge_class != nullptr) return;
+    if (env == nullptr || st.bridge_class != nullptr) return;
     jclass local_cls = env->FindClass("com/music/bitchord/desktop/DesktopWindowsNativeAudio");
     if (local_cls != nullptr) {
-        g_bridge_class = static_cast<jclass>(env->NewGlobalRef(local_cls));
+        st.bridge_class = static_cast<jclass>(env->NewGlobalRef(local_cls));
         env->DeleteLocalRef(local_cls);
-        if (g_bridge_class != nullptr) {
-            g_on_stream_lost_mid = env->GetStaticMethodID(
-                g_bridge_class, "onStreamLost", "(JLjava/lang/String;)V");
+        if (st.bridge_class != nullptr) {
+            st.on_stream_lost_mid = env->GetStaticMethodID(
+                st.bridge_class, "onStreamLost", "(JLjava/lang/String;)V");
         }
     }
     if (env->ExceptionCheck()) {
@@ -80,27 +91,39 @@ void ensure_bridge_cached(JNIEnv* env) {
 }
 
 void lost_dispatcher_main() {
-    while (true) {
+    auto& st = state();
+    while (!st.process_exiting.load(std::memory_order_acquire)) {
         LostEvent evt;
         {
-            std::unique_lock<std::mutex> lock(g_lost_mutex);
-            g_lost_cv.wait(lock, [] { return g_lost_stop || !g_lost_queue.empty(); });
-            if (g_lost_stop && g_lost_queue.empty()) {
+            std::unique_lock<std::mutex> lock(st.lost_mutex);
+            st.lost_cv.wait_for(lock, std::chrono::milliseconds(100), [&st] {
+                return st.process_exiting.load(std::memory_order_acquire) ||
+                       st.lost_stop ||
+                       !st.lost_queue.empty();
+            });
+            if (st.process_exiting.load(std::memory_order_acquire) ||
+                (st.lost_stop && st.lost_queue.empty())) {
                 return;
             }
-            evt = std::move(g_lost_queue.front());
-            g_lost_queue.pop_front();
+            if (st.lost_queue.empty()) {
+                continue;
+            }
+            evt = std::move(st.lost_queue.front());
+            st.lost_queue.pop_front();
         }
 
-        if (g_jvm == nullptr || g_bridge_class == nullptr || g_on_stream_lost_mid == nullptr) {
+        if (st.process_exiting.load(std::memory_order_acquire) ||
+            st.jvm == nullptr ||
+            st.bridge_class == nullptr ||
+            st.on_stream_lost_mid == nullptr) {
             continue;
         }
 
         JNIEnv* env = nullptr;
         bool attached_here = false;
-        const jint get_rc = g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+        const jint get_rc = st.jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
         if (get_rc == JNI_EDETACHED) {
-            if (g_jvm->AttachCurrentThreadAsDaemon(reinterpret_cast<void**>(&env), nullptr) == JNI_OK) {
+            if (st.jvm->AttachCurrentThreadAsDaemon(reinterpret_cast<void**>(&env), nullptr) == JNI_OK) {
                 attached_here = true;
             } else {
                 env = nullptr;
@@ -113,8 +136,8 @@ void lost_dispatcher_main() {
                 reinterpret_cast<const jchar*>(wreason.c_str()),
                 static_cast<jsize>(wreason.size()));
             env->CallStaticVoidMethod(
-                g_bridge_class,
-                g_on_stream_lost_mid,
+                st.bridge_class,
+                st.on_stream_lost_mid,
                 static_cast<jlong>(evt.generation),
                 jreason);
             if (jreason != nullptr) {
@@ -124,27 +147,31 @@ void lost_dispatcher_main() {
                 env->ExceptionClear();
             }
             if (attached_here) {
-                g_jvm->DetachCurrentThread();
+                st.jvm->DetachCurrentThread();
             }
         }
     }
 }
 
 void start_lost_dispatcher_once() {
-    std::lock_guard<std::mutex> lock(g_lost_mutex);
-    if (!g_lost_thread.joinable()) {
-        g_lost_stop = false;
-        g_lost_thread = std::thread(lost_dispatcher_main);
+    auto& st = state();
+    std::lock_guard<std::mutex> lock(st.lost_mutex);
+    if (!st.lost_started) {
+        st.lost_stop = false;
+        st.lost_started = true;
+        std::thread(lost_dispatcher_main).detach();
     }
 }
 
 void enqueue_stream_lost(int64_t generation, const std::string& reason) {
+    auto& st = state();
+    if (st.process_exiting.load(std::memory_order_acquire)) return;
     {
-        std::lock_guard<std::mutex> lock(g_lost_mutex);
-        if (g_lost_stop) return;
-        g_lost_queue.push_back(LostEvent{generation, reason});
+        std::lock_guard<std::mutex> lock(st.lost_mutex);
+        if (st.lost_stop || st.process_exiting.load(std::memory_order_acquire)) return;
+        st.lost_queue.push_back(LostEvent{generation, reason});
     }
-    g_lost_cv.notify_one();
+    st.lost_cv.notify_one();
 }
 
 std::string jstring_to_utf8(JNIEnv* env, jstring jstr) {
@@ -182,50 +209,59 @@ jobjectArray device_list_to_jarray(JNIEnv* env, const std::vector<AudioDeviceInf
 }
 
 std::shared_ptr<ActiveSession> current_session() {
-    std::lock_guard<std::mutex> lock(g_session_mutex);
-    return g_session;
+    auto& st = state();
+    std::lock_guard<std::mutex> lock(st.session_mutex);
+    return st.session;
 }
 
 void set_last_error(const std::string& err) {
-    std::lock_guard<std::mutex> lock(g_meta_mutex);
-    g_last_error = err;
+    auto& st = state();
+    std::lock_guard<std::mutex> lock(st.meta_mutex);
+    st.last_error = err;
 }
 
 }  // namespace
 
 extern "C" {
 
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID lpvReserved) {
+    if (reason == DLL_PROCESS_DETACH && lpvReserved != nullptr) {
+        state().process_exiting.store(true, std::memory_order_release);
+    }
+    return TRUE;
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
-    g_jvm = vm;
+    state().jvm = vm;
     start_lost_dispatcher_once();
     return JNI_VERSION_1_6;
 }
 
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM*, void*) {
+    auto& st = state();
+    st.process_exiting.store(true, std::memory_order_release);
+
     std::shared_ptr<ActiveSession> old;
     {
-        std::lock_guard<std::mutex> lock(g_session_mutex);
-        old = std::move(g_session);
+        std::lock_guard<std::mutex> lock(st.session_mutex);
+        old = std::move(st.session);
     }
     if (old != nullptr) {
         old->close();
     }
 
     {
-        std::lock_guard<std::mutex> lock(g_lost_mutex);
-        g_lost_stop = true;
+        std::lock_guard<std::mutex> lock(st.lost_mutex);
+        st.lost_stop = true;
     }
-    g_lost_cv.notify_all();
-    if (g_lost_thread.joinable()) {
-        g_lost_thread.join();
-    }
+    st.lost_cv.notify_all();
 }
 
 JNIEXPORT void JNICALL
 Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeSetHwnd(
     JNIEnv* env, jclass, jlong hwnd_ptr) {
     ensure_bridge_cached(env);
-    g_hwnd.store(static_cast<uintptr_t>(hwnd_ptr), std::memory_order_release);
+    state().hwnd.store(static_cast<uintptr_t>(hwnd_ptr), std::memory_order_release);
 }
 
 JNIEXPORT jobjectArray JNICALL
@@ -248,7 +284,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeOpenAsioPanel(
     ensure_bridge_cached(env);
     std::string err;
     const std::string id = jstring_to_utf8(env, device_id);
-    const bool ok = open_asio_control_panel(id, g_hwnd.load(std::memory_order_acquire), err);
+    const bool ok = open_asio_control_panel(id, state().hwnd.load(std::memory_order_acquire), err);
     set_last_error(ok ? std::string() : err);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -264,13 +300,14 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativePrepare(
     jint bit_depth,
     jboolean exact_rate_only,
     jlong generation) {
+    auto& st = state();
     ensure_bridge_cached(env);
     start_lost_dispatcher_once();
 
     std::shared_ptr<ActiveSession> prev;
     {
-        std::lock_guard<std::mutex> lock(g_session_mutex);
-        prev = std::move(g_session);
+        std::lock_guard<std::mutex> lock(st.session_mutex);
+        prev = std::move(st.session);
     }
     if (prev != nullptr) {
         prev->close();
@@ -295,7 +332,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativePrepare(
         session->asio = std::make_unique<AsioEngine>();
         ok = session->asio->prepare(
             dev_id,
-            g_hwnd.load(std::memory_order_acquire),
+            st.hwnd.load(std::memory_order_acquire),
             static_cast<uint32_t>(std::max<jint>(sample_rate, 8000)),
             static_cast<uint32_t>(std::max<jint>(channels, 1)),
             exact_rate_only == JNI_TRUE,
@@ -320,15 +357,15 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativePrepare(
     jint values[10] = {};
     if (ok) {
         {
-            std::lock_guard<std::mutex> lock(g_meta_mutex);
-            g_last_error.clear();
-            g_device_id = session->negotiated.device_id;
-            g_device_name = session->negotiated.device_name;
-            g_format_label = format_label(session->negotiated.sample_format);
+            std::lock_guard<std::mutex> lock(st.meta_mutex);
+            st.last_error.clear();
+            st.device_id = session->negotiated.device_id;
+            st.device_name = session->negotiated.device_name;
+            st.format_label = format_label(session->negotiated.sample_format);
         }
         {
-            std::lock_guard<std::mutex> lock(g_session_mutex);
-            g_session = session;
+            std::lock_guard<std::mutex> lock(st.session_mutex);
+            st.session = session;
         }
         values[0] = 1;
         values[1] = static_cast<jint>(session->negotiated.mode);
@@ -343,11 +380,11 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativePrepare(
     } else {
         session->close();
         {
-            std::lock_guard<std::mutex> lock(g_meta_mutex);
-            g_last_error = err;
-            g_device_id.clear();
-            g_device_name.clear();
-            g_format_label.clear();
+            std::lock_guard<std::mutex> lock(st.meta_mutex);
+            st.last_error = err;
+            st.device_id.clear();
+            st.device_name.clear();
+            st.format_label.clear();
         }
         values[0] = 0;
     }
@@ -474,19 +511,20 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeDrain(JNIEnv*, j
 
 JNIEXPORT void JNICALL
 Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeClose(JNIEnv*, jclass) {
+    auto& st = state();
     std::shared_ptr<ActiveSession> prev;
     {
-        std::lock_guard<std::mutex> lock(g_session_mutex);
-        prev = std::move(g_session);
+        std::lock_guard<std::mutex> lock(st.session_mutex);
+        prev = std::move(st.session);
     }
     if (prev != nullptr) {
         prev->close();
     }
     {
-        std::lock_guard<std::mutex> lock(g_meta_mutex);
-        g_device_id.clear();
-        g_device_name.clear();
-        g_format_label.clear();
+        std::lock_guard<std::mutex> lock(st.meta_mutex);
+        st.device_id.clear();
+        st.device_name.clear();
+        st.format_label.clear();
     }
 }
 
@@ -501,26 +539,30 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeIsOpen(JNIEnv*, 
 
 JNIEXPORT jstring JNICALL
 Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeDeviceId(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lock(g_meta_mutex);
-    return utf8_to_jstring(env, g_device_id);
+    auto& st = state();
+    std::lock_guard<std::mutex> lock(st.meta_mutex);
+    return utf8_to_jstring(env, st.device_id);
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeDeviceName(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lock(g_meta_mutex);
-    return utf8_to_jstring(env, g_device_name);
+    auto& st = state();
+    std::lock_guard<std::mutex> lock(st.meta_mutex);
+    return utf8_to_jstring(env, st.device_name);
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeFormatLabel(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lock(g_meta_mutex);
-    return utf8_to_jstring(env, g_format_label);
+    auto& st = state();
+    std::lock_guard<std::mutex> lock(st.meta_mutex);
+    return utf8_to_jstring(env, st.format_label);
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_music_bitchord_desktop_DesktopWindowsNativeAudio_nativeLastError(JNIEnv* env, jclass) {
-    std::lock_guard<std::mutex> lock(g_meta_mutex);
-    return utf8_to_jstring(env, g_last_error);
+    auto& st = state();
+    std::lock_guard<std::mutex> lock(st.meta_mutex);
+    return utf8_to_jstring(env, st.last_error);
 }
 
 }  // extern "C"
