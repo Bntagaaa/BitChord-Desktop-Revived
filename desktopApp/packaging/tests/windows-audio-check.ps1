@@ -69,7 +69,15 @@ $jars = @(Get-ChildItem -LiteralPath $jarDirectory -Filter "desktopApp*.jar" -Fi
 if ($jars.Count -ne 1) {
     throw "Expected exactly one desktopApp jar in $jarDirectory, got $($jars.Count)"
 }
-$resources = @(& jar tf $jars[0].FullName)
+$jarCmd = Get-Command jar -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $jarCmd -and $env:JAVA_HOME) {
+    $candidate = Join-Path $env:JAVA_HOME "bin\jar.exe"
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $jarCmd = $candidate }
+}
+if (-not $jarCmd) {
+    throw "JDK 'jar' tool is required to inspect packaged desktopApp jar"
+}
+$resources = @(& $jarCmd tf $jars[0].FullName)
 if ($LASTEXITCODE -ne 0) {
     throw "Cannot inspect packaged desktopApp jar (exit code $LASTEXITCODE)"
 }

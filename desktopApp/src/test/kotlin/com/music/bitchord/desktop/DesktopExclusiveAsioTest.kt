@@ -227,13 +227,49 @@ class DesktopExclusiveAsioTest {
         engine.toggleMute()
         assertEquals(1.0f, output.gain)
 
-        // Turning Bit-perfect & LockVolume OFF re-engages DSP & app gain immediately.
+        // Turning Bit-perfect & LockVolume OFF re-engages DSP & app gain immediately,
+        // and the -12 dB EQ curve + gain attenuates the peak audibly vs bit-perfect.
         output.updatePolicy(bitPerfect = false, lockVolume = false)
         engine.setBitPerfect(false)
         engine.setLockVolume(false)
         waitFor("DSP engaged") { abs(output.gain - 0.25f) < 0.01f && !engine.pipeline().bitPerfectActive }
         assertTrue(engine.pipeline().equalizerEnabled)
         assertTrue(engine.pipeline().spatialEnabled)
+        waitFor("EQ attenuation observed") { output.lastPeak < bitPerfectPeak * 0.6f }
+    }
+
+    @Test
+    fun `remixInterleavedChannels downmixes mono upmixes multichannel and passes stereo untouched`() {
+        val stereo = floatArrayOf(0.8f, 0.2f, -0.4f, -0.6f)
+        val scratch = FloatArray(16)
+
+        // Passthrough when counts already match
+        val (sameBuf, sameCount) = remixInterleavedChannels(stereo, stereo.size, 2, 2, scratch)
+        assertSame(stereo, sameBuf)
+        assertEquals(4, sameCount)
+
+        // Stereo -> Mono average
+        val (monoBuf, monoCount) = remixInterleavedChannels(stereo, stereo.size, 2, 1, scratch)
+        assertEquals(2, monoCount)
+        assertEquals(0.5f, monoBuf[0], 1e-5f)
+        assertEquals(-0.5f, monoBuf[1], 1e-5f)
+
+        // Mono -> Stereo duplicate
+        val monoIn = floatArrayOf(0.3f, -0.7f)
+        val (stereoBuf, stereoCount) = remixInterleavedChannels(monoIn, monoIn.size, 1, 2, scratch)
+        assertEquals(4, stereoCount)
+        assertEquals(0.3f, stereoBuf[0], 1e-5f)
+        assertEquals(0.3f, stereoBuf[1], 1e-5f)
+        assertEquals(-0.7f, stereoBuf[2], 1e-5f)
+        assertEquals(-0.7f, stereoBuf[3], 1e-5f)
+
+        // Stereo -> 4ch zero-padded surround
+        val (quadBuf, quadCount) = remixInterleavedChannels(stereo, stereo.size, 2, 4, scratch)
+        assertEquals(8, quadCount)
+        assertEquals(0.8f, quadBuf[0], 1e-5f)
+        assertEquals(0.2f, quadBuf[1], 1e-5f)
+        assertEquals(0f, quadBuf[2], 1e-5f)
+        assertEquals(0f, quadBuf[3], 1e-5f)
     }
 
     @Test
@@ -273,48 +309,101 @@ class DesktopExclusiveAsioTest {
     }
 
     @Test
-    fun `windows JNI exclusive bridge enumerates devices and plays PCM cleanly`() {
+    fun `windows JNI bridge handles device enumeration error paths and optional hardware playback cleanly`() {
         if (!DesktopPlatform.isWindows) return
         assertTrue(DesktopWindowsNativeAudio.isAvailable(), "bitchord_audio.dll must load cleanly on Windows")
 
         val wasapi = DesktopWindowsNativeAudio.wasapiDevices()
         assertNotNull(wasapi)
-        assertTrue(wasapi.isNotEmpty(), "expected at least one WASAPI endpoint")
-
         val asio = DesktopWindowsNativeAudio.asioDrivers()
-        assertTrue(asio.isNotEmpty(), "expected registered ASIO drivers on test machine")
 
-        // Open default WASAPI Exclusive stream cleanly at 48kHz stereo, push quiet sinewave, verify playback & close.
-        val prep = DesktopWindowsNativeAudio.prepare(
+        // Non-existent WASAPI / ASIO identifiers must fail cleanly with actionable errors on every host/CI VM.
+        val missingWasapi = DesktopWindowsNativeAudio.prepare(
             mode = DesktopOutputMode.WASAPI_EXCLUSIVE,
-            deviceId = "",
+            deviceId = "wasapi:{0.0.0.00000000}.{ffffffff-ffff-ffff-ffff-ffffffffffff}",
             sampleRate = 48_000,
             channels = 2,
             bitDepth = 24,
             exactRateOnly = false,
-            generation = 77L,
+            generation = 10L,
         )
-        assertTrue(prep.isSuccess, "WASAPI Exclusive prepare failed: ${prep.exceptionOrNull()?.message}")
-        val neg = prep.getOrThrow()
-        assertEquals(DesktopOutputMode.WASAPI_EXCLUSIVE, neg.mode)
-        assertTrue(neg.sampleRate > 0)
-        assertTrue(DesktopWindowsNativeAudio.isOpen())
-
-        val frames = neg.sampleRate / 3
-        val samples = FloatArray(frames * neg.channels) { idx ->
-            val f = idx / neg.channels
-            0.001f * kotlin.math.sin(2.0 * Math.PI * 440.0 * f / neg.sampleRate).toFloat()
-        }
-        val writtenBytes = DesktopWindowsNativeAudio.write(samples, samples.size, 1.0f)
-        assertTrue(writtenBytes > 0)
-        Thread.sleep(250)
-        assertTrue(DesktopWindowsNativeAudio.framesPlayed() > 0L)
-
-        DesktopWindowsNativeAudio.pause()
-        DesktopWindowsNativeAudio.resume()
-        DesktopWindowsNativeAudio.flush()
-        DesktopWindowsNativeAudio.drain()
-        DesktopWindowsNativeAudio.close()
+        assertTrue(missingWasapi.isFailure)
+        assertTrue(DesktopWindowsNativeAudio.lastError().isNotBlank())
         assertFalse(DesktopWindowsNativeAudio.isOpen())
+
+        val missingAsio = DesktopWindowsNativeAudio.prepare(
+            mode = DesktopOutputMode.ASIO,
+            deviceId = "asio:{ffffffff-ffff-ffff-ffff-ffffffffffff}",
+            sampleRate = 48_000,
+            channels = 2,
+            bitDepth = 24,
+            exactRateOnly = false,
+            generation = 11L,
+        )
+        assertTrue(missingAsio.isFailure)
+        assertTrue(DesktopWindowsNativeAudio.lastError().isNotBlank())
+        assertFalse(DesktopWindowsNativeAudio.isOpen())
+
+        // On hosts with active physical/virtual WASAPI endpoints that permit exclusive mode, run full E2E playback.
+        if (wasapi.isNotEmpty()) {
+            val prep = DesktopWindowsNativeAudio.prepare(
+                mode = DesktopOutputMode.WASAPI_EXCLUSIVE,
+                deviceId = "",
+                sampleRate = 48_000,
+                channels = 2,
+                bitDepth = 24,
+                exactRateOnly = false,
+                generation = 77L,
+            )
+            if (prep.isSuccess) {
+                val neg = prep.getOrThrow()
+                assertEquals(DesktopOutputMode.WASAPI_EXCLUSIVE, neg.mode)
+                assertTrue(neg.sampleRate > 0)
+                assertTrue(DesktopWindowsNativeAudio.isOpen())
+
+                val frames = neg.sampleRate / 3
+                val samples = FloatArray(frames * neg.channels) { idx ->
+                    val f = idx / neg.channels
+                    0.001f * kotlin.math.sin(2.0 * Math.PI * 440.0 * f / neg.sampleRate).toFloat()
+                }
+                val writtenBytes = DesktopWindowsNativeAudio.write(samples, samples.size, 1.0f)
+                assertTrue(writtenBytes > 0)
+                Thread.sleep(250)
+                assertTrue(DesktopWindowsNativeAudio.framesPlayed() > 0L)
+
+                DesktopWindowsNativeAudio.pause()
+                DesktopWindowsNativeAudio.resume()
+                DesktopWindowsNativeAudio.flush()
+                DesktopWindowsNativeAudio.drain()
+                DesktopWindowsNativeAudio.close()
+                assertFalse(DesktopWindowsNativeAudio.isOpen())
+            }
+        }
+
+        // On hosts with ASIO drivers installed, probe each cleanly (skipping drivers whose USB hardware is unplugged).
+        for (driver in asio) {
+            val prep = DesktopWindowsNativeAudio.prepare(
+                mode = DesktopOutputMode.ASIO,
+                deviceId = driver.id,
+                sampleRate = 48_000,
+                channels = 2,
+                bitDepth = 24,
+                exactRateOnly = false,
+                generation = 88L,
+            )
+            if (prep.isSuccess) {
+                val neg = prep.getOrThrow()
+                val frames = neg.sampleRate / 4
+                val samples = FloatArray(frames * neg.channels) { idx ->
+                    val f = idx / neg.channels
+                    0.001f * kotlin.math.sin(2.0 * Math.PI * 440.0 * f / neg.sampleRate).toFloat()
+                }
+                DesktopWindowsNativeAudio.write(samples, samples.size, 1.0f)
+                DesktopWindowsNativeAudio.start()
+                Thread.sleep(250)
+                DesktopWindowsNativeAudio.close()
+                assertFalse(DesktopWindowsNativeAudio.isOpen())
+            }
+        }
     }
 }
