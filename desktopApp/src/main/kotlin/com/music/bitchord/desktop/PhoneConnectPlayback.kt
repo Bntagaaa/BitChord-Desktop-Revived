@@ -126,6 +126,7 @@ internal object PhoneConnectController {
     private const val KEY_AUTO_RECONNECT = "connect_auto_reconnect"
     private const val PING_INTERVAL_MS = 6_000L
     private const val PONG_TIMEOUT_NS = 18_000_000_000L
+    private const val RETURN_OUTPUT_FALLBACK_MS = 2_500L
     private const val MAX_RECONNECT_ATTEMPTS = 5
     private val RECONNECT_BACKOFF_MS = longArrayOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L)
 
@@ -236,6 +237,8 @@ internal object PhoneConnectController {
     @Volatile private var session: ConnectSecureChannel.SecureSession? = null
     private var connectionJob: Job? = null
     private var reconnectJob: Job? = null
+    private var returnOutputFallbackJob: Job? = null
+    private var durationSyncJob: Job? = null
     @Volatile private var activeDevice: SavedPhoneDevice? = null
     @Volatile private var serviceRef: DesktopPlaybackService? = null
     @Volatile private var lastSeq: Long = -1L
@@ -334,7 +337,7 @@ internal object PhoneConnectController {
         }
         _state.update { it.copy(pairing = true, error = null) }
         scope.launch {
-            val hostSnap = DesktopConnectHost.state.value
+            val hostSnap = DesktopConnectHost.awaitRunningSnapshot()
             val clientIdentity = DesktopConnectHost.identity
             val result = runCatching {
                 var pairedDevice: SavedPhoneDevice? = null
@@ -470,7 +473,7 @@ internal object PhoneConnectController {
             var failureReason = ConnectFailureReason.NONE
             var unauthorized = false
             var wasConnected = false
-            val hostSnap = DesktopConnectHost.state.value
+            val hostSnap = DesktopConnectHost.awaitRunningSnapshot()
             val clientIdentity = DesktopConnectHost.identity
             try {
                 _state.update {
@@ -916,7 +919,7 @@ internal object PhoneConnectController {
     fun previous() = sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_PREVIOUS))
     fun seek(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
-        _remote.update { it.copy(positionMs = clamped, anchorMs = System.currentTimeMillis()) }
+        _remote.update { it.copy(positionMs = clamped, anchorMs = System.currentTimeMillis() + it.clockOffsetMs) }
         sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_SEEK, positionMs = clamped))
     }
 
@@ -965,6 +968,10 @@ internal object PhoneConnectController {
 
     private fun disconnectInternal(resumeHere: Boolean, preserveReconnect: Boolean = false, keepOutput: Boolean = false) {
         val generation = ++routeGeneration
+        returnOutputFallbackJob?.cancel()
+        returnOutputFallbackJob = null
+        durationSyncJob?.cancel()
+        durationSyncJob = null
         val pauseFrame = sessionFrame(ConnectClientFrame.control(ConnectProtocol.ACTION_PAUSE)).copy(clientMs = generation)
         val prevSession = session
         val prevJob = connectionJob
@@ -1089,13 +1096,18 @@ internal object PhoneConnectController {
                 val s = frame.state
                 val q = frame.queue
                 if (s != null) lastSeq = s.seq
-                val effectiveDur = s?.effectiveDurationMs() ?: 0L
+                val queueItems = q?.items.orEmpty()
+                val effectiveDur = resolveRemoteDurationMs(
+                    track = s?.track,
+                    reportedDurationMs = s?.effectiveDurationMs() ?: 0L,
+                    queue = queueItems,
+                )
                 _remote.value = PhoneRemotePlaybackState(
                     active = true,
                     deviceId = device.deviceId,
                     deviceName = resolvedName,
                     track = s?.track,
-                    queue = q?.items.orEmpty(),
+                    queue = queueItems,
                     queueIndex = s?.queueIndex ?: q?.index ?: -1,
                     isPlaying = s?.isPlaying ?: false,
                     isLoading = s?.isLoading ?: false,
@@ -1110,6 +1122,7 @@ internal object PhoneConnectController {
                     sessionId = currentSessionId,
                     sessionEpoch = currentSessionEpoch,
                 )
+                scheduleDurationSyncIfMissing(s?.track?.videoId, effectiveDur)
                 _state.update {
                     it.copy(
                         connectedDeviceId = device.deviceId,
@@ -1168,8 +1181,14 @@ internal object PhoneConnectController {
             }
             ConnectProtocol.FRAME_QUEUE -> {
                 val q = frame.queue ?: return
-                _remote.update {
-                    it.copy(queue = q.items, queueIndex = q.index)
+                _remote.update { prev ->
+                    val resolvedDur = resolveRemoteDurationMs(
+                        track = prev.track,
+                        reportedDurationMs = prev.durationMs,
+                        queue = q.items,
+                        previous = prev,
+                    )
+                    prev.copy(queue = q.items, queueIndex = q.index, durationMs = resolvedDur)
                 }
             }
             ConnectProtocol.FRAME_STATE -> {
@@ -1177,9 +1196,15 @@ internal object PhoneConnectController {
                 if (s.seq > 0L && s.seq < lastSeq) return
                 if (s.seq > 0L) lastSeq = s.seq
                 val effectiveDur = s.effectiveDurationMs()
+                var resolvedForSync = 0L
                 _remote.update { prev ->
-                    val preservedDur = effectiveDur.takeIf { it > 0L }
-                        ?: if (prev.track?.videoId == s.track?.videoId) prev.durationMs else 0L
+                    val preservedDur = resolveRemoteDurationMs(
+                        track = s.track,
+                        reportedDurationMs = effectiveDur,
+                        queue = prev.queue,
+                        previous = prev,
+                    )
+                    resolvedForSync = preservedDur
                     prev.copy(
                         track = s.track,
                         queueIndex = s.queueIndex,
@@ -1194,6 +1219,46 @@ internal object PhoneConnectController {
                         shuffle = s.shuffle,
                     )
                 }
+                scheduleDurationSyncIfMissing(s.track?.videoId, resolvedForSync)
+            }
+        }
+    }
+
+    private fun resolveRemoteDurationMs(
+        track: ConnectTrack?,
+        reportedDurationMs: Long,
+        queue: List<ConnectTrack>,
+        previous: PhoneRemotePlaybackState? = null,
+    ): Long {
+        if (reportedDurationMs > 0L) return reportedDurationMs
+        val videoId = track?.videoId?.takeIf { it.isNotBlank() } ?: return 0L
+        track.durationMs?.takeIf { it > 0L }?.let { return it }
+        if (previous != null && previous.track?.videoId == videoId && previous.durationMs > 0L) {
+            return previous.durationMs
+        }
+        queue.firstOrNull { it.videoId == videoId }?.durationMs?.takeIf { it > 0L }?.let { return it }
+        val localQueue = serviceRef?.liveQueue?.value?.songs
+        localQueue?.firstOrNull { it.videoId == videoId }?.toConnectTrack()?.durationMs?.takeIf { it > 0L }?.let { return it }
+        return 0L
+    }
+
+    private fun scheduleDurationSyncIfMissing(videoId: String?, durationMs: Long) {
+        if (videoId.isNullOrBlank() || durationMs > 0L) {
+            durationSyncJob?.cancel()
+            durationSyncJob = null
+            return
+        }
+        if (durationSyncJob?.isActive == true) return
+        val generation = routeGeneration
+        durationSyncJob = scope.launch {
+            repeat(4) {
+                delay(1_000L)
+                if (routeGeneration != generation) return@launch
+                val current = _remote.value
+                if (!current.active || current.track?.videoId != videoId || current.effectiveDurationMs() > 0L) {
+                    return@launch
+                }
+                sendFrame(ConnectClientFrame.sync())
             }
         }
     }
@@ -1244,12 +1309,36 @@ internal object PhoneConnectController {
     }
 
     fun selectLocalOutput() {
-        if (session == null) { _state.update { it.copy(error = "Reconnect to the phone or disconnect in Cross Control settings.") }; return }
-        if (!canReturnOutput) {
-            _state.update { it.copy(error = "Enable Cross Control on both updated devices to move playback here.") }
+        if (session == null) {
+            takeLocalOwnership()
             return
         }
+        val remoteId = _remote.value.deviceId
+        if (!canReturnOutput || (remoteId != null && DesktopConnectHost.hasActiveSessionFor(remoteId))) {
+            CrossControlLog.record(
+                CrossControlLog.CAT_OWNERSHIP,
+                "Switching to PC via direct local resume (canReturnOutput=$canReturnOutput)",
+            )
+            disconnect(resumeHere = true)
+            return
+        }
+        val targetGeneration = routeGeneration
         sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY_ON_CONTROLLER))
+        returnOutputFallbackJob?.cancel()
+        returnOutputFallbackJob = scope.launch {
+            delay(RETURN_OUTPUT_FALLBACK_MS)
+            if (routeGeneration == targetGeneration && _remote.value.active) {
+                CrossControlLog.record(
+                    CrossControlLog.CAT_OWNERSHIP,
+                    "Phone did not establish return controller in time; falling back to local resume",
+                )
+                kotlinx.coroutines.withContext(Dispatchers.Swing) {
+                    if (routeGeneration == targetGeneration && _remote.value.active) {
+                        disconnect(resumeHere = true)
+                    }
+                }
+            }
+        }
     }
 
     private fun sendControl(frame: ConnectClientFrame) {

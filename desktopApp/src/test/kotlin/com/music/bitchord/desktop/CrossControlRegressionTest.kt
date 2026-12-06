@@ -758,4 +758,286 @@ class CrossControlRegressionTest {
             server.stop()
         }
     }
+
+    @Test
+    fun switchingFromPhoneToDesktopReleasesOutboundControlWithoutLoadQueueOrClaimOutput() = runBlocking {
+        val pcPlayer = FakeDelegate().apply { state = state.copy(isPlaying = false) }
+        val phonePlayer = FakeDelegate().apply { state = state.copy(isPlaying = false) }
+        val token = ConnectCrypto.generateToken()
+        val phoneIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val pcIdentity = DesktopConnectHost.identity
+        val pcHostId = "pc-return-deadlock"
+        val pcClientId = DesktopConnectHost.state.value.deviceId
+        val reverse = ConnectCrypto.deriveReverseToken(token, pcHostId, "phone-client-deadlock")
+        val phoneId = "phone-deadlock-" + java.util.UUID.randomUUID()
+        val pc = DesktopConnectServer(
+            deviceId = pcHostId,
+            initialDeviceName = "PC",
+            appVersion = "test",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPairedClients = listOf(
+                ConnectPairedClient(
+                    clientId = "phone-client-deadlock",
+                    clientName = "Phone",
+                    token = token,
+                    identityFingerprint = phoneIdentity.fingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                ),
+            ),
+            delegate = pcPlayer,
+            identity = pcIdentity,
+        )
+        val phone = DesktopConnectServer(
+            deviceId = phoneId,
+            initialDeviceName = "Phone",
+            appVersion = "test",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPairedClients = listOf(
+                ConnectPairedClient(
+                    clientId = pcClientId,
+                    clientName = "PC",
+                    token = reverse,
+                    identityFingerprint = pcIdentity.fingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                ),
+            ),
+            delegate = phonePlayer,
+            controlledDeviceId = { null },
+            identity = phoneIdentity,
+        )
+        val client = HttpClient(CIO) { install(WebSockets) }
+        try {
+            phone.start()
+            pc.start()
+            PhoneConnectController.rememberReturnRoute(
+                clientId = "phone-client-deadlock",
+                receiverId = phoneId,
+                name = "Phone",
+                host = "127.0.0.1",
+                port = phone.snapshot.value.port,
+                pairedToken = token,
+                peerFingerprint = phoneIdentity.fingerprint,
+                hostDeviceId = pcHostId,
+            )
+            // Step 1: Desktop connects to Phone (playback base is on Phone).
+            PhoneConnectController.connect(phoneId)
+            withTimeout(5_000L) {
+                while (!PhoneConnectController.remote.value.active ||
+                    PhoneConnectController.state.value.connectedDeviceId != phoneId
+                ) {
+                    delay(10L)
+                }
+            }
+
+            // Step 2: Phone switches output to Desktop by opening a fresh control session to PC,
+            // and adopts Desktop's paused track WITHOUT sending ACTION_LOAD_QUEUE or ACTION_CLAIM_OUTPUT.
+            client.webSocket(urlString = "ws://127.0.0.1:${pc.snapshot.value.port}${ConnectProtocol.WS_V2_PATH}") {
+                val hs = ConnectSecureChannel.performClientHandshake(
+                    session = this,
+                    clientId = "phone-client-deadlock",
+                    clientIdentity = phoneIdentity,
+                    expectedHostFingerprint = pcIdentity.fingerprint,
+                ) { transcript ->
+                    ConnectV2AuthRequest(
+                        kind = ConnectProtocol.AUTH_KIND_AUTH,
+                        clientSignature = ConnectCrypto.signTranscript(
+                            phoneIdentity.privateKey,
+                            transcript,
+                            ConnectSecureChannel.LABEL_CLIENT_AUTH,
+                        ),
+                        tokenProof = ConnectCrypto.computeTokenProof(
+                            token,
+                            transcript,
+                            ConnectSecureChannel.LABEL_TOKEN_PROOF,
+                        ),
+                        receiverId = phoneId,
+                        receiverPort = phone.snapshot.value.port,
+                    )
+                }
+                assertTrue(hs.authResponse.ok)
+                val secure = hs.session
+                val welcome = json.decodeFromString<ConnectServerFrame>(
+                    withTimeout(3_000L) { secure.receiveEncrypted()!! },
+                )
+                assertEquals(ConnectProtocol.FRAME_WELCOME, welcome.type)
+                assertTrue(welcome.controlsPeer)
+
+                // Desktop must immediately release its outbound phone remote ownership so manual
+                // desktop Play and phone Play both target Desktop instead of deadlocking.
+                withTimeout(3_000L) {
+                    while (PhoneConnectController.remote.value.active) delay(10L)
+                }
+                assertFalse(PhoneConnectController.remote.value.active)
+
+                // Phone sends plain ACTION_PLAY (no loadQueue / claim_output) — must succeed!
+                val playFrame = ConnectClientFrame.control(ConnectProtocol.ACTION_PLAY).copy(
+                    sessionId = welcome.sessionId,
+                    sessionEpoch = welcome.sessionEpoch,
+                    commandId = "play-after-switch",
+                )
+                secure.sendEncrypted(json.encodeToString(playFrame))
+                withTimeout(3_000L) {
+                    var response: ConnectServerFrame
+                    do {
+                        response = json.decodeFromString(secure.receiveEncrypted()!!)
+                    } while (response.commandId != "play-after-switch")
+                    assertEquals(ConnectProtocol.FRAME_STATE, response.type)
+                    assertEquals(true, response.state?.isPlaying)
+                }
+                assertTrue(pcPlayer.state.isPlaying)
+                assertFalse(phonePlayer.state.isPlaying)
+            }
+        } finally {
+            PhoneConnectController.disconnect(false)
+            PhoneConnectController.forgetDevice(phoneId)
+            client.close()
+            pc.stop()
+            phone.stop()
+        }
+    }
+
+    @Test
+    fun selectLocalOutputFallsBackToLocalResumeWhenReturnRouteUnavailable() = runBlocking {
+        val phonePlayer = FakeDelegate().apply { state = state.copy(isPlaying = true) }
+        val token = ConnectCrypto.generateToken()
+        val phoneIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val pcIdentity = DesktopConnectHost.identity
+        val pcHostId = "pc-fallback-test"
+        val pcClientId = DesktopConnectHost.state.value.deviceId
+        val reverse = ConnectCrypto.deriveReverseToken(token, pcHostId, "phone-client-fallback")
+        val phoneId = "phone-fallback-" + java.util.UUID.randomUUID()
+        val phone = DesktopConnectServer(
+            deviceId = phoneId,
+            initialDeviceName = "Phone",
+            appVersion = "test",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPairedClients = listOf(
+                ConnectPairedClient(
+                    clientId = pcClientId,
+                    clientName = "PC",
+                    token = reverse,
+                    identityFingerprint = pcIdentity.fingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                ),
+            ),
+            delegate = phonePlayer,
+            controlledDeviceId = { null },
+            identity = phoneIdentity,
+        )
+        try {
+            phone.start()
+            PhoneConnectController.rememberReturnRoute(
+                clientId = "phone-client-fallback",
+                receiverId = phoneId,
+                name = "Phone",
+                host = "127.0.0.1",
+                port = phone.snapshot.value.port,
+                pairedToken = token,
+                peerFingerprint = phoneIdentity.fingerprint,
+                hostDeviceId = pcHostId,
+            )
+            PhoneConnectController.connect(phoneId)
+            withTimeout(5_000L) {
+                while (!PhoneConnectController.remote.value.active ||
+                    PhoneConnectController.state.value.connectedDeviceId != phoneId
+                ) {
+                    delay(10L)
+                }
+            }
+            // DesktopConnectHost is not running in this unit test, so phone reports canReturnOutput=false.
+            // Selecting local output must fall back to pausing phone and releasing remote ownership.
+            PhoneConnectController.selectLocalOutput()
+            withTimeout(5_000L) {
+                while (PhoneConnectController.remote.value.active) delay(10L)
+            }
+            assertFalse(PhoneConnectController.remote.value.active)
+            assertFalse(phonePlayer.state.isPlaying)
+        } finally {
+            PhoneConnectController.disconnect(false)
+            PhoneConnectController.forgetDevice(phoneId)
+            phone.stop()
+        }
+    }
+
+    @Test
+    fun phoneZeroDurationTriggersSyncAndRecoversDuration() = runBlocking {
+        val phonePlayer = FakeDelegate().apply {
+            state = state.copy(
+                track = ConnectTrack(videoId = "zero-dur-track", title = "Song Z", artist = "Artist", durationMs = null),
+                durationMs = 0L,
+                isPlaying = true,
+                buffering = true,
+            )
+            queue = ConnectQueueState(index = 0, items = listOfNotNull(state.track))
+        }
+        val token = ConnectCrypto.generateToken()
+        val phoneIdentity = ConnectCrypto.IdentityKeyPair.generate()
+        val pcIdentity = DesktopConnectHost.identity
+        val pcHostId = "pc-zero-dur-test"
+        val pcClientId = DesktopConnectHost.state.value.deviceId
+        val reverse = ConnectCrypto.deriveReverseToken(token, pcHostId, "phone-client-zero-dur")
+        val phoneId = "phone-zero-dur-" + java.util.UUID.randomUUID()
+        val phone = DesktopConnectServer(
+            deviceId = phoneId,
+            initialDeviceName = "Phone",
+            appVersion = "test",
+            preferredPort = 0,
+            enableMdns = false,
+            initialPairedClients = listOf(
+                ConnectPairedClient(
+                    clientId = pcClientId,
+                    clientName = "PC",
+                    token = reverse,
+                    identityFingerprint = pcIdentity.fingerprint,
+                    protocolVersion = ConnectProtocol.VERSION,
+                ),
+            ),
+            delegate = phonePlayer,
+            controlledDeviceId = { null },
+            identity = phoneIdentity,
+        )
+        try {
+            phone.start()
+            PhoneConnectController.rememberReturnRoute(
+                clientId = "phone-client-zero-dur",
+                receiverId = phoneId,
+                name = "Phone",
+                host = "127.0.0.1",
+                port = phone.snapshot.value.port,
+                pairedToken = token,
+                peerFingerprint = phoneIdentity.fingerprint,
+                hostDeviceId = pcHostId,
+            )
+            PhoneConnectController.connect(phoneId)
+            withTimeout(5_000L) {
+                while (!PhoneConnectController.remote.value.active ||
+                    PhoneConnectController.state.value.connectedDeviceId != phoneId
+                ) {
+                    delay(10L)
+                }
+            }
+            assertEquals(0L, PhoneConnectController.remote.value.effectiveDurationMs())
+
+            // Simulate phone ExoPlayer finishing preparation and learning the real duration
+            // without sending a separate push frame — Desktop's automatic FRAME_SYNC retry recovers it.
+            phonePlayer.state = phonePlayer.state.copy(
+                durationMs = 195_000L,
+                buffering = false,
+            )
+            withTimeout(4_000L) {
+                while (PhoneConnectController.remote.value.effectiveDurationMs() != 195_000L) {
+                    delay(20L)
+                }
+            }
+            assertEquals(195_000L, PhoneConnectController.remote.value.effectiveDurationMs())
+            assertFalse(PhoneConnectController.remote.value.buffering)
+        } finally {
+            PhoneConnectController.disconnect(false)
+            PhoneConnectController.forgetDevice(phoneId)
+            phone.stop()
+        }
+    }
 }

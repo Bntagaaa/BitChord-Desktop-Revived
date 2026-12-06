@@ -81,13 +81,15 @@ internal fun DesktopBackgroundPlaybackHost(
     LaunchedEffect(service) {
         service.engine.state.collect { state ->
             service.pipPlayback.value = state
-            service.position.report(
-                positionMs = state.positionMs,
-                sampledAtNanos = state.positionSampledAtNanos,
-                isPlaying = state.isPlaying,
-                seekIdentity = state.seeks,
-                advancing = !state.awaitingAudio,
-            )
+            if (!PhoneConnectController.remote.value.active) {
+                service.position.report(
+                    positionMs = state.positionMs,
+                    sampledAtNanos = state.positionSampledAtNanos,
+                    isPlaying = state.isPlaying,
+                    seekIdentity = state.seeks,
+                    advancing = !state.awaitingAudio,
+                )
+            }
             DesktopPlayerHost.videoClock.value = state
         }
     }

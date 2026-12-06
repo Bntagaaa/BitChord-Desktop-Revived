@@ -2278,12 +2278,33 @@ internal fun BitChordDesktopApp(
             }
         }
     }
-    LaunchedEffect(phoneRemote.active, phoneRemote.isPlaying, phoneRemote.positionMs, phoneRemote.anchorMs, phoneRemote.durationMs) {
+    LaunchedEffect(
+        phoneRemote.active,
+        phoneRemote.track?.videoId,
+        phoneRemote.isPlaying,
+        phoneRemote.isLoading,
+        phoneRemote.buffering,
+        phoneRemote.positionMs,
+        phoneRemote.anchorMs,
+        phoneRemote.durationMs,
+        phoneRemote.clockOffsetMs,
+    ) {
         if (!phoneRemote.active) return@LaunchedEffect
-        playerPosition.report(phoneRemote.estimatedPositionMs(), isPlaying = phoneRemote.isPlaying)
-        while (phoneRemote.active && phoneRemote.isPlaying) {
+        fun reportLive(state: PhoneRemotePlaybackState) {
+            playerPosition.report(
+                positionMs = state.estimatedPositionMs(),
+                isPlaying = state.isPlaying,
+                advancing = state.isPlaying && !state.isLoading && !state.buffering,
+            )
+        }
+        reportLive(phoneRemote)
+        while (true) {
+            val live = PhoneConnectController.remote.value
+            if (!live.active || !live.isPlaying) break
             delay(250L)
-            playerPosition.report(phoneRemote.estimatedPositionMs(), isPlaying = phoneRemote.isPlaying)
+            val updated = PhoneConnectController.remote.value
+            if (!updated.active) break
+            reportLive(updated)
         }
     }
 
