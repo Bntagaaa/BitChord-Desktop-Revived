@@ -25,6 +25,10 @@ enum class SampleFormat {
     I32Lsb18,
     I32Lsb20,
     I32Lsb24,
+    I32Msb16,
+    I32Msb18,
+    I32Msb20,
+    I32Msb24,
 };
 
 inline uint32_t format_valid_bits(SampleFormat fmt) noexcept {
@@ -32,16 +36,20 @@ inline uint32_t format_valid_bits(SampleFormat fmt) noexcept {
         case SampleFormat::I16:
         case SampleFormat::I16Be:
         case SampleFormat::I32Lsb16:
+        case SampleFormat::I32Msb16:
             return 16;
         case SampleFormat::I32Lsb18:
+        case SampleFormat::I32Msb18:
             return 18;
         case SampleFormat::I32Lsb20:
+        case SampleFormat::I32Msb20:
             return 20;
         case SampleFormat::I24:
         case SampleFormat::I24Be:
         case SampleFormat::I24In32:
         case SampleFormat::I24In32Be:
         case SampleFormat::I32Lsb24:
+        case SampleFormat::I32Msb24:
             return 24;
         case SampleFormat::I32:
         case SampleFormat::I32Be:
@@ -73,6 +81,10 @@ inline uint32_t format_container_bytes(SampleFormat fmt) noexcept {
         case SampleFormat::I32Lsb18:
         case SampleFormat::I32Lsb20:
         case SampleFormat::I32Lsb24:
+        case SampleFormat::I32Msb16:
+        case SampleFormat::I32Msb18:
+        case SampleFormat::I32Msb20:
+        case SampleFormat::I32Msb24:
             return 4;
         case SampleFormat::F64:
         case SampleFormat::F64Be:
@@ -91,16 +103,20 @@ inline const char* format_label(SampleFormat fmt) noexcept {
         case SampleFormat::I16:
         case SampleFormat::I16Be:
         case SampleFormat::I32Lsb16:
+        case SampleFormat::I32Msb16:
             return "16-bit";
         case SampleFormat::I32Lsb18:
+        case SampleFormat::I32Msb18:
             return "18-bit";
         case SampleFormat::I32Lsb20:
+        case SampleFormat::I32Msb20:
             return "20-bit";
         case SampleFormat::I24:
         case SampleFormat::I24Be:
         case SampleFormat::I24In32:
         case SampleFormat::I24In32Be:
         case SampleFormat::I32Lsb24:
+        case SampleFormat::I32Msb24:
             return "24-bit";
         case SampleFormat::I32:
         case SampleFormat::I32Be:
@@ -251,6 +267,22 @@ inline void write_sample(uint8_t* dst, float raw, float gain, SampleFormat fmt) 
         }
         case SampleFormat::I32Lsb24: {
             detail::write_u32_le(dst, static_cast<uint32_t>(detail::pack_i24(s)));
+            break;
+        }
+        case SampleFormat::I32Msb16: {
+            detail::write_u32_be(dst, static_cast<uint32_t>(static_cast<int32_t>(detail::pack_i16(s))));
+            break;
+        }
+        case SampleFormat::I32Msb18: {
+            detail::write_u32_be(dst, static_cast<uint32_t>(detail::pack_i18(s)));
+            break;
+        }
+        case SampleFormat::I32Msb20: {
+            detail::write_u32_be(dst, static_cast<uint32_t>(detail::pack_i20(s)));
+            break;
+        }
+        case SampleFormat::I32Msb24: {
+            detail::write_u32_be(dst, static_cast<uint32_t>(detail::pack_i24(s)));
             break;
         }
         case SampleFormat::F32: {

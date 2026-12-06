@@ -105,9 +105,19 @@ void test_pcm_pack() {
     write_sample(buf, -1.0f, 1.0f, SampleFormat::I32);
     CHECK(read_i32_le(buf) == (-2147483647 - 1));
 
-    // Big-endian I32Be & F32 clamp
+    // Big-endian I32Be, I32Msb16/18/20/24 & F32 clamp
     write_sample(buf, 1.0f, 1.0f, SampleFormat::I32Be);
     CHECK(read_i32_be(buf) == 2147483647);
+    write_sample(buf, 1.0f, 1.0f, SampleFormat::I32Msb24);
+    CHECK(read_i32_be(buf) == 8388607);
+    write_sample(buf, -1.0f, 1.0f, SampleFormat::I32Msb24);
+    CHECK(read_i32_be(buf) == -8388608);
+    write_sample(buf, 1.0f, 1.0f, SampleFormat::I32Msb20);
+    CHECK(read_i32_be(buf) == 524287);
+    write_sample(buf, 1.0f, 1.0f, SampleFormat::I32Msb18);
+    CHECK(read_i32_be(buf) == 131071);
+    write_sample(buf, 1.0f, 1.0f, SampleFormat::I32Msb16);
+    CHECK(read_i32_be(buf) == 32767);
     write_sample(buf, 2.0f, 1.0f, SampleFormat::F32);
     float f32_out = 0.0f;
     std::memcpy(&f32_out, buf, sizeof(float));
@@ -145,7 +155,7 @@ void test_rate_and_period_candidates() {
     CHECK(r96[0] == 96000u && r96[1] == 192000u && r96[2] == 48000u && r96[3] == 44100u);
 
     const auto ch2 = candidate_channels(2u);
-    CHECK(ch2.size() == 1 && ch2[0] == 2u);
+    CHECK(ch2.size() == 2 && ch2[0] == 2u && ch2[1] == 1u);
     const auto ch6 = candidate_channels(6u);
     CHECK(ch6.size() == 3 && ch6[0] == 6u && ch6[1] == 2u && ch6[2] == 1u);
 
@@ -201,6 +211,10 @@ void run_wasapi_probe() {
     for (const auto& d : devs) {
         std::printf("  - %s | %s\n", d.name.c_str(), d.id.c_str());
     }
+    if (devs.empty()) {
+        std::printf("[SKIP] No active WASAPI render endpoints on this host.\n");
+        return;
+    }
 
     const WasapiProbeReport rep = probe_wasapi_exclusive_padding("", 48000u, 24u);
     std::printf(
@@ -215,6 +229,10 @@ void run_wasapi_probe() {
         rep.padding_eq_buffer_count,
         rep.get_buffer_errors,
         rep.error.c_str());
+    if (!rep.ok && rep.cycles_run == 0) {
+        std::printf("[SKIP] WASAPI Exclusive unavailable on default endpoint: %s\n", rep.error.c_str());
+        return;
+    }
     CHECK(rep.ok);
 
     WasapiExclusiveEngine engine;

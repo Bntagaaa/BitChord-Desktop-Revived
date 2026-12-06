@@ -64,9 +64,6 @@ inline std::vector<uint32_t> fallback_rates(uint32_t want) {
 }
 
 inline std::vector<uint32_t> candidate_channels(uint32_t want_channels) {
-    if (want_channels == 2u) {
-        return {2u};
-    }
     std::vector<uint32_t> channels;
     append_unique_u32(channels, std::max<uint32_t>(1u, want_channels));
     append_unique_u32(channels, 2u);

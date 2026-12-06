@@ -173,7 +173,10 @@ bool map_asio_sample_type(int32_t sample_type, SampleFormat& out_fmt) noexcept {
         case 2: out_fmt = SampleFormat::I32Be; return true;      // ASIOSTInt32MSB
         case 3: out_fmt = SampleFormat::F32Be; return true;      // ASIOSTFloat32MSB
         case 4: out_fmt = SampleFormat::F64Be; return true;      // ASIOSTFloat64MSB
-        case 8: out_fmt = SampleFormat::I32Be; return true;      // ASIOSTInt32MSB16/etc fallback if ever encountered
+        case 8: out_fmt = SampleFormat::I32Msb16; return true;   // ASIOSTInt32MSB16
+        case 9: out_fmt = SampleFormat::I32Msb18; return true;   // ASIOSTInt32MSB18
+        case 10: out_fmt = SampleFormat::I32Msb20; return true;  // ASIOSTInt32MSB20
+        case 11: out_fmt = SampleFormat::I32Msb24; return true;  // ASIOSTInt32MSB24
         case 16: out_fmt = SampleFormat::I16; return true;       // ASIOSTInt16LSB
         case 17: out_fmt = SampleFormat::I24; return true;       // ASIOSTInt24LSB
         case 18: out_fmt = SampleFormat::I32; return true;       // ASIOSTInt32LSB
@@ -185,6 +188,43 @@ bool map_asio_sample_type(int32_t sample_type, SampleFormat& out_fmt) noexcept {
         case 27: out_fmt = SampleFormat::I32Lsb24; return true;  // ASIOSTInt32LSB24
         default: return false;
     }
+}
+
+std::vector<int32_t> candidate_asio_buffer_sizes(
+    int32_t min_buf, int32_t max_buf, int32_t pref_buf, int32_t gran) {
+    const int32_t safe_min = std::max<int32_t>(min_buf, 1);
+    const int32_t safe_max = std::max<int32_t>(safe_min, max_buf);
+    const int32_t clamped_pref = (pref_buf > 0)
+        ? std::clamp<int32_t>(pref_buf, safe_min, safe_max)
+        : safe_min;
+
+    int32_t aligned = clamped_pref;
+    if (gran == -1 && safe_min > 0) {
+        int32_t p = 1;
+        while (p < clamped_pref && (p << 1) <= safe_max) {
+            p <<= 1;
+        }
+        if (p < safe_min) {
+            while (p < safe_min && (p << 1) <= safe_max) {
+                p <<= 1;
+            }
+        }
+        aligned = std::clamp<int32_t>(p, safe_min, safe_max);
+    } else if (gran > 0 && clamped_pref > safe_min) {
+        const int32_t offset = clamped_pref - safe_min;
+        aligned = std::clamp<int32_t>(safe_min + (offset / gran) * gran, safe_min, safe_max);
+    }
+
+    std::vector<int32_t> out;
+    auto push = [&out](int32_t v) {
+        if (v > 0 && std::find(out.begin(), out.end(), v) == out.end()) {
+            out.push_back(v);
+        }
+    };
+    push(aligned);
+    push(clamped_pref);
+    push(safe_min);
+    return out;
 }
 
 void pump_win32_messages() noexcept {
@@ -593,7 +633,7 @@ bool open_asio_control_panel(const std::string& device_id, uintptr_t hwnd_ptr, s
 
         promise.set_value(true);
 
-        // Keep Win32 message pump alive ~10s for modeless ASIO panels (ASIO4ALL/FiiO/Realtek).
+        // Keep Win32 message pump alive ~10s for modeless ASIO driver control panels.
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (std::chrono::steady_clock::now() < deadline) {
             pump_win32_messages();
@@ -755,40 +795,85 @@ void AsioEngine::worker_main(
         return;
     }
 
-    CLSID clsid{};
+    struct CandidateTarget {
+        CLSID clsid{};
+        std::string canonical_id;
+        std::string name;
+    };
+    std::vector<CandidateTarget> targets;
+
+    std::string trimmed = device_id;
+    constexpr const char* kAsioPrefix = "asio:";
+    if (trimmed.rfind(kAsioPrefix, 0) == 0) {
+        trimmed = trimmed.substr(std::strlen(kAsioPrefix));
+    }
+
+    if (trimmed.empty()) {
+        const auto registered = list_asio_drivers();
+        if (registered.empty()) {
+            out_error = "No ASIO drivers are registered in HKLM\\SOFTWARE\\ASIO";
+            ready_promise.set_value(false);
+            return;
+        }
+        for (const auto& drv : registered) {
+            CandidateTarget t;
+            if (resolve_asio_driver(drv.id, t.clsid, t.canonical_id, t.name, out_error)) {
+                targets.push_back(std::move(t));
+            }
+        }
+    } else {
+        CandidateTarget t;
+        if (!resolve_asio_driver(device_id, t.clsid, t.canonical_id, t.name, out_error)) {
+            ready_promise.set_value(false);
+            return;
+        }
+        targets.push_back(std::move(t));
+    }
+
+    void* raw = nullptr;
     std::string canonical_id;
     std::string drv_name;
-    if (!resolve_asio_driver(device_id, clsid, canonical_id, drv_name, out_error)) {
+    int32_t out_channels = 0;
+    std::string aggregate_error;
+
+    for (const auto& target : targets) {
+        void* candidate_raw = nullptr;
+        HRESULT hr = CoCreateInstance(
+            target.clsid, nullptr, CLSCTX_INPROC_SERVER, target.clsid, &candidate_raw);
+        if (FAILED(hr) || candidate_raw == nullptr) {
+            if (aggregate_error.empty()) aggregate_error = format_hresult("ASIO CoCreateInstance", hr);
+            continue;
+        }
+        if (asio_vtbl(candidate_raw)->init(candidate_raw, owner_hwnd(hwnd_ptr)) == 0) {
+            if (aggregate_error.empty()) aggregate_error = asio_error_string(candidate_raw, -1, "ASIO init");
+            asio_vtbl(candidate_raw)->Release(candidate_raw);
+            continue;
+        }
+        int32_t in_ch = 0;
+        int32_t ch_out = 0;
+        const int32_t ch_rc = asio_vtbl(candidate_raw)->getChannels(candidate_raw, &in_ch, &ch_out);
+        if (!asio_ok(ch_rc) || ch_out <= 0) {
+            if (aggregate_error.empty()) {
+                aggregate_error = asio_ok(ch_rc)
+                    ? "ASIO driver exposes zero output channels"
+                    : asio_error_string(candidate_raw, ch_rc, "ASIO getChannels");
+            }
+            asio_vtbl(candidate_raw)->Release(candidate_raw);
+            continue;
+        }
+        raw = candidate_raw;
+        canonical_id = target.canonical_id;
+        drv_name = target.name;
+        out_channels = ch_out;
+        break;
+    }
+
+    if (raw == nullptr) {
+        out_error = aggregate_error.empty() ? "No usable ASIO driver found" : aggregate_error;
         ready_promise.set_value(false);
         return;
     }
     impl_->active_canonical_id = canonical_id;
-
-    void* raw = nullptr;
-    HRESULT hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, clsid, &raw);
-    if (FAILED(hr) || raw == nullptr) {
-        out_error = format_hresult("ASIO CoCreateInstance", hr);
-        ready_promise.set_value(false);
-        return;
-    }
-
-    if (asio_vtbl(raw)->init(raw, owner_hwnd(hwnd_ptr)) == 0) {
-        out_error = asio_error_string(raw, -1, "ASIO init");
-        asio_vtbl(raw)->Release(raw);
-        ready_promise.set_value(false);
-        return;
-    }
-
-    int32_t in_channels = 0;
-    int32_t out_channels = 0;
-    int32_t rc = asio_vtbl(raw)->getChannels(raw, &in_channels, &out_channels);
-    if (!asio_ok(rc) || out_channels <= 0) {
-        out_error = asio_ok(rc) ? "ASIO driver exposes zero output channels"
-                                : asio_error_string(raw, rc, "ASIO getChannels");
-        asio_vtbl(raw)->Release(raw);
-        ready_promise.set_value(false);
-        return;
-    }
 
     const uint32_t channels = std::clamp<uint32_t>(
         std::max<uint32_t>(1u, want_channels),
@@ -801,31 +886,47 @@ void AsioEngine::worker_main(
 
     bool rate_selected = false;
     uint32_t negotiated_rate = 0;
-    for (uint32_t r : rates) {
-        if (asio_vtbl(raw)->canSampleRate(raw, static_cast<double>(r)) != kAseOk) {
-            continue;
-        }
-        const int32_t set_rc = asio_vtbl(raw)->setSampleRate(raw, static_cast<double>(r));
-        if (!asio_ok(set_rc)) {
-            continue;
-        }
-        double actual = static_cast<double>(r);
-        if (asio_ok(asio_vtbl(raw)->getSampleRate(raw, &actual)) && actual > 0.0) {
-            const uint32_t rounded = static_cast<uint32_t>(std::llround(actual));
-            if (exact_rate_only && rounded != want_rate) {
-                char buf[128] = {};
-                std::snprintf(
-                    buf, sizeof(buf),
-                    "ASIO driver locked at %u Hz while current stream runs at %u Hz",
-                    rounded, want_rate);
-                out_error = buf;
-                asio_vtbl(raw)->Release(raw);
-                ready_promise.set_value(false);
-                return;
+    auto try_select_rates = [&](bool require_can_sample_rate) {
+        for (uint32_t r : rates) {
+            if (require_can_sample_rate &&
+                asio_vtbl(raw)->canSampleRate(raw, static_cast<double>(r)) != kAseOk) {
+                continue;
             }
-            negotiated_rate = rounded;
-            rate_selected = true;
-            break;
+            const int32_t set_rc = asio_vtbl(raw)->setSampleRate(raw, static_cast<double>(r));
+            if (!asio_ok(set_rc)) {
+                continue;
+            }
+            double actual = static_cast<double>(r);
+            if (asio_ok(asio_vtbl(raw)->getSampleRate(raw, &actual)) && actual > 0.0) {
+                const uint32_t rounded = static_cast<uint32_t>(std::llround(actual));
+                if (exact_rate_only && rounded != want_rate) {
+                    char buf[128] = {};
+                    std::snprintf(
+                        buf, sizeof(buf),
+                        "ASIO driver locked at %u Hz while current stream runs at %u Hz",
+                        rounded, want_rate);
+                    out_error = buf;
+                    return false;
+                }
+                negotiated_rate = rounded;
+                rate_selected = true;
+                return true;
+            }
+        }
+        return true;
+    };
+
+    if (!try_select_rates(true)) {
+        asio_vtbl(raw)->Release(raw);
+        ready_promise.set_value(false);
+        return;
+    }
+    if (!rate_selected && !exact_rate_only) {
+        // Fallback for wrappers/drivers returning ASE_NotPresent on canSampleRate.
+        if (!try_select_rates(false)) {
+            asio_vtbl(raw)->Release(raw);
+            ready_promise.set_value(false);
+            return;
         }
     }
 
@@ -856,7 +957,7 @@ void AsioEngine::worker_main(
     int32_t max_buf = 0;
     int32_t pref_buf = 0;
     int32_t gran = 0;
-    rc = asio_vtbl(raw)->getBufferSize(raw, &min_buf, &max_buf, &pref_buf, &gran);
+    int32_t rc = asio_vtbl(raw)->getBufferSize(raw, &min_buf, &max_buf, &pref_buf, &gran);
     if (!asio_ok(rc) || max_buf <= 0) {
         out_error = asio_error_string(raw, rc, "ASIO getBufferSize");
         asio_vtbl(raw)->Release(raw);
@@ -864,22 +965,14 @@ void AsioEngine::worker_main(
         return;
     }
 
-    const int32_t clamped_min = std::max<int32_t>(min_buf, 32);
-    const int32_t safe_max = std::max<int32_t>(clamped_min, max_buf);
-    const uint32_t buffer_size = static_cast<uint32_t>(std::clamp<int32_t>(pref_buf, clamped_min, safe_max));
+    const auto buf_candidates = candidate_asio_buffer_sizes(min_buf, max_buf, pref_buf, gran);
+    std::unique_ptr<CallbackData> cb_data;
+    uint32_t buffer_size = 0;
+    uint32_t target_frames = 0;
+    int32_t last_buf_err = kAseOk;
+    bool buffers_created = false;
 
-    auto cb_data = std::make_unique<CallbackData>();
-    cb_data->channels = channels;
-    cb_data->buffer_size = buffer_size;
-    cb_data->generation = generation;
-    cb_data->iasio_raw.store(raw, std::memory_order_release);
-    cb_data->frames_played = &frames_played_;
-    cb_data->callbacks_seen = &callbacks_seen_;
-    cb_data->on_lost = std::move(on_lost);
-    cb_data->scratch.assign(static_cast<size_t>(buffer_size) * channels, 0.0f);
-    cb_data->channel_formats.resize(channels, SampleFormat::I32);
-    cb_data->buffer_infos.resize(channels);
-
+    std::vector<SampleFormat> ch_formats(channels, SampleFormat::I32);
     for (uint32_t ch = 0; ch < channels; ++ch) {
         AsioChannelInfo ch_info{};
         ch_info.channel = static_cast<int32_t>(ch);
@@ -900,32 +993,56 @@ void AsioEngine::worker_main(
             ready_promise.set_value(false);
             return;
         }
-        cb_data->channel_formats[ch] = fmt;
-        cb_data->buffer_infos[ch].isInput = 0;
-        cb_data->buffer_infos[ch].channelNum = static_cast<int32_t>(ch);
-        cb_data->buffer_infos[ch].buffers[0] = nullptr;
-        cb_data->buffer_infos[ch].buffers[1] = nullptr;
+        ch_formats[ch] = fmt;
     }
 
-    const uint32_t target_frames = ring_target_frames(negotiated_rate, buffer_size);
-    target_samples_ = static_cast<size_t>(target_frames) * channels;
-    const uint32_t prefill_frames = std::min<uint32_t>(
-        target_frames, std::max<uint32_t>((negotiated_rate * 80u) / 1000u, buffer_size));
-    prefill_samples_ = static_cast<size_t>(prefill_frames) * channels;
-    cb_data->ring = std::make_unique<SampleRing>(target_samples_ * 2u);
+    for (int32_t candidate_buf : buf_candidates) {
+        buffer_size = static_cast<uint32_t>(candidate_buf);
+        cb_data = std::make_unique<CallbackData>();
+        cb_data->channels = channels;
+        cb_data->buffer_size = buffer_size;
+        cb_data->generation = generation;
+        cb_data->iasio_raw.store(raw, std::memory_order_release);
+        cb_data->frames_played = &frames_played_;
+        cb_data->callbacks_seen = &callbacks_seen_;
+        cb_data->on_lost = on_lost;
+        cb_data->scratch.assign(static_cast<size_t>(buffer_size) * channels, 0.0f);
+        cb_data->channel_formats = ch_formats;
+        cb_data->buffer_infos.resize(channels);
 
-    g_asio_slot.active.store(false, std::memory_order_release);
-    g_asio_slot.data.store(cb_data.get(), std::memory_order_release);
+        for (uint32_t ch = 0; ch < channels; ++ch) {
+            cb_data->buffer_infos[ch].isInput = 0;
+            cb_data->buffer_infos[ch].channelNum = static_cast<int32_t>(ch);
+            cb_data->buffer_infos[ch].buffers[0] = nullptr;
+            cb_data->buffer_infos[ch].buffers[1] = nullptr;
+        }
 
-    rc = asio_vtbl(raw)->createBuffers(
-        raw,
-        cb_data->buffer_infos.data(),
-        static_cast<int32_t>(channels),
-        static_cast<int32_t>(buffer_size),
-        &g_asio_callbacks);
-    if (!asio_ok(rc)) {
+        target_frames = ring_target_frames(negotiated_rate, buffer_size);
+        target_samples_ = static_cast<size_t>(target_frames) * channels;
+        const uint32_t prefill_frames = std::min<uint32_t>(
+            target_frames, std::max<uint32_t>((negotiated_rate * 80u) / 1000u, buffer_size));
+        prefill_samples_ = static_cast<size_t>(prefill_frames) * channels;
+        cb_data->ring = std::make_unique<SampleRing>(target_samples_ * 2u);
+
+        g_asio_slot.active.store(false, std::memory_order_release);
+        g_asio_slot.data.store(cb_data.get(), std::memory_order_release);
+
+        rc = asio_vtbl(raw)->createBuffers(
+            raw,
+            cb_data->buffer_infos.data(),
+            static_cast<int32_t>(channels),
+            static_cast<int32_t>(buffer_size),
+            &g_asio_callbacks);
+        if (asio_ok(rc)) {
+            buffers_created = true;
+            break;
+        }
+        last_buf_err = rc;
         g_asio_slot.data.store(nullptr, std::memory_order_release);
-        out_error = asio_error_string(raw, rc, "ASIO createBuffers");
+    }
+
+    if (!buffers_created || cb_data == nullptr) {
+        out_error = asio_error_string(raw, last_buf_err, "ASIO createBuffers");
         asio_vtbl(raw)->Release(raw);
         ready_promise.set_value(false);
         return;

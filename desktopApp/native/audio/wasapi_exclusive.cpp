@@ -160,16 +160,17 @@ std::vector<FormatSpec> candidate_formats(uint32_t want_bits, uint32_t channels)
     const FormatSpec i24_in_32{SampleFormat::I24In32, true, 32, 24, false};
     const FormatSpec i24_packed{SampleFormat::I24, true, 24, 24, false};
     const FormatSpec i32_ext{SampleFormat::I32, true, 32, 32, false};
+    const FormatSpec i32_pcm{SampleFormat::I32, false, 32, 32, false};
     const FormatSpec f32_ext{SampleFormat::F32, true, 32, 32, true};
     const FormatSpec f32_pcm{SampleFormat::F32, false, 32, 32, true};
 
     std::vector<FormatSpec> raw;
     if (want_bits == 16) {
-        raw = {i16_ext, i16_pcm, i24_in_32, i24_packed, i32_ext, f32_ext, f32_pcm};
+        raw = {i16_ext, i16_pcm, i24_in_32, i24_packed, i32_ext, i32_pcm, f32_ext, f32_pcm};
     } else if (want_bits == 24) {
-        raw = {i24_in_32, i24_packed, i32_ext, f32_ext, i16_ext, i16_pcm};
+        raw = {i24_in_32, i24_packed, i32_ext, i32_pcm, f32_ext, f32_pcm, i16_ext, i16_pcm};
     } else {
-        raw = {f32_ext, f32_pcm, i32_ext, i24_in_32, i24_packed, i16_ext, i16_pcm};
+        raw = {f32_ext, f32_pcm, i32_ext, i32_pcm, i24_in_32, i24_packed, i16_ext, i16_pcm};
     }
 
     if (channels > 2) {
@@ -713,8 +714,8 @@ void WasapiExclusiveEngine::worker_main(
             flush_cv_.notify_all();
         }
 
-        // CRITICAL: NEVER call client->GetCurrentPadding() in event-driven WASAPI Exclusive mode.
-        // USB DAC drivers (e.g. JadeAudio JA11) return padding == buffer_frames on 100% of wakeups.
+        // CRITICAL: Never call client->GetCurrentPadding() in event-driven WASAPI Exclusive mode.
+        // USB DAC audio drivers frequently report padding == buffer_frames on wakeups even while ready for the next period.
         BYTE* target = nullptr;
         hr = render->GetBuffer(buffer_frames, &target);
         if (hr == AUDCLNT_E_BUFFER_TOO_LARGE) {
