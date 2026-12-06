@@ -193,7 +193,12 @@ internal fun DesktopAudioOutputMenu(
             AudioOutputMenuDivider()
             AudioOutputMenuRow(
                 name = DesktopStrings["d_bit_perfect_mode", "Bit-perfect mode"],
-                description = if (bitPerfect) "DSP bypassed on hardware path" else "EQ and effects allowed",
+                description = when {
+                    !bitPerfect -> "EQ and effects allowed"
+                    activeOutput.bitPerfectActive -> "Verified bit-perfect (exact rate, depth & unity gain)"
+                    !activeOutput.bitPerfectIssue.isNullOrBlank() -> "DSP bypassed · ${activeOutput.bitPerfectIssue}"
+                    else -> "DSP bypassed on hardware path"
+                },
                 icon = DesktopIcons.Audio.HighQuality,
                 chosen = bitPerfect,
             ) {
@@ -296,7 +301,12 @@ internal fun DesktopAudioOutputPage(onBack: () -> Unit) {
                             options = DesktopOutputMode.entries,
                             selected = mode,
                             label = { it.displayName() },
-                            onSelect = DesktopAudioOutputSettings::selectMode,
+                            onSelect = { chosen ->
+                                if (PhoneConnectController.remote.value.active) {
+                                    PhoneConnectController.selectLocalOutput()
+                                }
+                                DesktopAudioOutputSettings.selectMode(chosen)
+                            },
                         )
                     }
                 }
@@ -307,6 +317,12 @@ internal fun DesktopAudioOutputPage(onBack: () -> Unit) {
                         if (activeOutput.isHardwareOpen && activeOutput.bufferMs > 0) {
                             append(" · ${activeOutput.bufferMs} ms DAC")
                             if (activeOutput.ringMs > 0) append(" / ${activeOutput.ringMs} ms ring")
+                        }
+                        if (activeOutput.effectiveMode.isExclusiveHardware &&
+                            !activeOutput.bitPerfectActive &&
+                            !activeOutput.bitPerfectIssue.isNullOrBlank()
+                        ) {
+                            append(" · ${activeOutput.bitPerfectIssue}")
                         }
                     }
                     DesktopSettingsRow(
@@ -348,10 +364,13 @@ internal fun DesktopAudioOutputPage(onBack: () -> Unit) {
                 DesktopSettingsGroup {
                     DesktopSettingsRow(
                         title = DesktopStrings["d_bit_perfect_mode", "Bit-perfect mode"],
-                        subtitle = if (activeOutput.bitPerfectActive) {
-                            "Active on hardware — Equalizer, Spatial audio, Skip silence, Playback speed, Crossfade, and Automix are bypassed."
-                        } else {
-                            "Automatically bypasses all DSP, resampling effects, and transitions whenever WASAPI Exclusive or ASIO opens."
+                        subtitle = when {
+                            activeOutput.bitPerfectActive ->
+                                "Verified bit-perfect — exact sample rate, channels, bit depth, and unity gain with all DSP bypassed."
+                            bitPerfect && activeOutput.effectiveMode.isExclusiveHardware && !activeOutput.bitPerfectIssue.isNullOrBlank() ->
+                                "DSP bypassed, but not bit-perfect: ${activeOutput.bitPerfectIssue}."
+                            else ->
+                                "Bypass all DSP, transitions, and resampling effects whenever hardware matches source format at unity gain."
                         },
                         icon = DesktopIcons.Audio.HighQuality,
                         checked = bitPerfect,
@@ -476,6 +495,8 @@ private fun AsioDriverRows(
     val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
     val changes by DesktopAudioDevices.changes.collectAsState()
     val drivers = remember(changes) { DesktopAudioDevices.asioDrivers() }
+    val remote by PhoneConnectController.remote.collectAsState()
+    val remoteActive = remote.active
 
     if (drivers.isEmpty()) {
         AudioOutputDeviceRow(
@@ -499,7 +520,7 @@ private fun AsioDriverRows(
         ?: drivers.first().id
 
     drivers.forEachIndexed { index, driver ->
-        val chosen = driver.id.equals(effectiveSelectedId, ignoreCase = true)
+        val chosen = !remoteActive && driver.id.equals(effectiveSelectedId, ignoreCase = true)
         key(driver.id) {
             AudioOutputDeviceRow(
                 page = page,
@@ -509,6 +530,7 @@ private fun AsioDriverRows(
                 icon = DesktopIcons.Audio.Usb,
                 chosen = chosen,
             ) {
+                if (remoteActive) PhoneConnectController.selectLocalOutput()
                 DesktopAudioOutputSettings.selectAsioDevice(driver.id, driver.name)
                 if (!page) onDismiss()
             }

@@ -46,11 +46,13 @@ internal data class ActiveOutputState(
     val ringMs: Int = 0,
     val bitPerfectRequested: Boolean = true,
     val bitPerfectActive: Boolean = false,
+    val dspBypassActive: Boolean = bitPerfectActive,
     val lockVolumeRequested: Boolean = false,
     val lockVolumeActive: Boolean = false,
     val isHardwareOpen: Boolean = false,
     val opensOnPlayback: Boolean = false,
     val fallbackReason: String? = null,
+    val bitPerfectIssue: String? = null,
     val formatLabel: String = "",
 ) {
     val isFallbackToShared: Boolean
@@ -80,7 +82,11 @@ internal data class ActiveOutputState(
             } else {
                 if (sampleRateHz > 0) add(formatRateKhz(sampleRateHz))
                 bitDepthLabel().takeIf { it.isNotBlank() }?.let(::add)
-                if (bitPerfectActive) add("Bit-perfect")
+                if (bitPerfectActive) {
+                    add("Bit-perfect")
+                } else if (effectiveMode.isExclusiveHardware && dspBypassActive && !bitPerfectIssue.isNullOrBlank()) {
+                    add("Not bit-perfect")
+                }
             }
         }
         return parts.joinToString(" · ")
@@ -100,7 +106,12 @@ internal data class ActiveOutputState(
             if (sampleRateHz > 0) add(formatRateKhz(sampleRateHz))
             bitDepthLabel().takeIf { it.isNotBlank() }?.let(::add)
         }.joinToString(" ")
-        val suffix = if (bitPerfectActive) " (Bit-perfect)" else ""
+        val suffix = when {
+            bitPerfectActive -> " (Bit-perfect)"
+            effectiveMode.isExclusiveHardware && dspBypassActive && bitPerfectIssue?.contains("Resampled", ignoreCase = true) == true -> " (Resampled)"
+            effectiveMode.isExclusiveHardware && dspBypassActive && !bitPerfectIssue.isNullOrBlank() -> " (DSP bypassed)"
+            else -> ""
+        }
         return buildString {
             append(prefix)
             if (metrics.isNotBlank()) append(' ').append(metrics)
@@ -221,7 +232,8 @@ internal object DesktopAudioOutputSettings {
             deviceId = deviceId,
             deviceName = deviceLabel,
             bitPerfectRequested = bitPerfectRequested,
-            bitPerfectActive = effective.isExclusiveHardware && bitPerfectRequested && fallbackReason == null,
+            dspBypassActive = effective.isExclusiveHardware && bitPerfectRequested && fallbackReason == null,
+            bitPerfectActive = false,
             lockVolumeRequested = lockVolumeRequested,
             lockVolumeActive = effective.isExclusiveHardware && lockVolumeRequested && fallbackReason == null,
             isHardwareOpen = false,

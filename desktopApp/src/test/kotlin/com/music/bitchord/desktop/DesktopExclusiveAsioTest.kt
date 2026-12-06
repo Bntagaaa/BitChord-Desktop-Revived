@@ -72,6 +72,7 @@ class DesktopExclusiveAsioTest {
 
     private class MockExclusiveOutput(
         var mode: DesktopOutputMode = DesktopOutputMode.WASAPI_EXCLUSIVE,
+        var forcedRateHz: Int? = null,
     ) : DesktopAudioOutput {
         override var format = DesktopPcmFormat(44100, 2, 4, isFloat = false, bitDepth = 24)
         @Volatile override var gain = 1f
@@ -122,7 +123,12 @@ class DesktopExclusiveAsioTest {
             generation++
             openCount++
             val containerBytes = if (DesktopAudioOutputSettings.currentMode().isExclusiveHardware) 4 else requested.bytesPerSample
-            format = requested.copy(bytesPerSample = containerBytes, isFloat = false, bitDepth = requested.bitDepth ?: 24)
+            format = requested.copy(
+                sampleRate = forcedRateHz ?: requested.sampleRate,
+                bytesPerSample = containerBytes,
+                isFloat = false,
+                bitDepth = requested.bitDepth ?: 24,
+            )
             isOpen = true
             return Result.success(format)
         }
@@ -205,6 +211,99 @@ class DesktopExclusiveAsioTest {
     }
 
     @Test
+    fun `bit-perfect verification rejects resampling truncation attenuation channel remix and lossy sources`() {
+        val flac1644 = DesktopStreamFormat(codec = "flac", sampleRateHz = 44_100, bitDepth = 16, channels = 2)
+        val flac2496 = DesktopStreamFormat(codec = "flac", sampleRateHz = 96_000, bitDepth = 24, channels = 2)
+        val opus48 = DesktopStreamFormat(codec = "opus", sampleRateHz = 48_000, bitDepth = null, channels = 2)
+
+        // Exact 44.1 kHz / 16-bit lossless match -> verified bit-perfect
+        val exactMatch = DesktopAudioPipeline(
+            sourceFormat = flac1644,
+            decoderName = "flac",
+            decodedSampleRateHz = 44_100,
+            decodedChannels = 2,
+            outputSampleRateHz = 44_100,
+            outputChannels = 2,
+            outputIsFloat = false,
+            outputBytesPerSample = 2,
+            outputValidBits = 16,
+            outputApi = "WASAPI Exclusive",
+            requestedMode = DesktopOutputMode.WASAPI_EXCLUSIVE,
+            effectiveMode = DesktopOutputMode.WASAPI_EXCLUSIVE,
+            bitPerfectRequested = true,
+            dspBypassActive = true,
+            appVolumeGain = 1.0f,
+        )
+        val verifiedExact = exactMatch.copy(bitPerfectActive = exactMatch.isBitPerfectVerified)
+        assertTrue(verifiedExact.bitPerfectActive)
+        assertFalse(verifiedExact.bitDepthZeroPadded)
+        assertEquals("Exclusive 44.1 kHz 16-bit (Bit-perfect)", verifiedExact.toOutputFormat().hardwarePath)
+
+        // 16-bit FLAC zero-padded to 24-bit container at exact 44.1 kHz -> still bit-perfect lossless
+        val padded24 = exactMatch.copy(outputBytesPerSample = 4, outputValidBits = 24)
+        val verifiedPadded = padded24.copy(bitPerfectActive = padded24.isBitPerfectVerified)
+        assertTrue(verifiedPadded.bitPerfectActive)
+        assertTrue(verifiedPadded.bitDepthZeroPadded)
+        assertFalse(verifiedPadded.bitDepthTruncated)
+
+        // Realtek ASIO 44.1 kHz -> 48.0 kHz software resampler -> NOT bit-perfect
+        val resampledAsio = exactMatch.copy(
+            outputSampleRateHz = 48_000,
+            outputBytesPerSample = 4,
+            outputValidBits = 24,
+            outputApi = "ASIO",
+            requestedMode = DesktopOutputMode.ASIO,
+            effectiveMode = DesktopOutputMode.ASIO,
+            deviceName = "Realtek ASIO",
+            lockVolumeActive = true,
+        )
+        val verifiedResampled = resampledAsio.copy(bitPerfectActive = resampledAsio.isBitPerfectVerified)
+        assertTrue(verifiedResampled.resampling)
+        assertFalse(verifiedResampled.bitPerfectActive)
+        assertTrue(verifiedResampled.bitPerfectFailureReasons.any { it.contains("44.1 kHz → 48 kHz") })
+        val resampledUi = verifiedResampled.toOutputFormat()
+        assertEquals("ASIO 48 kHz 24-bit (Resampled)", resampledUi.hardwarePath)
+        assertFalse(resampledUi.summary.contains("Bit-perfect"))
+
+        // 24-bit FLAC truncated to 16-bit hardware -> NOT bit-perfect
+        val truncated24 = exactMatch.copy(
+            sourceFormat = flac2496,
+            decodedSampleRateHz = 96_000,
+            outputSampleRateHz = 96_000,
+            outputBytesPerSample = 2,
+            outputValidBits = 16,
+        )
+        assertTrue(truncated24.bitDepthTruncated)
+        assertFalse(truncated24.isBitPerfectVerified)
+        assertEquals("Exclusive 96 kHz 16-bit (Truncated)", truncated24.toOutputFormat().hardwarePath)
+
+        // Software app volume attenuation without Lock Volume -> NOT bit-perfect
+        val attenuated = exactMatch.copy(appVolumeGain = 0.65f, lockVolumeActive = false)
+        assertFalse(attenuated.unityGain)
+        assertFalse(attenuated.isBitPerfectVerified)
+        assertEquals("Exclusive 44.1 kHz 16-bit (Attenuated)", attenuated.toOutputFormat().hardwarePath)
+
+        // Channel downmix (stereo -> mono) -> NOT bit-perfect
+        val remixed = exactMatch.copy(outputChannels = 1)
+        assertTrue(remixed.channelRemixed)
+        assertFalse(remixed.isBitPerfectVerified)
+        assertEquals("Exclusive 44.1 kHz 16-bit (Remixed)", remixed.toOutputFormat().hardwarePath)
+
+        // Lossy Opus stream -> DSP bypassed, NOT labeled Bit-perfect
+        val lossy = exactMatch.copy(
+            sourceFormat = opus48,
+            decoderName = "opus",
+            decodedSampleRateHz = 48_000,
+            outputSampleRateHz = 48_000,
+            outputBytesPerSample = 4,
+            outputValidBits = 24,
+        )
+        assertFalse(lossy.isBitPerfectVerified)
+        assertTrue(lossy.bitPerfectFailureReasons.any { it.contains("Lossy source") })
+        assertEquals("Exclusive 48 kHz 24-bit (DSP bypassed)", lossy.toOutputFormat().hardwarePath)
+    }
+
+    @Test
     fun `bit-perfect mode bypasses EQ spatial speed and locks exclusive unity gain`() {
         val stream = toneWav()
         val output = MockExclusiveOutput(DesktopOutputMode.WASAPI_EXCLUSIVE)
@@ -249,6 +348,15 @@ class DesktopExclusiveAsioTest {
         engine.toggleMute()
         assertEquals(1.0f, output.gain)
 
+        // Turning LockVolume OFF while volume = 0.25f drops bitPerfectActive immediately even with bitPerfect = true
+        output.updatePolicy(bitPerfect = true, lockVolume = false)
+        engine.setLockVolume(false)
+        waitFor("attenuation flagged non-bit-perfect") {
+            abs(output.gain - 0.25f) < 0.01f && !engine.pipeline().bitPerfectActive && engine.pipeline().dspBypassActive
+        }
+        assertFalse(engine.pipeline().unityGain)
+        assertTrue(engine.pipeline().bitPerfectFailureReasons.any { it.contains("25%") })
+
         // Turning Bit-perfect & LockVolume OFF re-engages DSP & app gain immediately,
         // and the -12 dB EQ curve + gain attenuates the peak audibly vs bit-perfect.
         output.updatePolicy(bitPerfect = false, lockVolume = false)
@@ -258,6 +366,37 @@ class DesktopExclusiveAsioTest {
         assertTrue(engine.pipeline().equalizerEnabled)
         assertTrue(engine.pipeline().spatialEnabled)
         waitFor("EQ attenuation observed") { output.lastPeak < bitPerfectPeak * 0.6f }
+    }
+
+    @Test
+    fun `engine marks resampled ASIO hardware as DSP bypassed but not bit-perfect`() {
+        val stream = toneWav(seconds = 4, rate = 44_100)
+        val output = MockExclusiveOutput(DesktopOutputMode.ASIO, forcedRateHz = 48_000)
+        val engine = DesktopPlaybackEngine(
+            onEnded = {},
+            onCrossfaded = {},
+            sink = output,
+            onNotice = {},
+            resolveSource = { _, _, _, _ -> Result.success(DesktopLiveResolution(stream)) },
+        ).also { engines += it }
+
+        DesktopAudioOutputSettings.selectMode(DesktopOutputMode.ASIO)
+        engine.setOutputMode(DesktopOutputMode.ASIO)
+        engine.setBitPerfect(true)
+        engine.setLockVolume(true)
+        output.updatePolicy(bitPerfect = true, lockVolume = true)
+
+        engine.load(song("resampled-asio-test"))
+        waitFor("resampled ASIO writes") { output.writes > 2 }
+
+        val pipe = engine.pipeline()
+        assertEquals(44_100, pipe.decodedSampleRateHz)
+        assertEquals(48_000, pipe.outputSampleRateHz)
+        assertTrue(pipe.resampling)
+        assertTrue(pipe.dspBypassActive)
+        assertFalse(pipe.bitPerfectActive)
+        assertTrue(pipe.bitPerfectFailureReasons.any { it.contains("44.1 kHz → 48 kHz") })
+        assertFalse(pipe.toOutputFormat().summary.contains("Bit-perfect"))
     }
 
     @Test

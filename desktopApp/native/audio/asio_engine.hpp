@@ -46,7 +46,7 @@ struct AsioProbeResult {
     std::string message;
 };
 
-AsioProbeResult probe_asio_driver(const std::string& device_id, uintptr_t hwnd_ptr);
+AsioProbeResult probe_asio_driver(const std::string& device_id, uintptr_t hwnd_ptr, uint32_t want_rate = 48000u);
 
 class AsioEngine {
 public:

@@ -350,7 +350,7 @@ internal fun classifyDesktopAudioOutput(id: String, name: String): Pair<AudioOut
 
 internal fun DesktopAudioPipeline.toOutputFormat(): OutputFormatUi {
     val depth = when {
-        outputIsFloat == true -> "32-bit float"
+        outputIsFloat == true -> if (outputValidBits == 64) "64-bit float" else "32-bit float"
         outputValidBits != null && outputValidBits > 0 -> "$outputValidBits-bit PCM"
         outputBytesPerSample != null -> "${outputBytesPerSample * 8}-bit PCM"
         else -> null
@@ -358,22 +358,32 @@ internal fun DesktopAudioPipeline.toOutputFormat(): OutputFormatUi {
     val rate = outputSampleRateHz?.takeIf { it > 0 }
         ?.let { "${"%.1f".format(Locale.ROOT, it / 1000f).removeSuffix(".0")} kHz" }
     val shortBits = when {
-        outputIsFloat == true -> "32-bit float"
+        outputIsFloat == true -> if (outputValidBits == 64) "64-bit float" else "32-bit float"
         outputValidBits != null && outputValidBits > 0 -> "$outputValidBits-bit"
         outputBytesPerSample != null -> "${outputBytesPerSample * 8}-bit"
         else -> null
+    }
+    val statusSuffix = when {
+        bitPerfectActive -> " (Bit-perfect)"
+        effectiveMode.isExclusiveHardware && outputSampleRateHz != null -> when {
+            resampling -> " (Resampled)"
+            channelRemixed -> " (Remixed)"
+            bitDepthTruncated -> " (Truncated)"
+            !unityGain -> if (muted) " (Muted)" else " (Attenuated)"
+            dspBypassActive -> " (DSP bypassed)"
+            else -> ""
+        }
+        else -> ""
     }
     val hardwarePath = when {
         !fallbackReason.isNullOrBlank() -> "Shared (fallback)"
         effectiveMode == DesktopOutputMode.WASAPI_EXCLUSIVE -> {
             val metrics = listOfNotNull(rate, shortBits).joinToString(" ")
-            val suffix = if (bitPerfectActive) " (Bit-perfect)" else ""
-            if (metrics.isNotBlank()) "Exclusive $metrics$suffix" else "Exclusive (opens on playback)"
+            if (metrics.isNotBlank()) "Exclusive $metrics$statusSuffix" else "Exclusive (opens on playback)"
         }
         effectiveMode == DesktopOutputMode.ASIO -> {
             val metrics = listOfNotNull(rate, shortBits).joinToString(" ")
-            val suffix = if (bitPerfectActive) " (Bit-perfect)" else ""
-            if (metrics.isNotBlank()) "ASIO $metrics$suffix" else "ASIO (opens on playback)"
+            if (metrics.isNotBlank()) "ASIO $metrics$statusSuffix" else "ASIO (opens on playback)"
         }
         requestedMode.isExclusiveHardware && outputSampleRateHz == null ->
             "${requestedMode.displayName()} (opens on playback)"
@@ -390,7 +400,12 @@ internal fun DesktopAudioPipeline.toOutputFormat(): OutputFormatUi {
         }
         depth?.let(::add)
         rate?.let(::add)
-        if (bitPerfectActive) add("Bit-perfect")
+        when {
+            bitPerfectActive -> add("Bit-perfect")
+            effectiveMode.isExclusiveHardware && outputSampleRateHz != null && resampling -> add("Resampled")
+            effectiveMode.isExclusiveHardware && outputSampleRateHz != null && !unityGain -> add("Attenuated")
+            effectiveMode.isExclusiveHardware && outputSampleRateHz != null && dspBypassActive -> add("DSP bypassed")
+        }
     }
     return OutputFormatUi(
         summary = summaryParts.joinToString(" · "),

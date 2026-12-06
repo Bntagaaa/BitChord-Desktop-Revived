@@ -652,7 +652,7 @@ bool open_asio_control_panel(const std::string& device_id, uintptr_t hwnd_ptr, s
     return ok;
 }
 
-AsioProbeResult probe_asio_driver(const std::string& device_id, uintptr_t hwnd_ptr) {
+AsioProbeResult probe_asio_driver(const std::string& device_id, uintptr_t hwnd_ptr, uint32_t want_rate) {
     AsioProbeResult res{};
     CLSID clsid{};
     if (!resolve_asio_driver(device_id, clsid, res.device_id, res.device_name, res.message)) {
@@ -668,7 +668,7 @@ AsioProbeResult probe_asio_driver(const std::string& device_id, uintptr_t hwnd_p
     if (!engine.prepare(
             res.device_id,
             hwnd_ptr,
-            48000u,
+            want_rate,
             2u,
             false,
             1,
@@ -715,6 +715,7 @@ AsioEngine::AsioEngine() = default;
 
 AsioEngine::~AsioEngine() {
     close();
+    negotiated_ = NegotiatedFormat{};
 }
 
 bool AsioEngine::prepare(
@@ -728,6 +729,7 @@ bool AsioEngine::prepare(
     NegotiatedFormat& out_negotiated,
     std::string& out_error) {
     close();
+    negotiated_ = NegotiatedFormat{};
 
     AsioEngine* prev = nullptr;
     {
@@ -775,6 +777,7 @@ bool AsioEngine::prepare(
 
     if (!ready_future.get()) {
         close();
+    negotiated_ = NegotiatedFormat{};
         return false;
     }
 

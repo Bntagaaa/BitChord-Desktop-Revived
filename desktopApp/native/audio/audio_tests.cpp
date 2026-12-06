@@ -126,6 +126,25 @@ void test_pcm_pack() {
     // Gain attenuation check
     write_sample(buf, 1.0f, 0.5f, SampleFormat::I16);
     CHECK(read_i16_le(buf) == 16384);
+
+    // Exhaustive bit-exact integer -> float32 -> PCM round-trip over all 65,536 I16 codes
+    for (int32_t s16 = -32768; s16 <= 32767; ++s16) {
+        const float f = static_cast<float>(s16) / 32768.0f;
+        write_sample(buf, f, 1.0f, SampleFormat::I16);
+        CHECK(read_i16_le(buf) == static_cast<int16_t>(s16));
+        write_sample(buf, f, 1.0f, SampleFormat::I24In32);
+        const int32_t expected_24_in_32 = static_cast<int32_t>(static_cast<uint32_t>(s16 * 256) << 8);
+        CHECK(read_i32_le(buf) == expected_24_in_32);
+    }
+
+    // Strided signed 24-bit bit-exact round-trip through float32 (24-bit mantissa precision)
+    for (int32_t s24 = -8388608; s24 <= 8388607; s24 += 131) {
+        const float f = static_cast<float>(s24) / 8388608.0f;
+        write_sample(buf, f, 1.0f, SampleFormat::I32Lsb24);
+        CHECK(read_i32_le(buf) == s24);
+    }
+    write_sample(buf, static_cast<float>(8388607) / 8388608.0f, 1.0f, SampleFormat::I32Lsb24);
+    CHECK(read_i32_le(buf) == 8388607);
 }
 
 void test_planar_deinterleave() {
@@ -239,6 +258,33 @@ void run_wasapi_probe() {
     NegotiatedFormat neg{};
     std::string err;
     bool lost_fired = false;
+    const bool prep44_ok = engine.prepare(
+        "",
+        44100u,
+        2u,
+        16u,
+        false,
+        41,
+        [&lost_fired](int64_t, const std::string& reason) {
+            lost_fired = true;
+            std::printf("WASAPI E2E 44.1k on_lost: %s\n", reason.c_str());
+        },
+        neg,
+        err);
+    std::printf("WASAPI Engine Prepare (44.1k/16): ok=%s dev='%s' rate=%u bits=%u(%s) err='%s'\n",
+        prep44_ok ? "true" : "false",
+        neg.device_name.c_str(),
+        neg.sample_rate,
+        neg.valid_bits,
+        format_label(neg.sample_format),
+        err.c_str());
+    if (prep44_ok) {
+        engine.close();
+    }
+
+    lost_fired = false;
+    err.clear();
+    neg = NegotiatedFormat{};
     const bool prep_ok = engine.prepare(
         "",
         48000u,
@@ -292,7 +338,17 @@ void run_asio_probe() {
     std::printf("Registered ASIO drivers: %zu\n", drivers.size());
     for (const auto& drv : drivers) {
         std::printf("  - %s | %s\n", drv.name.c_str(), drv.id.c_str());
-        const AsioProbeResult res = probe_asio_driver(drv.id, 0);
+        const AsioProbeResult res44 = probe_asio_driver(drv.id, 0, 44100u);
+        std::printf(
+            "    Probe 44.1k [%s]: prepared=%s rate=%u ch=%u fmt=%s buf=%u msg='%s'\n",
+            drv.name.c_str(),
+            res44.prepared ? "true" : "false",
+            res44.sample_rate,
+            res44.channels,
+            res44.format_label.c_str(),
+            res44.buffer_frames,
+            res44.message.c_str());
+        const AsioProbeResult res = probe_asio_driver(drv.id, 0, 48000u);
         std::printf(
             "    Probe [%s]: prepared=%s started=%s rate=%u ch=%u fmt=%s buf=%u callbacks=%u played=%llu msg='%s'\n",
             drv.name.c_str(),

@@ -936,8 +936,8 @@ class DesktopPlaybackEngine internal constructor(
     @Synchronized
     fun toggleMute() {
         val muted = !_muted.value
-        applyOutputGain(muted)
         _muted.value = muted
+        applyOutputGain(muted)
     }
 
     // The playback state and persistence continue to expose the selected level. Muting changes
@@ -951,6 +951,9 @@ class DesktopPlaybackEngine internal constructor(
             isMuted -> 0f
             isLockVolumeActive() -> 1f
             else -> volume
+        }
+        if (sink.isOpen && sink.activeState.effectiveMode.isExclusiveHardware) {
+            publishActivePipelineNotice()
         }
     }
 
@@ -1356,14 +1359,30 @@ class DesktopPlaybackEngine internal constructor(
     private fun isBitPerfectPolicyActive(): Boolean =
         bitPerfectMode && outputMode.isExclusiveHardware && !sink.activeState.isFallbackToShared
 
-    private fun isBitPerfectActive(): Boolean =
+    private fun isDspBypassActive(): Boolean =
         isExclusiveOrAsioActive() && bitPerfectMode
 
     private fun isLockVolumeActive(): Boolean =
         isExclusiveOrAsioActive() && lockExclusiveVolume
 
     private fun publishActivePipelineNotice() {
-        DesktopAudioOutputSettings.updateActiveState(sink.activeState)
+        val pipe = pipeline()
+        val base = sink.activeState
+        val issue = if (base.effectiveMode.isExclusiveHardware && !pipe.bitPerfectActive) {
+            pipe.bitPerfectFailureReasons.joinToString(" · ").takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        DesktopAudioOutputSettings.updateActiveState(
+            base.copy(
+                bitPerfectRequested = bitPerfectMode,
+                dspBypassActive = pipe.dspBypassActive,
+                bitPerfectActive = pipe.bitPerfectActive,
+                lockVolumeRequested = lockExclusiveVolume,
+                lockVolumeActive = pipe.lockVolumeActive,
+                bitPerfectIssue = issue,
+            ),
+        )
     }
 
     private fun step() {
@@ -1398,7 +1417,7 @@ class DesktopPlaybackEngine internal constructor(
         sink.resume()
 
         loopRuntime?.let { runtime ->
-            if (isBitPerfectActive() || !automixEnabled || DesktopListenTogether.state.value.inParty || playbackSpeed != 1f || skipSilenceEnabled || !loopWordsClear(runtime)) {
+            if (isDspBypassActive() || !automixEnabled || DesktopListenTogether.state.value.inParty || playbackSpeed != 1f || skipSilenceEnabled || !loopWordsClear(runtime)) {
                 val position = _state.value.positionMs
                 abortLoop(position)
                 return
@@ -1501,7 +1520,7 @@ class DesktopPlaybackEngine internal constructor(
 
     /** Both sides of a split block use the same listener speed and silence processing. */
     private fun renderProcessed(track: Track, blended: FloatArray, blendedCount: Int) {
-        if (isBitPerfectActive()) {
+        if (isDspBypassActive()) {
             play(track, blended, blendedCount, 0L)
             return
         }
@@ -1573,7 +1592,7 @@ class DesktopPlaybackEngine internal constructor(
 
     /** Source time each output frame of [track] covers: the listener's speed times the deck's. */
     private fun usPerFrame(track: Track): Double {
-        val speed = if (isBitPerfectActive()) 1f else playbackSpeed
+        val speed = if (isDspBypassActive()) 1f else playbackSpeed
         return 1_000_000.0 / sink.format.sampleRate.coerceAtLeast(1) * speed * deckRate(track)
     }
 
@@ -1585,7 +1604,7 @@ class DesktopPlaybackEngine internal constructor(
     /** Mixes the outgoing track with the one coming in, when a crossfade is running. */
     /** Mixes the outgoing track with the one coming in, filtering each side. */
     private fun blend(track: Track, block: FloatArray, count: Int): Pair<FloatArray, Int> {
-        if (isBitPerfectActive()) return block to count
+        if (isDspBypassActive()) return block to count
         val incoming = upcoming
         // Widened first, whether or not a mix is running, then equalised.
         widen(spatial, track, block, count)
@@ -1941,7 +1960,7 @@ class DesktopPlaybackEngine internal constructor(
 
     /** Widens one track's samples, unless the audio is Dolby Atmos or bit-perfect mode is active. */
     private fun widen(widener: DesktopSpatialAudio?, track: Track, samples: FloatArray, count: Int) {
-        if (isBitPerfectActive()) return
+        if (isDspBypassActive()) return
         val processor = widener ?: return
         processor.enabled = spatialEnabled && !track.stream.isDolbyAtmos
         processor.process(samples, count)
@@ -1949,13 +1968,13 @@ class DesktopPlaybackEngine internal constructor(
 
     /** The listener's own tuning, applied to one side of the mix (bypassed in bit-perfect mode). */
     private fun equalise(processor: DesktopEqualizer, samples: FloatArray, count: Int) {
-        if (isBitPerfectActive()) return
+        if (isDspBypassActive()) return
         processor.setTuning(equalizerEnabled, equalizerCurve, equalizerBalance)
         processor.process(samples, count)
     }
 
     private fun stretch(samples: FloatArray, count: Int): Pair<FloatArray, Int> {
-        if (isBitPerfectActive()) return samples to count
+        if (isDspBypassActive()) return samples to count
         val processor = speedProcessor ?: return samples to count
         processor.speed = playbackSpeed
         val out = processor.process(samples, count)
@@ -1966,7 +1985,7 @@ class DesktopPlaybackEngine internal constructor(
     private fun finishTrack(track: Track) {
         val incoming = upcoming
         if (incoming != null && !DesktopSleepTimer.afterTrack.value && !DesktopListenTogether.state.value.inParty) {
-            if ((fadeRemaining > 0 || displaySwitched) && !isBitPerfectActive()) promoteUpcoming()
+            if ((fadeRemaining > 0 || displaySwitched) && !isDspBypassActive()) promoteUpcoming()
             else {
                 // A plain handoff has consumed no incoming PCM. Its clock starts at zero at the
                 // submitted-frame boundary, not at the crossfade's incoming elapsed position.
@@ -3355,14 +3374,19 @@ class DesktopPlaybackEngine internal constructor(
     internal fun pipeline(): DesktopAudioPipeline {
         val track = current
         val decoded = track?.decoder?.outputFormat
+        val measured = track?.decoder?.measuredFormat
         val out = sink.format
         val active = sink.activeState
-        val bitPerfect = isBitPerfectActive()
-        return DesktopAudioPipeline(
-            sourceFormat = track?.stream?.format,
-            decoderName = track?.stream?.format?.codec,
+        val dspBypass = isDspBypassActive()
+        val effectiveLossless = measured?.isLossless ?: track?.stream?.format?.isLossless
+        val raw = DesktopAudioPipeline(
+            sourceFormat = track?.stream?.format ?: measured,
+            decoderName = track?.stream?.format?.codec ?: measured?.codec,
             decodedSampleRateHz = decoded?.sampleRate,
             decodedChannels = decoded?.channels,
+            sourceBitDepth = measured?.bitDepth ?: track?.stream?.format?.bitDepth ?: decoded?.bitDepth,
+            sourceChannels = measured?.channels ?: track?.stream?.format?.channels ?: decoded?.channels,
+            sourceIsLossless = effectiveLossless,
             outputSampleRateHz = out.sampleRate.takeIf { sink.isOpen },
             outputChannels = out.channels.takeIf { sink.isOpen },
             outputIsFloat = out.isFloat.takeIf { sink.isOpen },
@@ -3375,14 +3399,19 @@ class DesktopPlaybackEngine internal constructor(
             outputApi = active.outputApi.takeIf { sink.isOpen || active.requestedMode.isExclusiveHardware },
             requestedMode = active.requestedMode,
             effectiveMode = active.effectiveMode,
-            bitPerfectActive = bitPerfect,
+            bitPerfectRequested = bitPerfectMode,
+            dspBypassActive = dspBypass,
+            bitPerfectActive = false,
             lockVolumeActive = isLockVolumeActive(),
+            appVolumeGain = sink.gain,
+            muted = _muted.value,
             fallbackReason = active.fallbackReason,
-            equalizerEnabled = if (bitPerfect) false else equalizerEnabled,
-            skipSilence = if (bitPerfect) false else skipSilenceEnabled,
-            spatialEnabled = if (bitPerfect) false else spatialEnabled,
-            playbackSpeed = if (bitPerfect) 1f else playbackSpeed,
+            equalizerEnabled = if (dspBypass) false else equalizerEnabled,
+            skipSilence = if (dspBypass) false else skipSilenceEnabled,
+            spatialEnabled = if (dspBypass) false else spatialEnabled,
+            playbackSpeed = if (dspBypass) 1f else playbackSpeed,
         )
+        return raw.copy(bitPerfectActive = raw.isBitPerfectVerified)
     }
 
     /** What the device actually accepted, for the settings screen to report. */

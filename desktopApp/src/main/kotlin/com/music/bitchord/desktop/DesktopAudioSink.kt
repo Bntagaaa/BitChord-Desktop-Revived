@@ -53,6 +53,8 @@ internal class DesktopAudioSink(
     private var openedForSelection: String? = null
     private var openedAsioSelection: String? = null
     private var openedMode: DesktopOutputMode = DesktopOutputMode.SHARED
+    private var openedSourceRate: Int? = null
+    private var openedSourceChannels: Int? = null
     private var openedSourceDepth: Int? = null
     private var currentBitPerfect: Boolean = DesktopAudioOutputSettings.bitPerfect.value
     private var currentLockVolume: Boolean = DesktopAudioOutputSettings.lockVolume.value
@@ -111,17 +113,27 @@ internal class DesktopAudioSink(
         val asio = DesktopAudioOutputSettings.asioDevice.value
         if (targetMode == DesktopOutputMode.ASIO && openedAsioSelection != asio) return true
         if (targetMode != DesktopOutputMode.ASIO && openedForSelection != selected) return true
+        if (nativeExclusiveOrAsio) {
+            if (decoded.sampleRate != openedSourceRate ||
+                decoded.channels != openedSourceChannels ||
+                decoded.bitDepth != openedSourceDepth
+            ) {
+                return true
+            }
+            return false
+        }
         if (format.sampleRate != decoded.sampleRate || format.channels != decoded.channels) return true
-        if (nativeExclusiveOrAsio && decoded.bitDepth != openedSourceDepth) return true
         return false
     }
 
     override fun updatePolicy(bitPerfect: Boolean, lockVolume: Boolean) {
         currentBitPerfect = bitPerfect
         currentLockVolume = lockVolume
+        val dspBypass = activeState.effectiveMode.isExclusiveHardware && bitPerfect && activeState.fallbackReason == null
         val next = activeState.copy(
             bitPerfectRequested = bitPerfect,
-            bitPerfectActive = activeState.effectiveMode.isExclusiveHardware && bitPerfect && activeState.fallbackReason == null,
+            dspBypassActive = dspBypass,
+            bitPerfectActive = activeState.bitPerfectActive && dspBypass,
             lockVolumeRequested = lockVolume,
             lockVolumeActive = activeState.effectiveMode.isExclusiveHardware && lockVolume && activeState.fallbackReason == null,
         )
@@ -182,6 +194,8 @@ internal class DesktopAudioSink(
                 openedMode = neg.mode
                 openedForSelection = selectedDevice
                 openedAsioSelection = selectedAsio
+                openedSourceRate = requested.sampleRate
+                openedSourceChannels = requested.channels
                 openedSourceDepth = requested.bitDepth
                 val negotiatedFormat = neg.toPcmFormat()
                 format = negotiatedFormat
@@ -202,7 +216,8 @@ internal class DesktopAudioSink(
                     bufferMs = neg.bufferMs,
                     ringMs = neg.ringMs,
                     bitPerfectRequested = bitPerfect,
-                    bitPerfectActive = bitPerfect,
+                    dspBypassActive = bitPerfect,
+                    bitPerfectActive = false,
                     lockVolumeRequested = lockVolume,
                     lockVolumeActive = lockVolume,
                     isHardwareOpen = true,
@@ -216,7 +231,7 @@ internal class DesktopAudioSink(
                     "audio output opened: ${neg.deviceName} · ${neg.sampleRate} Hz · " +
                         "${neg.channels} ch · ${neg.formatLabel.ifBlank { "${neg.validBits}-bit" }} · " +
                         "${neg.mode.displayName()} (${neg.bufferFrames} frames / ${neg.bufferMs}ms, ring ${neg.ringMs}ms)" +
-                        if (bitPerfect) " [Bit-perfect]" else "",
+                        if (bitPerfect) " [DSP bypassed]" else "",
                 )
                 return@runCatching negotiatedFormat
             }
@@ -248,6 +263,8 @@ internal class DesktopAudioSink(
                 openedMode = DesktopOutputMode.SHARED
                 openedForSelection = selectedDevice
                 openedAsioSelection = selectedAsio
+                openedSourceRate = requested.sampleRate
+                openedSourceChannels = requested.channels
                 openedSourceDepth = requested.bitDepth
                 format = requested
                 diagnosticBlocks = 0
@@ -384,6 +401,8 @@ internal class DesktopAudioSink(
         openedOn = mixer?.mixerInfo?.name
         openedMode = DesktopOutputMode.SHARED
         openedForSelection = selectedDevice
+        openedSourceRate = requested.sampleRate
+        openedSourceChannels = requested.channels
         openedSourceDepth = requested.bitDepth
         format = accepted
         diagnosticBlocks = 0
@@ -542,6 +561,8 @@ internal class DesktopAudioSink(
             openedOn = null
             openedForSelection = null
             openedAsioSelection = null
+            openedSourceRate = null
+            openedSourceChannels = null
             openedSourceDepth = null
             diagnosticBlocks = 0
             val idle = DesktopAudioOutputSettings.idleState()

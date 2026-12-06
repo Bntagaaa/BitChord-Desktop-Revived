@@ -542,6 +542,7 @@ WasapiProbeReport probe_wasapi_exclusive_padding(const std::string& device_id, u
 
 WasapiExclusiveEngine::~WasapiExclusiveEngine() {
     close();
+    negotiated_ = NegotiatedFormat{};
 }
 
 bool WasapiExclusiveEngine::prepare(
@@ -555,6 +556,7 @@ bool WasapiExclusiveEngine::prepare(
     NegotiatedFormat& out_negotiated,
     std::string& out_error) {
     close();
+    negotiated_ = NegotiatedFormat{};
 
     closing_.store(false, std::memory_order_relaxed);
     stop_requested_.store(false, std::memory_order_relaxed);
@@ -569,6 +571,7 @@ bool WasapiExclusiveEngine::prepare(
     if (start_event_ == nullptr || stop_event_ == nullptr) {
         out_error = "failed to create WASAPI synchronization events";
         close();
+    negotiated_ = NegotiatedFormat{};
         return false;
     }
 
@@ -591,6 +594,7 @@ bool WasapiExclusiveEngine::prepare(
     const bool ok = ready_future.get();
     if (!ok) {
         close();
+    negotiated_ = NegotiatedFormat{};
         return false;
     }
 
@@ -636,10 +640,16 @@ void WasapiExclusiveEngine::worker_main(
     IAudioClient* client = nullptr;
     NegotiatedFormat neg{};
     if (!negotiate_exclusive_client(device, want_rate, want_channels, want_bits, exact_rate_only, client, neg, out_error)) {
-        device->Release();
-        enumerator->Release();
-        ready_promise.set_value(false);
-        return;
+        // USB Audio 2.0 endpoints can briefly report UNSUPPORTED_FORMAT/IN_USE right after a prior exclusive close.
+        Sleep(45);
+        out_error.clear();
+        neg = NegotiatedFormat{};
+        if (!negotiate_exclusive_client(device, want_rate, want_channels, want_bits, exact_rate_only, client, neg, out_error)) {
+            device->Release();
+            enumerator->Release();
+            ready_promise.set_value(false);
+            return;
+        }
     }
 
     neg.device_id = "wasapi:" + get_endpoint_id(device);

@@ -64,26 +64,44 @@ internal fun DesktopAudioPipelineDialog(
                     DesktopStrings["pipeline_io_rate", "Decoded rate"],
                     pipeline.decodedSampleRateHz?.let { "${it / 1000.0} kHz" },
                 )
-                PipelineRow(DesktopStrings["pipeline_channels", "Channels"], channelLabel(pipeline.decodedChannels))
-            }
-            PipelineStage(DesktopStrings["pipeline_resampler", "Resampler"]) {
                 PipelineRow(
-                    DesktopStrings["pipeline_resampler", "Resampler"],
-                    if (pipeline.resampling) {
-                        "${pipeline.decodedSampleRateHz?.div(1000.0)} kHz → ${pipeline.outputSampleRateHz?.div(1000.0)} kHz"
-                    } else if (pipeline.bitPerfectActive) {
-                        DesktopStrings["d_bit_perfect", "Bit-perfect · no conversion"]
+                    DesktopStrings["pipeline_channels", "Channels"],
+                    if (pipeline.effectiveSourceChannels != null &&
+                        pipeline.decodedChannels != null &&
+                        pipeline.effectiveSourceChannels != pipeline.decodedChannels
+                    ) {
+                        "${channelLabel(pipeline.effectiveSourceChannels)} → ${channelLabel(pipeline.decodedChannels)}"
                     } else {
-                        "Direct rate match"
+                        channelLabel(pipeline.decodedChannels)
                     },
                 )
             }
+            PipelineStage(DesktopStrings["pipeline_resampler", "Resampler"]) {
+                val resamplerValue = when {
+                    pipeline.resampling -> buildString {
+                        append("${pipeline.decodedSampleRateHz?.div(1000.0)} kHz → ${pipeline.outputSampleRateHz?.div(1000.0)} kHz")
+                        if (pipeline.bitPerfectRequested) append(" (Software resampler — breaks bit-perfect)")
+                    }
+                    pipeline.bitPerfectActive -> DesktopStrings["d_bit_perfect", "Bit-perfect · no conversion"]
+                    else -> "Direct rate match"
+                }
+                PipelineRow(
+                    DesktopStrings["pipeline_resampler", "Resampler"],
+                    resamplerValue,
+                    highlightColor = if (pipeline.resampling && pipeline.bitPerfectRequested) Color(0xFFFF9F0A) else DesktopForeground,
+                )
+            }
             PipelineStage(DesktopStrings["pipeline_dsp", "DSP"]) {
-                val bypassed = DesktopStrings["d_bypassed_bit_perfect", "Bypassed (Bit-perfect)"]
+                val bypassed = if (pipeline.bitPerfectActive) {
+                    DesktopStrings["d_bypassed_bit_perfect", "Bypassed (Bit-perfect)"]
+                } else {
+                    "Bypassed"
+                }
+                val bypassActive = pipeline.dspBypassActive || pipeline.bitPerfectActive
                 PipelineRow(
                     DesktopStrings["equalizer", "Equalizer"],
                     when {
-                        pipeline.bitPerfectActive -> bypassed
+                        bypassActive -> bypassed
                         pipeline.equalizerEnabled -> DesktopStrings["on", "On"]
                         else -> DesktopStrings["off", "Off"]
                     },
@@ -91,7 +109,7 @@ internal fun DesktopAudioPipelineDialog(
                 PipelineRow(
                     DesktopStrings["skip_silence", "Skip silence"],
                     when {
-                        pipeline.bitPerfectActive -> bypassed
+                        bypassActive -> bypassed
                         pipeline.skipSilence -> DesktopStrings["on", "On"]
                         else -> DesktopStrings["off", "Off"]
                     },
@@ -99,7 +117,7 @@ internal fun DesktopAudioPipelineDialog(
                 PipelineRow(
                     DesktopStrings["spatial_audio", "Spatial audio"],
                     when {
-                        pipeline.bitPerfectActive -> bypassed
+                        bypassActive -> bypassed
                         pipeline.spatialEnabled -> DesktopStrings["on", "On"]
                         else -> DesktopStrings["off", "Off"]
                     },
@@ -107,7 +125,7 @@ internal fun DesktopAudioPipelineDialog(
                 PipelineRow(
                     DesktopStrings["d_playback_speed", "Playback speed"],
                     when {
-                        pipeline.bitPerfectActive -> "1.00× ($bypassed)"
+                        bypassActive -> "1.00× ($bypassed)"
                         pipeline.playbackSpeed != 1f -> "${"%.2f".format(java.util.Locale.ROOT, pipeline.playbackSpeed)}×"
                         else -> "1.00×"
                     },
@@ -129,7 +147,24 @@ internal fun DesktopAudioPipelineDialog(
                 if (pipeline.effectiveMode.isExclusiveHardware) {
                     PipelineRow(
                         "Signal path",
-                        if (pipeline.bitPerfectActive) "Bit-perfect (direct hardware)" else "Exclusive hardware",
+                        when {
+                            pipeline.bitPerfectActive && pipeline.bitDepthZeroPadded ->
+                                "Bit-perfect (${pipeline.effectiveSourceBitDepth}-bit lossless in ${pipeline.effectiveOutputBits}-bit container)"
+                            pipeline.bitPerfectActive ->
+                                "Bit-perfect (direct hardware)"
+                            else ->
+                                "Direct hardware (not bit-perfect)"
+                        },
+                    )
+                    val reasons = pipeline.bitPerfectFailureReasons
+                    PipelineRow(
+                        "Bit-perfect status",
+                        if (pipeline.bitPerfectActive) {
+                            "Verified · exact rate, channels, bit depth & unity gain"
+                        } else {
+                            "Inactive · ${reasons.joinToString(" · ").ifBlank { "unverified" }}"
+                        },
+                        highlightColor = if (pipeline.bitPerfectActive) DesktopForeground else Color(0xFFFF9F0A),
                     )
                 }
                 PipelineRow(DesktopStrings["pipeline_device_name", "Device"], pipeline.deviceName)
@@ -157,8 +192,17 @@ internal fun DesktopAudioPipelineDialog(
                         else -> null
                     },
                 )
-                if (pipeline.lockVolumeActive) {
-                    PipelineRow("App volume", "Locked at 100% (Unity gain)")
+                if (pipeline.effectiveMode.isExclusiveHardware || pipeline.lockVolumeActive) {
+                    PipelineRow(
+                        "App volume",
+                        when {
+                            pipeline.lockVolumeActive && !pipeline.muted -> "Locked at 100% (Unity gain)"
+                            pipeline.muted -> "Muted (0% — not bit-perfect)"
+                            pipeline.appVolumeGain >= 0.9999f -> "100% (Unity gain)"
+                            else -> "${kotlin.math.round(pipeline.appVolumeGain * 100f).toInt()}% (Attenuated — not bit-perfect)"
+                        },
+                        highlightColor = if (!pipeline.unityGain && pipeline.bitPerfectRequested) Color(0xFFFF9F0A) else DesktopForeground,
+                    )
                 }
             }
         }
@@ -181,7 +225,7 @@ private fun PipelineStage(title: String, content: @Composable () -> Unit) {
 
 /** One measurement. Nothing the engine cannot answer is listed at all, rather than shown as "—". */
 @Composable
-private fun PipelineRow(label: String, value: String?) {
+private fun PipelineRow(label: String, value: String?, highlightColor: Color = DesktopForeground) {
     if (value.isNullOrBlank()) return
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
@@ -199,11 +243,11 @@ private fun PipelineRow(label: String, value: String?) {
         Spacer(Modifier.width(12.dp))
         Text(
             value,
-            color = DesktopForeground,
+            color = highlightColor,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End,
-            maxLines = 2,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1.1f),
         )
