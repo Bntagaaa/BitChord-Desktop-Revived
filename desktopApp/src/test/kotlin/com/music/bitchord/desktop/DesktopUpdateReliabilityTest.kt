@@ -24,6 +24,50 @@ class DesktopUpdateReliabilityTest {
             assertNull(DesktopUpdateVersion.parse(invalid), invalid)
         assertEquals(0, DesktopUpdateVersion.parse("1.8.5+abc")!!.compareTo(DesktopUpdateVersion.parse("1.8.5+xyz")!!))
     }
+
+    @Test fun hotfixReleasesSortAfterBaseVersionAndStayOnStableChannel() {
+        assertTrue(DesktopUpdateChecker.isNewer("1.10.3-Hotfix", "1.10.3"))
+        assertTrue(DesktopUpdateChecker.isNewer("1.10.3-Hotfix2", "1.10.3-Hotfix"))
+        assertTrue(DesktopUpdateChecker.isNewer("1.10.3-hotfix.10", "1.10.3-Hotfix2"))
+        assertTrue(DesktopUpdateChecker.isNewer("1.10.4", "1.10.3-Hotfix10"))
+        assertTrue(DesktopUpdateChecker.isNewer("1.10.3-Hotfix", "1.10.3-beta1"))
+        assertFalse(DesktopUpdateChecker.isNewer("1.10.3", "1.10.3-Hotfix"))
+
+        val parsed = DesktopUpdateVersion.parse("1.10.3-Hotfix")
+        assertNotNull(parsed)
+        assertTrue(parsed.pre.isEmpty())
+        assertEquals(1, parsed.hotfix)
+
+        val body = """
+            [
+              {
+                "tag_name": "v1.10.3-Hotfix",
+                "draft": false,
+                "prerelease": false,
+                "html_url": "https://github.com/${DesktopUpdateChecker.REPOSITORY}/releases/tag/v1.10.3-Hotfix",
+                "body": "Hotfix notes",
+                "assets": [
+                  {
+                    "name": "BitChord-1.10.3-Hotfix-linux-x86_64.AppImage",
+                    "state": "uploaded",
+                    "size": 1024,
+                    "browser_download_url": "https://github.com/${DesktopUpdateChecker.REPOSITORY}/releases/download/v1.10.3-Hotfix/BitChord-1.10.3-Hotfix-linux-x86_64.AppImage"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val selected = DesktopUpdateChecker.selectRelease(
+            body = body,
+            channel = DesktopUpdateChecker.Channel.STABLE,
+            installation = UpdateInstallation(UpdateFormat.APPIMAGE),
+            current = "1.10.3",
+        )
+        assertNotNull(selected)
+        assertEquals("1.10.3-Hotfix", selected.version)
+        assertFalse(selected.preview)
+        assertEquals("BitChord-1.10.3-Hotfix-linux-x86_64.AppImage", selected.asset?.name)
+    }
     @Test fun assetsAndManifestsMustBelongToSelectedRelease() = runBlocking {
         val dir = Files.createTempDirectory("updater-origin")
         try {

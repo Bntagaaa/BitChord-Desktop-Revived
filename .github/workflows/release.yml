@@ -303,7 +303,7 @@ jobs:
   arch:
     name: Arch / CachyOS · convert Linux DEB
     needs: linux
-    if: ${{ !contains(inputs.version || github.ref_name, '-') }}
+    if: ${{ !contains(inputs.version || github.ref_name, '-') || contains(inputs.version || github.ref_name, '-hotfix') }}
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     timeout-minutes: 45
@@ -326,7 +326,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${INPUT_VERSION:-${REF_NAME#v}}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 1
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-[Hh][Oo][Tt][Ff][Ii][Xx](\.?[1-9][0-9]*)?)?$ ]] || exit 1
           test -f "dist/BitChord-$version-linux-amd64.deb"
           python packaging/aur/prepare_release.py \
             --version "$version" --deb "dist/BitChord-$version-linux-amd64.deb"
@@ -503,7 +503,7 @@ jobs:
             test -s "dist/BitChord-$v-$suffix"
           done
           (cd dist && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS && sha256sum --check SHA256SUMS)
-          if [[ "$v" == *-* ]]; then echo 'IS_PRERELEASE=true' >> "$GITHUB_ENV"; else echo 'IS_PRERELEASE=false' >> "$GITHUB_ENV"; fi
+          if [[ "$v" == *-* ]] && [[ ! "$v" =~ -[Hh][Oo][Tt][Ff][Ii][Xx](\.?[1-9][0-9]*)?$ ]]; then echo 'IS_PRERELEASE=true' >> "$GITHUB_ENV"; else echo 'IS_PRERELEASE=false' >> "$GITHUB_ENV"; fi
 
       # Only set the release metadata when the tag has no release yet.
       # On rebuilds, replace downloadable assets without overwriting manually edited notes.
