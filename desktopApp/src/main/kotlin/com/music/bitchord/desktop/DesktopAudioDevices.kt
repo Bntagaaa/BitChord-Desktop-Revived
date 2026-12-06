@@ -104,6 +104,10 @@ internal object DesktopAudioDevices {
         }.getOrNull()
     }
 
+    /** Registered Steinberg ASIO drivers on Windows, sorted alphabetically. */
+    fun asioDrivers(): List<DesktopAudioDevice> =
+        if (DesktopPlatform.isWindows) DesktopWindowsNativeAudio.asioDrivers() else emptyList()
+
     /** What Settings shows for the stored choice. */
     fun label(stored: String = _selected.value): String {
         val default = DesktopStrings["d_system_default", "System default"]

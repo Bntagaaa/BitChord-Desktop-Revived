@@ -410,12 +410,14 @@ private fun desktopMain(
                         val initialTitleBarPx = (DesktopWindowsCaptionMetrics.INTEGRATED_TITLE_BAR_HEIGHT.value *
                             composeWindow.graphicsConfiguration.defaultTransform.scaleY).roundToInt()
                         DesktopWindowsNativeCaption.attach(composeWindow, initialTitleBarPx)
+                        DesktopWindowsNativeAudio.attachWindow(composeWindow)
                         DesktopWindowsTaskbarControls.attach(composeWindow)
                         return@LaunchedEffect
                     }
                     delay(50)
                 }
                 DesktopWindowBackdrop.apply()
+                DesktopWindowsNativeAudio.attachWindow(composeWindow)
                 DesktopWindowsTaskbarControls.attach(composeWindow)
             } else {
                 // Linux AWT/JVM already reports window dimensions in scaled logical units.

@@ -71,6 +71,7 @@ internal data class DesktopPcmFormat(
     val channels: Int,
     val bytesPerSample: Int,
     val isFloat: Boolean = false,
+    val bitDepth: Int? = null,
 ) {
     val frameBytes: Int get() = channels * bytesPerSample
 
@@ -233,8 +234,11 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             else -> null
         }
 
-        outputFormat = requested.copy(sampleRate = context.sample_rate())
         measuredFormat = measure(decoder.name()?.string, context, opened)
+        outputFormat = requested.copy(
+            sampleRate = context.sample_rate(),
+            bitDepth = measuredFormat?.bitDepth ?: requested.bitDepth,
+        )
         resampler = buildResampler(context, outputFormat)
         packet = av_packet_alloc()
         frame = av_frame_alloc()
