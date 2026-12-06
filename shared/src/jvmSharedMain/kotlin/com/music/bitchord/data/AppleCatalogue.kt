@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * Proof that an Apple Music artist found by name is the YouTube artist meant.
@@ -25,6 +26,13 @@ object AppleCatalogue {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    private val client by lazy {
+        Http.client.newBuilder()
+            .callTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .build()
+    }
 
     /**
      * Case, accents and punctuation are not what makes two names different. A
@@ -59,7 +67,7 @@ object AppleCatalogue {
             .url("https://itunes.apple.com/lookup?id=$artistId&entity=song&limit=200")
             .header("User-Agent", USER_AGENT)
             .build()
-        val body = Http.client.newCall(request).execute()
+        val body = client.newCall(request).execute()
             .use { if (it.isSuccessful) it.body?.string() else null } ?: return false
         val rows = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray ?: return false
         return rows.any { row ->

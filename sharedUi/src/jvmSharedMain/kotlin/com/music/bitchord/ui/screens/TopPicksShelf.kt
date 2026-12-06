@@ -45,6 +45,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.gestures.ScrollableState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.ui.AppUi
@@ -357,8 +358,9 @@ private fun TopPickCard(
                 branded = false
             }
             TopPickKind.FEATURED_ARTIST -> {
+                val artPx = if (LocalDesktopCompactHeadings.current) CARD_ART_PX else HEADER_ART_PX
                 AsyncImage(
-                    model = pick.images.firstOrNull().croppedAt(HEADER_ART_PX * 3 / 4, HEADER_ART_PX).whenArtworkReady(),
+                    model = pick.images.firstOrNull().croppedAt(artPx * 3 / 4, artPx).whenArtworkReady(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -486,8 +488,9 @@ private fun ReleaseArt(url: String?, modifier: Modifier, motion: CardMotionSourc
                     ),
                 ),
         )
+        val coverPx = if (LocalDesktopCompactHeadings.current) CARD_ART_PX else HEADER_ART_PX
         AsyncImage(
-            model = url.croppedAt(HEADER_ART_PX).whenArtworkReady(),
+            model = url.croppedAt(coverPx).whenArtworkReady(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -552,7 +555,11 @@ private fun CardMotion(
     if (source == null || !LocalArtworkImages.current) return
     // Looked up whether or not the clip may play yet, so the answer is to hand
     // when it may, and the row knows which cards have one to give the slot to.
-    val clip by produceState<CanvasArtwork?>(null, source.key) { value = source.lookup() }
+    // Wait briefly so still covers and the Home feed finish decoding first.
+    val clip by produceState<CanvasArtwork?>(null, source.key) {
+        delay(MOTION_LOOKUP_DELAY_MS)
+        value = source.lookup()
+    }
     val slot = LocalClipSlot.current
     val reportFound by rememberUpdatedState(slot?.onClipFound)
     val found = clip != null
@@ -581,6 +588,10 @@ private fun CardMotion(
 
 /** The cover size the backdrop is cut from: it ends up 48px wide, so a small copy is plenty. */
 private const val BACKDROP_SOURCE_PX = 160
+/** Brief grace period before querying motion artwork so still thumbnails decode first. */
+private const val MOTION_LOOKUP_DELAY_MS = 400L
+/** Cap ambient card canvas loops at ~30fps to cut Skia redraw cost on 60–144Hz monitors. */
+private const val MIN_LOOP_FRAME_NS = 33_000_000L
 
 // ---- Made for You stations ---------------------------------------------------
 
@@ -673,10 +684,15 @@ private fun loopPhase(periodMs: Int): State<Float> {
                 last = Long.MIN_VALUE
             }
             withFrameNanos { now ->
-                if (last != Long.MIN_VALUE) {
-                    phase.floatValue = (phase.floatValue + (now - last) / (periodMs * 1_000_000f)) % 1f
+                if (last == Long.MIN_VALUE) {
+                    last = now
+                } else {
+                    val elapsed = now - last
+                    if (elapsed >= MIN_LOOP_FRAME_NS) {
+                        phase.floatValue = (phase.floatValue + elapsed / (periodMs * 1_000_000f)) % 1f
+                        last = now
+                    }
                 }
-                last = now
             }
         }
     }
@@ -1652,6 +1668,7 @@ private fun ArtistCollageArt(
             2 -> listOf(Triple(0.40f, 0.28f, 0.60f), Triple(0.72f, 0.52f, 0.36f))
             else -> listOf(Triple(0.37f, 0.257f, 0.594f), Triple(0.76f, 0.48f, 0.333f), Triple(0.457f, 0.608f, 0.29f))
         }
+        val leadArtPx = if (LocalDesktopCompactHeadings.current) CARD_ART_PX else HEADER_ART_PX
         slots.zip(images).forEachIndexed { index, (slot, url) ->
             val (cx, cy, d) = slot
             val diameter = w * d
@@ -1660,7 +1677,7 @@ private fun ArtistCollageArt(
                 .size(diameter)
                 .clip(CircleShape)
             AsyncImage(
-                model = url.croppedAt(if (d > 0.5f) HEADER_ART_PX else CARD_ART_PX).whenArtworkReady(),
+                model = url.croppedAt(if (d > 0.5f) leadArtPx else CARD_ART_PX).whenArtworkReady(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = circle.background(Color.Black.copy(alpha = 0.18f)),

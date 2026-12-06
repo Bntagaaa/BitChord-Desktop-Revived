@@ -596,6 +596,8 @@ internal fun BitChordDesktopApp(
     val searchError by searchSession.error
     var topPicks by remember { mutableStateOf<List<TopPick>?>(null) }
     var topPicksLoading by remember { mutableStateOf(false) }
+    var topPicksReadyGeneration by remember { mutableStateOf(0) }
+    var topPicksCacheFresh by remember { mutableStateOf(false) }
     var showMoodGrid by remember { mutableStateOf(false) }
     var stationJob by remember { mutableStateOf<Job?>(null) }
     var homeState by remember { mutableStateOf<UiState<List<HomeShelf>>>(UiState.Loading) }
@@ -631,6 +633,8 @@ internal fun BitChordDesktopApp(
     var homeIdentity by remember { mutableStateOf<DesktopHomeCache.Identity?>(null) }
     var homeFromCache by remember { mutableStateOf(false) }
     var homeEvicted by remember { mutableStateOf(false) }
+    var homeLoadedSession by remember { mutableStateOf(-1) }
+    var homeLoadedYoutubeEnabled by remember { mutableStateOf<Boolean?>(null) }
     var homeJob by remember { mutableStateOf<Job?>(null) }
     var homeRenderedLogged by remember { mutableStateOf(false) }
     var exploreState by remember { mutableStateOf<UiState<List<MoodGenreSection>>>(UiState.Loading) }
@@ -3004,19 +3008,34 @@ internal fun BitChordDesktopApp(
     LaunchedEffect(activeAccountId, activeProfileId, sessionRevision) {
         stationJob?.cancel()
         topPicks = null
+        topPicksCacheFresh = false
     }
-    LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, homeState, homeFromCache, history, DesktopContentPreferences.hideTopPicks) {
+    LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, topPicksReadyGeneration, DesktopContentPreferences.hideTopPicks) {
+        if (topPicksReadyGeneration == 0) return@LaunchedEffect
         val shelves = (homeState as? UiState.Success)?.data ?: return@LaunchedEffect
-        if (homeFromCache || DesktopContentPreferences.hideTopPicks || homeIdentity != selectedHomeIdentity()) {
+        val identity = selectedHomeIdentity()
+        if (homeFromCache || DesktopContentPreferences.hideTopPicks || homeIdentity != identity) {
             return@LaunchedEffect
         }
-        topPicksLoading = true
+        if (topPicksCacheFresh && !topPicks.isNullOrEmpty()) return@LaunchedEffect
+        val showSkeleton = topPicks.isNullOrEmpty()
+        if (showSkeleton) topPicksLoading = true
         try {
-            topPicks = TopPicks.build(shelves, TopPicks.LocalTaste(songs = history))
-        } finally { topPicksLoading = false }
+            val built = TopPicks.build(shelves, TopPicks.LocalTaste(songs = history))
+            topPicks = built
+            topPicksCacheFresh = true
+            if (built.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    DesktopTopPicksCache(DesktopMediaCache.directory.resolve("top-picks-v1.json"))
+                        .write(identity, built)
+                }
+            }
+        } finally {
+            if (showSkeleton) topPicksLoading = false
+        }
     }
 
-    /** Release the complete Home feed on navigation, irrespective of current RSS. */
+    /** Release the complete Home feed when evicted under memory pressure. */
     fun discardHome() {
         if (homeEvicted) return
         homeJob?.cancel()
@@ -3029,6 +3048,7 @@ internal fun BitChordDesktopApp(
         homeRecentsLoading = false
         topPicks = null
         topPicksLoading = false
+        topPicksCacheFresh = false
         homeIdentity = null
         homeFromCache = false
         homeRenderedLogged = false
@@ -3039,8 +3059,11 @@ internal fun BitChordDesktopApp(
     fun loadHome() {
         val generation = ++homeGeneration
         homeJob?.cancel()
-        topPicks = null
         val identity = selectedHomeIdentity()
+        if (homeIdentity != identity) {
+            topPicks = null
+            topPicksCacheFresh = false
+        }
         homeIdentity = identity
         homeFromCache = false
         homeContinuation = null
@@ -3058,9 +3081,17 @@ internal fun BitChordDesktopApp(
             val cache = withContext(Dispatchers.IO) {
                 DesktopHomeCache(DesktopMediaCache.directory.resolve("home-v1.json"))
             }
+            val topPicksCache = withContext(Dispatchers.IO) {
+                DesktopTopPicksCache(DesktopMediaCache.directory.resolve("top-picks-v1.json"))
+            }
             val cached = withContext(Dispatchers.IO) { cache.read(identity) }
+            val cachedTopPicks = withContext(Dispatchers.IO) { topPicksCache.read(identity) }
             fun current() = generation == homeGeneration && identity == selectedHomeIdentity()
             if (!current()) return@launch
+            if (cachedTopPicks != null && !DesktopContentPreferences.hideTopPicks && topPicks.isNullOrEmpty() && cachedTopPicks.picks.isNotEmpty()) {
+                topPicks = cachedTopPicks.picks
+                topPicksCacheFresh = cachedTopPicks.fresh
+            }
             if (cached.isNotEmpty()) {
                 homeFromCache = true
                 homeState = UiState.Success(cached)
@@ -3092,6 +3123,9 @@ internal fun BitChordDesktopApp(
                 primaryPending = false
                 pendingShelves.forEach { (shelves, prepend) -> publishFresh(shelves, prepend = prepend) }
                 pendingShelves.clear()
+                if (current() && homeState is UiState.Success && !homeFromCache) {
+                    topPicksReadyGeneration++
+                }
             }
             homeRecentsLoading = session != null
             var mainFeedError: String? = null
@@ -3185,9 +3219,10 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    // No inactive Home cache, even below 650 MiB. This also covers artist/album/playlist
-    // detail pages and settings that keep the destination unchanged. Fullscreen Now Playing
-    // is only an overlay: keep Home's feed and scroll ready underneath it.
+    // Compose already unmounts HomeScreen (and its Canvas/motion decoders) when
+    // navigating to another tab or detail page. Keep the lightweight feed data and
+    // scroll state across normal tab switches so returning Home is instant; only
+    // evict inactive pages under real RSS pressure via DesktopPageMemoryPolicy.
     val homeVisible = isHomeFeedVisible(
         destination = destination,
         nestedPageOpen = openedArtist != null || openedCollection != null ||
@@ -3198,14 +3233,16 @@ internal fun BitChordDesktopApp(
         nowPlayingOpen = overlays.nowPlaying,
     )
     LaunchedEffect(homeVisible, selectedHomeIdentity, sessionRevision, youtubeSourceEnabled) {
-        if (!homeVisible) {
-            if (!homeEvicted) {
-                discardHome()
-                DesktopImageLoader.trimMemory()
-                DesktopTrackLog.log("memory: discarded Home feed after leaving the page")
-            }
-        } else {
+        if (!homeVisible) return@LaunchedEffect
+        val needsLoad = homeEvicted ||
+            homeState !is UiState.Success ||
+            homeIdentity != selectedHomeIdentity ||
+            homeLoadedSession != sessionRevision ||
+            homeLoadedYoutubeEnabled != youtubeSourceEnabled
+        if (needsLoad) {
             homeEvicted = false
+            homeLoadedSession = sessionRevision
+            homeLoadedYoutubeEnabled = youtubeSourceEnabled
             loadHome()
         }
     }
@@ -3354,7 +3391,7 @@ internal fun BitChordDesktopApp(
             }
             recentPageUsage.remove(evict)
             withContext(Dispatchers.IO) {
-                DesktopPageMemoryPolicy.trimProcessMemory()
+                DesktopPageMemoryPolicy.trimNativeHeapOnly(rss)
             }
             DesktopTrackLog.log("memory: evicted inactive page ${evict.id} at ${rss / 1_048_576L} MiB RSS")
         }
@@ -5596,9 +5633,15 @@ internal fun BitChordDesktopApp(
                             } ?: homeState,
                             listState = homeListState,
                             onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
-                            onRetry = ::loadHome,
+                            onRetry = {
+                                topPicksCacheFresh = false
+                                loadHome()
+                            },
                             refreshing = false,
-                            onRefresh = ::loadHome,
+                            onRefresh = {
+                                topPicksCacheFresh = false
+                                loadHome()
+                            },
                             pullState = rememberPullToRefreshState(),
                             contentPadding = sharedPagePadding,
                             title = "Home",

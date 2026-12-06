@@ -18,8 +18,8 @@ class DesktopPageMemoryPolicyTest {
             listOf("Library", "Home", "New"), "New", setOf("Home", "New")))
     }
 
-    @Test fun thresholdIsLoweredToPreventMemorySwelling() {
-        assertEquals(300L * 1024L * 1024L, DesktopPageMemoryPolicy.TRIM_THRESHOLD_BYTES)
+    @Test fun thresholdStaysAboveNormalDesktopBaseline() {
+        assertEquals(650L * 1024L * 1024L, DesktopPageMemoryPolicy.TRIM_THRESHOLD_BYTES)
     }
 
     @Test fun noInactivePageTrimIsThrottled() {
