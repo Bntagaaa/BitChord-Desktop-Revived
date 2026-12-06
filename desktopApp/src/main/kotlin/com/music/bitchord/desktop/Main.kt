@@ -368,6 +368,12 @@ private fun desktopMain(
                 }
             }
         }
+        LaunchedEffect(composeWindow, visible) {
+            if (DesktopPlatform.isWindows && visible) {
+                delay(150)
+                DesktopWindowsTaskbarControls.resync(composeWindow)
+            }
+        }
         LaunchedEffect(raiseRequest) {
             if (raiseRequest == 0L) return@LaunchedEffect
 

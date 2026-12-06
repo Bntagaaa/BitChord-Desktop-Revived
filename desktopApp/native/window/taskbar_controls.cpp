@@ -4,6 +4,7 @@
 
 #include <jni.h>
 #include <windows.h>
+#include <commctrl.h>
 #include <shobjidl.h>
 
 #include <algorithm>
@@ -18,10 +19,18 @@ namespace {
 
 constexpr wchar_t TASKBAR_PROPERTY[] = L"BitChord.TaskbarControls.v1";
 
-constexpr UINT BUTTON_PREVIOUS = 0;
-constexpr UINT BUTTON_PLAY_PAUSE = 1;
-constexpr UINT BUTTON_NEXT = 2;
+// Non-zero Win32 THUMBBUTTON IDs mapped back to Kotlin's 0/1/2 indices.
+constexpr UINT CMD_PREVIOUS = 1001;
+constexpr UINT CMD_PLAY_PAUSE = 1002;
+constexpr UINT CMD_NEXT = 1003;
 constexpr UINT BUTTON_COUNT = 3;
+
+constexpr int IMG_PREVIOUS = 0;
+constexpr int IMG_PLAY = 1;
+constexpr int IMG_PAUSE = 2;
+constexpr int IMG_NEXT = 3;
+
+constexpr UINT_PTR TIMER_RETRY_SYNC = 0x42435442;  // 'BCTB'
 
 JavaVM* g_taskbar_vm = nullptr;
 jclass g_taskbar_cls = nullptr;
@@ -137,16 +146,29 @@ bool sample_icon(IconKind kind, float u, float v) {
 }
 
 HICON create_glyph_icon(IconKind kind, int size, bool light_theme) {
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = size;
-    bi.bmiHeader.biHeight = -size;  // top-down
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
+    BITMAPV5HEADER bi{};
+    bi.bV5Size = sizeof(BITMAPV5HEADER);
+    bi.bV5Width = size;
+    bi.bV5Height = -size;  // top-down
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
 
     void* bits = nullptr;
-    HBITMAP color_bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HDC screen_dc = GetDC(nullptr);
+    HBITMAP color_bmp = CreateDIBSection(
+        screen_dc,
+        reinterpret_cast<const BITMAPINFO*>(&bi),
+        DIB_RGB_COLORS,
+        &bits,
+        nullptr,
+        0
+    );
+    if (screen_dc != nullptr) ReleaseDC(nullptr, screen_dc);
     if (color_bmp == nullptr || bits == nullptr) {
         if (color_bmp != nullptr) DeleteObject(color_bmp);
         return nullptr;
@@ -207,58 +229,75 @@ struct TaskbarState {
     bool can_next = false;
 
     // Accessed strictly on the HWND's thread:
-    ITaskbarList3* taskbar = nullptr;
     bool buttons_added = false;
+    bool taskbar_created_seen = false;
+    int retry_remaining = 0;
     int icon_size = 0;
     bool light_theme = false;
-    HICON icon_previous = nullptr;
-    HICON icon_play = nullptr;
-    HICON icon_pause = nullptr;
-    HICON icon_next = nullptr;
+    HIMAGELIST image_list = nullptr;
 };
 
 TaskbarState* get_state(HWND hwnd) {
     return reinterpret_cast<TaskbarState*>(GetPropW(hwnd, TASKBAR_PROPERTY));
 }
 
-void destroy_icons(TaskbarState* state) {
-    if (state->icon_previous != nullptr) { DestroyIcon(state->icon_previous); state->icon_previous = nullptr; }
-    if (state->icon_play != nullptr) { DestroyIcon(state->icon_play); state->icon_play = nullptr; }
-    if (state->icon_pause != nullptr) { DestroyIcon(state->icon_pause); state->icon_pause = nullptr; }
-    if (state->icon_next != nullptr) { DestroyIcon(state->icon_next); state->icon_next = nullptr; }
+void destroy_image_list(TaskbarState* state) {
+    if (state->image_list != nullptr) {
+        ImageList_Destroy(state->image_list);
+        state->image_list = nullptr;
+    }
     state->icon_size = 0;
 }
 
-void ensure_icons(HWND hwnd, TaskbarState* state) {
+bool ensure_image_list(HWND hwnd, TaskbarState* state) {
     const UINT dpi = GetDpiForWindow(hwnd);
     const UINT effective_dpi = dpi == 0 ? 96 : dpi;
     const int desired_size = std::clamp(GetSystemMetricsForDpi(SM_CXSMICON, effective_dpi), 16, 64);
     const bool desired_light = is_system_light_theme();
-    if (state->icon_previous != nullptr &&
+    if (state->image_list != nullptr &&
         state->icon_size == desired_size &&
         state->light_theme == desired_light) {
-        return;
+        return false;
     }
-    destroy_icons(state);
+
+    destroy_image_list(state);
+    HIMAGELIST himl = ImageList_Create(desired_size, desired_size, ILC_COLOR32 | ILC_MASK, 4, 0);
+    if (himl == nullptr) return false;
+
+    const IconKind kinds[4] = {
+        IconKind::Previous,
+        IconKind::Play,
+        IconKind::Pause,
+        IconKind::Next,
+    };
+    for (IconKind kind : kinds) {
+        HICON icon = create_glyph_icon(kind, desired_size, desired_light);
+        if (icon != nullptr) {
+            ImageList_AddIcon(himl, icon);
+            DestroyIcon(icon);
+        }
+    }
+
+    state->image_list = himl;
     state->icon_size = desired_size;
     state->light_theme = desired_light;
-    state->icon_previous = create_glyph_icon(IconKind::Previous, desired_size, desired_light);
-    state->icon_play = create_glyph_icon(IconKind::Play, desired_size, desired_light);
-    state->icon_pause = create_glyph_icon(IconKind::Pause, desired_size, desired_light);
-    state->icon_next = create_glyph_icon(IconKind::Next, desired_size, desired_light);
+    return true;
 }
 
-void release_taskbar(TaskbarState* state) {
-    if (state->taskbar != nullptr) {
-        state->taskbar->Release();
-        state->taskbar = nullptr;
-    }
+void schedule_retry(HWND hwnd, TaskbarState* state, int attempts, UINT delay_ms) {
+    state->retry_remaining = std::max(state->retry_remaining, attempts);
+    SetTimer(hwnd, TIMER_RETRY_SYNC, delay_ms, nullptr);
+}
+
+void cancel_retry(HWND hwnd, TaskbarState* state) {
+    state->retry_remaining = 0;
+    KillTimer(hwnd, TIMER_RETRY_SYNC);
+}
+
+void teardown_on_window_thread(HWND hwnd, TaskbarState* state) {
+    cancel_retry(hwnd, state);
+    destroy_image_list(state);
     state->buttons_added = false;
-}
-
-void teardown_on_window_thread(TaskbarState* state) {
-    release_taskbar(state);
-    destroy_icons(state);
 }
 
 void build_buttons(TaskbarState* state, THUMBBUTTON (&buttons)[BUTTON_COUNT]) {
@@ -276,62 +315,76 @@ void build_buttons(TaskbarState* state, THUMBBUTTON (&buttons)[BUTTON_COUNT]) {
 
     ZeroMemory(buttons, sizeof(buttons));
 
-    buttons[0].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
-    buttons[0].iId = BUTTON_PREVIOUS;
-    buttons[0].hIcon = state->icon_previous;
+    buttons[0].dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
+    buttons[0].iId = CMD_PREVIOUS;
+    buttons[0].iBitmap = IMG_PREVIOUS;
     wcscpy_s(buttons[0].szTip, L"Previous");
     buttons[0].dwFlags = can_prev ? THBF_ENABLED : THBF_DISABLED;
 
-    buttons[1].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
-    buttons[1].iId = BUTTON_PLAY_PAUSE;
-    buttons[1].hIcon = playing ? state->icon_pause : state->icon_play;
+    buttons[1].dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
+    buttons[1].iId = CMD_PLAY_PAUSE;
+    buttons[1].iBitmap = playing ? IMG_PAUSE : IMG_PLAY;
     wcscpy_s(buttons[1].szTip, playing ? L"Pause" : L"Play");
     buttons[1].dwFlags = can_play_pause ? THBF_ENABLED : THBF_DISABLED;
 
-    buttons[2].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
-    buttons[2].iId = BUTTON_NEXT;
-    buttons[2].hIcon = state->icon_next;
+    buttons[2].dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
+    buttons[2].iId = CMD_NEXT;
+    buttons[2].iBitmap = IMG_NEXT;
     wcscpy_s(buttons[2].szTip, L"Next");
     buttons[2].dwFlags = can_next ? THBF_ENABLED : THBF_DISABLED;
 }
 
-void sync_buttons(HWND hwnd, TaskbarState* state, bool recreate_taskbar) {
+void sync_buttons(HWND hwnd, TaskbarState* state, bool force_add) {
+    if (!IsWindowVisible(hwnd)) {
+        return;
+    }
+
     ComScope com;
     if (!com.ready()) return;
 
-    if (recreate_taskbar) {
-        release_taskbar(state);
+    ITaskbarList3* list = nullptr;
+    const HRESULT create_hr = CoCreateInstance(
+        CLSID_TaskbarList,
+        nullptr,
+        CLSCTX_INPROC_SERVER,
+        IID_ITaskbarList3,
+        reinterpret_cast<void**>(&list)
+    );
+    if (FAILED(create_hr) || list == nullptr) return;
+
+    if (FAILED(list->HrInit())) {
+        list->Release();
+        return;
     }
 
-    if (state->taskbar == nullptr) {
-        ITaskbarList3* list = nullptr;
-        const HRESULT hr = CoCreateInstance(
-            CLSID_TaskbarList,
-            nullptr,
-            CLSCTX_INPROC_SERVER,
-            IID_ITaskbarList3,
-            reinterpret_cast<void**>(&list)
-        );
-        if (FAILED(hr) || list == nullptr) return;
-        if (FAILED(list->HrInit())) {
-            list->Release();
-            return;
-        }
-        state->taskbar = list;
+    const bool image_list_changed = ensure_image_list(hwnd, state);
+    if (state->image_list == nullptr) {
+        list->Release();
+        return;
     }
-
-    ensure_icons(hwnd, state);
 
     THUMBBUTTON buttons[BUTTON_COUNT];
     build_buttons(state, buttons);
 
-    if (!state->buttons_added) {
-        if (SUCCEEDED(state->taskbar->ThumbBarAddButtons(hwnd, BUTTON_COUNT, buttons))) {
+    if (force_add || !state->buttons_added) {
+        list->ThumbBarSetImageList(hwnd, state->image_list);
+        if (SUCCEEDED(list->ThumbBarAddButtons(hwnd, BUTTON_COUNT, buttons))) {
             state->buttons_added = true;
+            list->ThumbBarUpdateButtons(hwnd, BUTTON_COUNT, buttons);
         }
     } else {
-        state->taskbar->ThumbBarUpdateButtons(hwnd, BUTTON_COUNT, buttons);
+        if (image_list_changed) {
+            list->ThumbBarSetImageList(hwnd, state->image_list);
+        }
+        if (FAILED(list->ThumbBarUpdateButtons(hwnd, BUTTON_COUNT, buttons))) {
+            list->ThumbBarSetImageList(hwnd, state->image_list);
+            if (SUCCEEDED(list->ThumbBarAddButtons(hwnd, BUTTON_COUNT, buttons))) {
+                state->buttons_added = true;
+            }
+        }
     }
+
+    list->Release();
 }
 
 LRESULT CALLBACK TaskbarWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -341,33 +394,62 @@ LRESULT CALLBACK TaskbarWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
     }
 
     if (msg == wm_taskbar_created()) {
+        state->taskbar_created_seen = true;
+        state->buttons_added = false;
+        cancel_retry(hwnd, state);
         sync_buttons(hwnd, state, true);
         return 0;
     }
 
     if (msg == wm_taskbar_sync()) {
-        sync_buttons(hwnd, state, false);
+        const bool force_add = (wparam != 0);
+        if (force_add) {
+            state->buttons_added = false;
+            schedule_retry(hwnd, state, 3, 400);
+        }
+        sync_buttons(hwnd, state, force_add);
         return 0;
     }
 
     if (msg == wm_taskbar_teardown()) {
-        teardown_on_window_thread(state);
+        teardown_on_window_thread(hwnd, state);
         return 0;
     }
 
-    if (msg == WM_COMMAND && HIWORD(wparam) == THBN_CLICKED) {
-        notify_taskbar_button(static_cast<int>(LOWORD(wparam)));
+    if (msg == WM_TIMER && wparam == TIMER_RETRY_SYNC) {
+        if (state->retry_remaining > 0) {
+            state->retry_remaining--;
+            sync_buttons(hwnd, state, !state->taskbar_created_seen);
+        }
+        if (state->retry_remaining <= 0) {
+            KillTimer(hwnd, TIMER_RETRY_SYNC);
+        }
         return 0;
     }
 
-    if (msg == WM_DPICHANGED) {
+    if (msg == WM_SHOWWINDOW && wparam == TRUE) {
+        state->buttons_added = false;
+        schedule_retry(hwnd, state, 2, 250);
+    } else if (msg == WM_COMMAND && HIWORD(wparam) == THBN_CLICKED) {
+        const UINT cmd = LOWORD(wparam);
+        if (cmd == CMD_PREVIOUS) {
+            notify_taskbar_button(0);
+            return 0;
+        } else if (cmd == CMD_PLAY_PAUSE) {
+            notify_taskbar_button(1);
+            return 0;
+        } else if (cmd == CMD_NEXT) {
+            notify_taskbar_button(2);
+            return 0;
+        }
+    } else if (msg == WM_DPICHANGED) {
         sync_buttons(hwnd, state, false);
     } else if (msg == WM_SETTINGCHANGE && lparam != 0 &&
                wcscmp(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") == 0) {
         sync_buttons(hwnd, state, false);
     } else if (msg == WM_NCDESTROY) {
         WNDPROC orig = state->original;
-        teardown_on_window_thread(state);
+        teardown_on_window_thread(hwnd, state);
         RemovePropW(hwnd, TASKBAR_PROPERTY);
         if (orig != nullptr &&
             GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(TaskbarWndProc)) {
@@ -412,7 +494,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsTaskbarControls_nativeAttach(
     }
 
     if (get_state(hwnd) != nullptr) {
-        PostMessageW(hwnd, wm_taskbar_sync(), 0, 0);
+        PostMessageW(hwnd, wm_taskbar_sync(), 1, 0);
         return JNI_TRUE;
     }
 
@@ -434,7 +516,8 @@ Java_com_music_bitchord_desktop_DesktopWindowsTaskbarControls_nativeAttach(
     state->original = reinterpret_cast<WNDPROC>(prev);
 
     ChangeWindowMessageFilterEx(hwnd, wm_taskbar_created(), MSGFLT_ALLOW, nullptr);
-    PostMessageW(hwnd, wm_taskbar_sync(), 0, 0);
+    ChangeWindowMessageFilterEx(hwnd, WM_COMMAND, MSGFLT_ALLOW, nullptr);
+    PostMessageW(hwnd, wm_taskbar_sync(), 1, 0);
     return JNI_TRUE;
 }
 

@@ -24,7 +24,7 @@ else()
     target_include_directories(bitchord_window PRIVATE ${JNI_INCLUDE_DIRS})
 endif()
 
-target_link_libraries(bitchord_window PRIVATE user32 ole32 uuid dwmapi gdi32)
+target_link_libraries(bitchord_window PRIVATE user32 ole32 uuid dwmapi gdi32 comctl32)
 
 if(MINGW)
     # The desktop app loads this DLL from its private runtime directory. Gradle daemons and

@@ -63,7 +63,9 @@ internal object DesktopWindowsTaskbarControls {
         val pointer = runCatching { Native.getWindowPointer(window) }.getOrNull()
             ?.let { Pointer.nativeValue(it) }
             ?.takeIf { it != 0L } ?: return false
-        val ok = runCatching { nativeAttach(pointer) }.getOrDefault(false)
+        val ok = runCatching { nativeAttach(pointer) }
+            .onFailure { DesktopTrackLog.log("Windows taskbar controls attach failed: ${it.message}") }
+            .getOrDefault(false)
         if (ok) {
             attachedWindow = window
             hwndPtr = pointer
@@ -79,6 +81,15 @@ internal object DesktopWindowsTaskbarControls {
             }
         }
         return ok
+    }
+
+    fun resync(window: Window) {
+        if (!available) return
+        if (attachedWindow === window && hwndPtr != 0L) {
+            runCatching { nativeAttach(hwndPtr) }
+        } else {
+            attach(window)
+        }
     }
 
     fun detach(window: Window) {
