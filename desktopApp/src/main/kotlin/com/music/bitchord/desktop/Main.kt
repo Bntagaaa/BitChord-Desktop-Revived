@@ -363,7 +363,16 @@ private fun desktopMain(
         DisposableEffect(composeWindow) {
             onDispose {
                 DesktopWindowsCaptionAppearance.detach(composeWindow)
-                if (DesktopPlatform.isWindows) DesktopWindowsNativeCaption.detach(composeWindow)
+                if (DesktopPlatform.isWindows) {
+                    DesktopWindowsTaskbarControls.detach(composeWindow)
+                    DesktopWindowsNativeCaption.detach(composeWindow)
+                }
+            }
+        }
+        LaunchedEffect(composeWindow, visible) {
+            if (DesktopPlatform.isWindows && visible) {
+                delay(150)
+                DesktopWindowsTaskbarControls.resync(composeWindow)
             }
         }
         LaunchedEffect(raiseRequest) {
@@ -401,11 +410,13 @@ private fun desktopMain(
                         val initialTitleBarPx = (DesktopWindowsCaptionMetrics.INTEGRATED_TITLE_BAR_HEIGHT.value *
                             composeWindow.graphicsConfiguration.defaultTransform.scaleY).roundToInt()
                         DesktopWindowsNativeCaption.attach(composeWindow, initialTitleBarPx)
+                        DesktopWindowsTaskbarControls.attach(composeWindow)
                         return@LaunchedEffect
                     }
                     delay(50)
                 }
                 DesktopWindowBackdrop.apply()
+                DesktopWindowsTaskbarControls.attach(composeWindow)
             } else {
                 // Linux AWT/JVM already reports window dimensions in scaled logical units.
                 // Applying the graphics transform again doubles HiDPI/fractional scaling

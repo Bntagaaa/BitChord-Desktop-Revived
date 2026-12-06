@@ -5079,6 +5079,7 @@ internal fun BitChordDesktopApp(
                                     DesktopMusicVideo.stop()
                                     playbackEngine.shutdown() // Existing bounded 2-second audio-thread join.
                                     DesktopWindowsMedia.stop()
+                                    DesktopWindowsTaskbarControls.stop()
                                 }
                                 exitProcess(0)
                             }
