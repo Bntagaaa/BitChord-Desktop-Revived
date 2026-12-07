@@ -30,6 +30,10 @@ internal object DesktopScrobbleSettings {
     private val _listenBrainzToken = text(KEY_LISTENBRAINZ_TOKEN)
     private val _listenBrainzPrimaryArtistOnly = flag(KEY_LISTENBRAINZ_PRIMARY_ARTIST, false)
 
+    private val _customEnabled = flag(KEY_CUSTOM_ENABLED, false)
+    private val _customUrl = text(KEY_CUSTOM_URL)
+    private val _customToken = text(KEY_CUSTOM_TOKEN)
+
     private val _minDuration = MutableStateFlow(persistence.int(KEY_MIN_DURATION, DEFAULT_MIN_DURATION))
     private val _delayPercent = MutableStateFlow(persistence.float(KEY_DELAY_PERCENT, DEFAULT_DELAY_PERCENT))
     private val _delaySeconds = MutableStateFlow(persistence.int(KEY_DELAY_SECONDS, DEFAULT_DELAY_SECONDS))
@@ -44,6 +48,10 @@ internal object DesktopScrobbleSettings {
     val listenBrainzEnabled: StateFlow<Boolean> = _listenBrainzEnabled
     val listenBrainzToken: StateFlow<String> = _listenBrainzToken
     val listenBrainzPrimaryArtistOnly: StateFlow<Boolean> = _listenBrainzPrimaryArtistOnly
+
+    val customEnabled: StateFlow<Boolean> = _customEnabled
+    val customUrl: StateFlow<String> = _customUrl
+    val customToken: StateFlow<String> = _customToken
 
     val minDuration: StateFlow<Int> = _minDuration
     val delayPercent: StateFlow<Float> = _delayPercent
@@ -62,6 +70,18 @@ internal object DesktopScrobbleSettings {
     fun setListenBrainzToken(value: String) {
         persistence.saveString(KEY_LISTENBRAINZ_TOKEN, value)
         _listenBrainzToken.value = value
+    }
+
+    fun setCustomEnabled(value: Boolean) = write(_customEnabled, KEY_CUSTOM_ENABLED, value)
+
+    fun setCustomUrl(value: String) {
+        persistence.saveString(KEY_CUSTOM_URL, value)
+        _customUrl.value = value
+    }
+
+    fun setCustomToken(value: String) {
+        persistence.saveString(KEY_CUSTOM_TOKEN, value)
+        _customToken.value = value
     }
 
     fun setMinDuration(value: Int) {
@@ -113,6 +133,9 @@ internal object DesktopScrobbleSettings {
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST = "listenbrainz_primary_artist_only"
+    private const val KEY_CUSTOM_ENABLED = "custom_scrobble_enabled"
+    private const val KEY_CUSTOM_URL = "custom_scrobble_url"
+    private const val KEY_CUSTOM_TOKEN = "custom_scrobble_token"
     private const val KEY_MIN_DURATION = "scrobble_min_duration"
     private const val KEY_DELAY_PERCENT = "scrobble_delay_percent"
     private const val KEY_DELAY_SECONDS = "scrobble_delay_seconds"

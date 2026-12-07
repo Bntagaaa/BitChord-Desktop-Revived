@@ -89,7 +89,7 @@ internal fun DesktopIntegrationsDialog(
             }
             SpotifySection(spotifyConnected, onOpenSpotify, onDisconnectSpotify)
             DiscordSection(song, onOpenDiscordToken, onChoose = { choosing = it }, onEdit = { editing = it })
-            ScrobblingSection(onOpenLastfm, onOpenListenBrainz)
+            ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onEdit = { editing = it })
         }
         DesktopCardRule()
         Row(
@@ -348,7 +348,11 @@ private fun DiscordSection(
 }
 
 @Composable
-private fun ScrobblingSection(onOpenLastfm: () -> Unit, onOpenListenBrainz: () -> Unit) {
+private fun ScrobblingSection(
+    onOpenLastfm: () -> Unit,
+    onOpenListenBrainz: () -> Unit,
+    onEdit: (DiscordField) -> Unit,
+) {
     val lastfmEnabled by DesktopScrobbleSettings.lastfmEnabled.collectAsState()
     val lastfmUser by DesktopScrobbleSettings.lastfmUsername.collectAsState()
     val lastfmSession by DesktopScrobbleSettings.lastfmSessionKey.collectAsState()
@@ -358,7 +362,7 @@ private fun ScrobblingSection(onOpenLastfm: () -> Unit, onOpenListenBrainz: () -
 
     PanelGroup(
         header = "Scrobbling",
-        footer = "Scrobble your listens to Last.fm and ListenBrainz.",
+        footer = "Scrobble your listens to Last.fm, ListenBrainz and your own server. Each one works on its own, so you can turn on several.",
     ) {
         PanelSwitchRow(
             title = "ListenBrainz",
@@ -378,6 +382,53 @@ private fun ScrobblingSection(onOpenLastfm: () -> Unit, onOpenListenBrainz: () -
                 subtitle = DesktopStrings["scrobble_primary_artist_only_subtitle", "Use the first artist when a track credits multiple artists"],
                 checked = primaryOnly,
                 onCheckedChange = DesktopScrobbleSettings::setListenBrainzPrimaryArtistOnly,
+            )
+        }
+        IntegrationRule()
+        val customEnabled by DesktopScrobbleSettings.customEnabled.collectAsState()
+        val customUrl by DesktopScrobbleSettings.customUrl.collectAsState()
+        val customToken by DesktopScrobbleSettings.customToken.collectAsState()
+        val editCustomUrl = {
+            onEdit(
+                DiscordField(
+                    title = "Custom server address",
+                    message = "The full submit address of a ListenBrainz-compatible server, " +
+                        "for example http://localhost:8787/1/submit-listens",
+                    placeholder = "https://example.com/1/submit-listens",
+                    initial = { DesktopScrobbleSettings.customUrl.value },
+                    onSave = {
+                        DesktopScrobbleSettings.setCustomUrl(it)
+                        DesktopScrobbleSettings.setCustomEnabled(it.isNotBlank())
+                    },
+                ),
+            )
+        }
+        PanelSwitchRow(
+            title = "Custom server",
+            subtitle = if (customUrl.isNotBlank()) customUrl else "Enter an address to enable",
+            checked = customEnabled,
+            onCheckedChange = { checked ->
+                if (checked && customUrl.isBlank()) editCustomUrl() else DesktopScrobbleSettings.setCustomEnabled(checked)
+            },
+            onClick = { editCustomUrl() },
+        )
+        if (customUrl.isNotBlank()) {
+            IntegrationRule()
+            PanelActionRow(
+                title = "Custom server token",
+                subtitle = if (customToken.isNotBlank()) "Token saved" else "No token set",
+                destructive = false,
+                onClick = {
+                    onEdit(
+                        DiscordField(
+                            title = "Custom server token",
+                            message = "Sent as an Authorization token with every listen. Leave empty if your server needs none.",
+                            placeholder = "Token",
+                            initial = { DesktopScrobbleSettings.customToken.value },
+                            onSave = { DesktopScrobbleSettings.setCustomToken(it) },
+                        ),
+                    )
+                },
             )
         }
         IntegrationRule()
