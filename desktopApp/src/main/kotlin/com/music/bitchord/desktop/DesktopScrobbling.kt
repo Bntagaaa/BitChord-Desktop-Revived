@@ -75,6 +75,10 @@ object DesktopScrobbling {
         DesktopScrobbleSettings.lastfmSessionKey.value.takeIf(String::isNotBlank)
             ?: env("BITCHORD_LASTFM_SESSION_KEY")
 
+    /** Defaults to ListenBrainz; point it at any ListenBrainz-compatible server. */
+    private val listenBrainzEndpoint: String
+        get() = property("bitchord.scrobble.url") ?: env("BITCHORD_SCROBBLE_URL") ?: LISTENBRAINZ_ENDPOINT
+
     private fun listenBrainzToken(): String? =
         DesktopScrobbleSettings.listenBrainzToken.value.takeIf(String::isNotBlank)
             ?: env("BITCHORD_LISTENBRAINZ_TOKEN")
@@ -164,8 +168,21 @@ object DesktopScrobbling {
                         true
                     }
                 }
-                if (shouldSend && lastFmConfigured) {
-                    submitLastFm(song, activeStartedAtMs / 1_000L)
+                if (shouldSend) {
+                    // lastFmScrobbled doubles as "threshold reached": onPlaybackEnded
+                    // checks it so a listen sent here is not sent again at the end.
+                    if (lastFmConfigured) {
+                        runCatching { submitLastFm(song, activeStartedAtMs / 1_000L) }
+                            .onFailure { System.err.println("Last.fm scrobble failed: ${it.message}") }
+                    }
+                    if (listenBrainzConfigured) {
+                        runCatching {
+                            submitListenBrainz(
+                                song, "single", activeStartedAtMs, song.durationMillis(),
+                                activeStartedAtMs / 1_000L,
+                            )
+                        }.onFailure { System.err.println("ListenBrainz scrobble failed: ${it.message}") }
+                    }
                 }
             }
         }
@@ -184,7 +201,7 @@ object DesktopScrobbling {
                 if (!lastFmScrobbled && lastFmConfigured && song.durationMillis() > minDurationMs) {
                     submitLastFm(song, startedAt / 1_000L)
                 }
-                if (listenBrainzConfigured) {
+                if (listenBrainzConfigured && !lastFmScrobbled) {
                     submitListenBrainz(song, "single", startedAt, song.durationMillis(), System.currentTimeMillis() / 1_000L)
                 }
             } catch (_: CancellationException) {
@@ -262,7 +279,7 @@ object DesktopScrobbling {
         timestamp: Long,
     ) {
         val isPlayingNow = listenType == "playing_now"
-        val response = client.post(LISTENBRAINZ_ENDPOINT) {
+        val response = client.post(listenBrainzEndpoint) {
             header("Authorization", "Token ${listenBrainzToken()!!}")
             contentType(ContentType.Application.Json)
             setBody(
