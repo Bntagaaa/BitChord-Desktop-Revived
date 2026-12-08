@@ -3708,6 +3708,7 @@ fun NowPlayingScreen(
                                             text = song.title,
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontSize = 20.sp,
+                                                letterSpacing = 0.3.sp,
                                             ),
                                             color = Color.White,
                                             enabled = scrolling,
@@ -3723,6 +3724,7 @@ fun NowPlayingScreen(
                                             // lead anywhere; the rest stay plain text.
                                             modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
                                         )
+                                        Spacer(Modifier.height(4.dp))
                                         ArtistCreditsMarquee(
                                             text = song.artist,
                                             credits = remember(song.artist, song.artists, song.artistId) {
@@ -3731,6 +3733,7 @@ fun NowPlayingScreen(
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontWeight = FontWeight.W500,
                                                 fontSize = 20.sp,
+                                                letterSpacing = 0.25.sp,
                                             ),
                                             color = artistColor,
                                             enabled = scrolling,
