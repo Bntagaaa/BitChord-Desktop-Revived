@@ -14,6 +14,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
+import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.PlayerLayout
@@ -107,6 +109,7 @@ class DesktopPlayerMorphAndCenteredVideoTest {
             override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
                 override val reduceAnimation = MutableStateFlow(true)
                 override val reduceDynamicBlur = MutableStateFlow(true)
+                override val syncedLyrics = MutableStateFlow(true)
                 override val playerLayout = layoutFlow
             }
             override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
@@ -119,12 +122,14 @@ class DesktopPlayerMorphAndCenteredVideoTest {
         PlayerPlatform.install(host)
         DesktopWindowMode.exit()
         val mounted = mutableStateOf(true)
+        val isVideoTrack = mutableStateOf(false)
         val song = Song("vid1", "52 Bars", "Karan Aujla", null, isVideo = true)
         val queue = listOf(song, song.copy(videoId = "vid2", title = "On Top"))
 
         try {
             setContent {
                 if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
+                    val activeSong = song.copy(isVideo = isVideoTrack.value)
                     DesktopPlayerSheet(
                         visible = true,
                         onDismiss = {},
@@ -133,7 +138,7 @@ class DesktopPlayerMorphAndCenteredVideoTest {
                         morphAnchor = Rect(260f, 720f, 1020f, 778f),
                     ) { width, height ->
                         NowPlayingScreen(
-                            song = song,
+                            song = activeSong,
                             isPlaying = false,
                             isLoading = false,
                             position = remember { PlaybackPosition().apply { report(28_000) } },
@@ -169,11 +174,14 @@ class DesktopPlayerMorphAndCenteredVideoTest {
                             onOpenArtist = { _, _ -> },
                             onOpenPlaybackSource = {},
                             onListenTogether = {},
-                            lyrics = null,
-                            lyricsSource = null,
+                            lyrics = listOf(
+                                LyricLine(0, "Ah-ah, ah-ah, ah-ah, ah-ah"),
+                                LyricLine(40_000, "Next lyric line"),
+                            ),
+                            lyricsSource = LyricsSource.KUGOU,
                             lyricsProviderStates = emptyMap(),
                             onSelectLyricsProvider = {},
-                            lyricsUnavailable = true,
+                            lyricsUnavailable = false,
                             lyricsOffsetOpen = false,
                             onDismissLyricsOffset = {},
                             windowWidth = width,
@@ -184,7 +192,16 @@ class DesktopPlayerMorphAndCenteredVideoTest {
             }
 
             mainClock.advanceTimeBy(500)
+            val audioControlsWidth = onNodeWithTag("centered-stack-controls").fetchSemanticsNode().boundsInRoot.width
+            onNodeWithTag("centered-lyric-strip").assertIsDisplayed()
+
+            // Switch Audio -> Video: controls widen and lyric strip remains enabled.
+            runOnIdle { isVideoTrack.value = true }
+            mainClock.advanceTimeBy(600)
             onNodeWithTag("centered-video-layout").assertIsDisplayed()
+            onNodeWithTag("centered-lyric-strip").assertIsDisplayed()
+            val videoControlsWidth = onNodeWithTag("centered-video-controls").fetchSemanticsNode().boundsInRoot.width
+            assertTrue(videoControlsWidth > audioControlsWidth, "Video controls should widen from audio width")
             onNodeWithTag("desktop-video-sidebar").assertDoesNotExist()
             onAllNodesWithContentDescription("Toggle fullscreen").assertCountEquals(1)
 

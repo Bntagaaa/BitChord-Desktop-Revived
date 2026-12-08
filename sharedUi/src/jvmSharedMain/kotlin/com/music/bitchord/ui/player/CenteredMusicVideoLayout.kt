@@ -10,10 +10,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,7 +74,7 @@ import org.jetbrains.compose.resources.stringResource
 
 private enum class CenteredVideoSlot {
     Backdrop,
-    Video,
+    MediaStage,
     Scrim,
     TopChrome,
     Controls,
@@ -83,12 +85,18 @@ private enum class CenteredVideoSlot {
 }
 
 private const val CENTERED_VIDEO_CONTROLS_IDLE_MS = 3_500L
+private const val AUDIO_VIDEO_MORPH_MS = 520
+private const val PANE_SPLIT_MORPH_MS = 440
+private val SILKY_MORPH_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
 private val CENTERED_VIDEO_MAX_CONTENT_WIDTH = 1200.dp
+private val CENTERED_VIDEO_MAX_ART_SIZE = 500.dp
 private val CENTERED_VIDEO_MAX_CARD_WIDTH = 540.dp
 private val CENTERED_VIDEO_FULL_CONTROLS_MAX_WIDTH = 560.dp
 private val CENTERED_VIDEO_LYRICS_MAX_WIDTH = 520.dp
 private val CENTERED_VIDEO_MIN_CONTROLS_WIDTH = 280.dp
 private val CENTERED_VIDEO_CARD_CORNER = 14.dp
+private val CENTERED_AUDIO_ART_CORNER = 12.dp
 
 internal data class CenteredVideoGeometry(
     val videoLeft: Int,
@@ -175,19 +183,58 @@ internal fun centeredVideoGeometry(
     )
 }
 
+internal fun blendedCenteredMediaGeometry(
+    audio: CenteredLandscapeGeometry,
+    audioTopOffset: Int,
+    audioStackGap: Int,
+    audioControlsHeight: Int,
+    video: CenteredVideoGeometry,
+    paneFraction: Float,
+    videoFraction: Float,
+): CenteredVideoGeometry {
+    val p = paneFraction.coerceIn(0f, 1f)
+    val v = videoFraction.coerceIn(0f, 1f)
+
+    val audioStackX = lerpFloat(audio.centeredStackX.toFloat(), audio.leftStackX.toFloat(), p)
+    val audioArtLeft = audioStackX + (audio.stackWidth - audio.artworkSize) / 2f
+    val audioArtTop = (audioTopOffset + audio.stackTop).toFloat()
+    val audioControlsTop = audioArtTop + audio.artworkSize + audioStackGap
+
+    return CenteredVideoGeometry(
+        videoLeft = lerpFloat(audioArtLeft, video.videoLeft.toFloat(), v).roundToInt(),
+        videoTop = lerpFloat(audioArtTop, video.videoTop.toFloat(), v).roundToInt(),
+        videoWidth = lerpFloat(audio.artworkSize.toFloat(), video.videoWidth.toFloat(), v).roundToInt().coerceAtLeast(1),
+        videoHeight = lerpFloat(audio.artworkSize.toFloat(), video.videoHeight.toFloat(), v).roundToInt().coerceAtLeast(1),
+        videoCornerDp = lerpFloat(CENTERED_AUDIO_ART_CORNER.value, video.videoCornerDp, v),
+        controlsLeft = lerpFloat(audioStackX, video.controlsLeft.toFloat(), v).roundToInt(),
+        controlsTop = lerpFloat(audioControlsTop, video.controlsTop.toFloat(), v).roundToInt(),
+        controlsWidth = lerpFloat(audio.stackWidth.toFloat(), video.controlsWidth.toFloat(), v).roundToInt().coerceAtLeast(1),
+        rightPaneContainerLeft = lerpFloat(audio.rightPaneContainerLeft.toFloat(), video.rightPaneContainerLeft.toFloat(), v).roundToInt(),
+        rightPaneWidth = video.rightPaneWidth,
+        paneTop = lerpFloat(audioArtTop, video.paneTop.toFloat(), v).roundToInt(),
+        paneBottom = lerpFloat(
+            (video.bottomBarTop - (audioControlsTop + audioControlsHeight)).coerceAtLeast(0f) + video.paneBottom.coerceAtMost(64),
+            video.paneBottom.toFloat(),
+            v,
+        ).roundToInt().coerceAtLeast(0),
+        bottomBarTop = video.bottomBarTop,
+    )
+}
+
 private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
 
 /**
- * Cinematic full-bleed + split-view music video player for the Centered player layout:
- * - In [PlayerPane.Main], the video fills the window edge-to-edge on pure black with
- *   auto-hiding floating controls, quality badge, and bottom dock toggles.
- * - Opening [PlayerPane.Queue] or [PlayerPane.Lyrics] smoothly shrinks the live video
- *   into a rounded 16:9 card on the left over the dynamic artwork mesh backdrop while
- *   revealing Up Next or Synced Lyrics on the right — without recreating the video surface.
+ * Unified desktop Centered player shell for both Audio and Music Video:
+ * - In Audio mode ([videoActive] = false), behaves like [CenteredLandscapePlayerLayout]
+ *   with centered square artwork, controls + inline synced lyric strip below, and split Lyrics/Queue.
+ * - Switching to Music Video ([videoActive] = true) smoothly widens & expands the square
+ *   artwork into a full-bleed cinematic video (or a 16:9 split card when Lyrics/Queue is open)
+ *   while smoothly widening and gliding the controls + lyric strip into place.
  */
 @Composable
 internal fun CenteredMusicVideoLayout(
+    videoActive: Boolean,
     pane: PlayerPane,
     isPlaying: Boolean,
     reduceMotion: Boolean,
@@ -197,8 +244,10 @@ internal fun CenteredMusicVideoLayout(
     onOpenQuality: () -> Unit,
     onOpenOutput: (Rect?) -> Unit = {},
     background: @Composable (Modifier) -> Unit,
+    artwork: @Composable (Modifier) -> Unit,
     video: @Composable BoxScope.() -> Unit,
     header: @Composable (compact: Boolean, active: Boolean) -> Unit,
+    lyricStrip: (@Composable () -> Unit)?,
     scrubber: @Composable () -> Unit,
     transport: @Composable (compact: Boolean) -> Unit,
     volume: (@Composable () -> Unit)?,
@@ -214,19 +263,19 @@ internal fun CenteredMusicVideoLayout(
 
     var controlsShown by remember { mutableStateOf(true) }
     var touches by remember { mutableIntStateOf(0) }
-    val inFullBleed = pane == PlayerPane.Main
+    val inVideoFullBleed = videoActive && pane == PlayerPane.Main
 
-    LaunchedEffect(inFullBleed) {
-        if (!inFullBleed) controlsShown = true
+    LaunchedEffect(inVideoFullBleed) {
+        if (!inVideoFullBleed) controlsShown = true
     }
-    LaunchedEffect(controlsShown, isPlaying, touches, inFullBleed, volumeOpen) {
-        if (inFullBleed && controlsShown && isPlaying && !volumeOpen) {
+    LaunchedEffect(controlsShown, isPlaying, touches, inVideoFullBleed, volumeOpen) {
+        if (inVideoFullBleed && controlsShown && isPlaying && !volumeOpen) {
             delay(CENTERED_VIDEO_CONTROLS_IDLE_MS)
             controlsShown = false
         }
     }
 
-    val effectiveControlsVisible = !inFullBleed || controlsShown || !isPlaying || volumeOpen
+    val effectiveControlsVisible = !inVideoFullBleed || controlsShown || !isPlaying || volumeOpen
     val sheetChromeCallback = LocalPlayerSheetChromeVisibility.current
     LaunchedEffect(effectiveControlsVisible, sheetChromeCallback) {
         sheetChromeCallback?.invoke(effectiveControlsVisible)
@@ -245,13 +294,19 @@ internal fun CenteredMusicVideoLayout(
     val paneFraction by panelTransition.animateFloat(
         transitionSpec = {
             if (reduceMotion) snap()
-            else tween(
-                durationMillis = 440,
-                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
-            )
+            else tween(durationMillis = PANE_SPLIT_MORPH_MS, easing = SILKY_MORPH_EASING)
         },
         label = "centeredVideoPaneFraction",
     ) { if (it == PlayerPane.Main) 0f else 1f }
+
+    val videoTransition = updateTransition(videoActive, label = "centeredAudioVideoTransition")
+    val videoFraction by videoTransition.animateFloat(
+        transitionSpec = {
+            if (reduceMotion) snap()
+            else tween(durationMillis = AUDIO_VIDEO_MORPH_MS, easing = SILKY_MORPH_EASING)
+        },
+        label = "centeredVideoFraction",
+    ) { if (it) 1f else 0f }
 
     val topEndInset = LocalPlayerSheetTopEndInset.current
 
@@ -260,12 +315,12 @@ internal fun CenteredMusicVideoLayout(
             modifier = modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .pointerInput(inFullBleed) {
+                .pointerInput(inVideoFullBleed) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             if (event.type == PointerEventType.Move || event.type == PointerEventType.Press) {
-                                if (inFullBleed) {
+                                if (inVideoFullBleed) {
                                     controlsShown = true
                                     touches++
                                 }
@@ -273,7 +328,7 @@ internal fun CenteredMusicVideoLayout(
                         }
                     }
                 }
-                .testTag("centered-video-layout"),
+                .testTag(if (videoActive) "centered-video-layout" else "centered-landscape-columns"),
         ) { constraints ->
             val width = constraints.maxWidth
             val height = constraints.maxHeight
@@ -281,20 +336,24 @@ internal fun CenteredMusicVideoLayout(
             val inset = (if (compact) 18.dp else 32.dp).roundToPx()
             val cornerInset = (if (compact) 16.dp else 24.dp).roundToPx().coerceAtMost(width / 4)
             val topChromeHeight = 44.dp.roundToPx()
-            val stackGap = (if (compact) 12.dp else 20.dp).roundToPx()
+            val audioTopOffset = LANDSCAPE_HANDLE_STRIP.roundToPx()
+            val audioBottomPad = (if (compact) 8.dp else 20.dp).roundToPx()
+            val stackGap = (if (compact) 10.dp else 20.dp).roundToPx()
             val controlGap = (if (compact) 4.dp else 10.dp).roundToPx()
             val bottomGap = (if (compact) 10.dp else 18.dp).roundToPx()
             val maxContentPx = CENTERED_VIDEO_MAX_CONTENT_WIDTH.roundToPx()
+            val maxArtPx = CENTERED_VIDEO_MAX_ART_SIZE.roundToPx()
             val maxCardWidthPx = CENTERED_VIDEO_MAX_CARD_WIDTH.roundToPx()
             val maxFullControlsPx = CENTERED_VIDEO_FULL_CONTROLS_MAX_WIDTH.roundToPx()
             val minControlsPx = CENTERED_VIDEO_MIN_CONTROLS_WIDTH.roundToPx()
 
+            val backdropAlpha = lerpFloat(1f, paneFraction, videoFraction)
             val backdrop = subcompose(CenteredVideoSlot.Backdrop) {
-                if (paneFraction > 0.001f) {
+                if (backdropAlpha > 0.001f) {
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = paneFraction },
+                            .graphicsLayer { alpha = backdropAlpha },
                     ) {
                         background(Modifier.fillMaxSize())
                     }
@@ -304,8 +363,8 @@ internal fun CenteredMusicVideoLayout(
             val bottomLeft = subcompose(CenteredVideoSlot.BottomLeft) {
                 Box(
                     Modifier
-                        .graphicsLayer { alpha = if (inFullBleed) controlsAlpha else 1f }
-                        .testTag("centered-video-bottom-left"),
+                        .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
+                        .testTag(if (videoActive) "centered-video-bottom-left" else "centered-bottom-left"),
                 ) {
                     BottomGlyph(
                         icon = BitChordIcons.LyricsQuote,
@@ -322,8 +381,8 @@ internal fun CenteredMusicVideoLayout(
             val bottomRight = subcompose(CenteredVideoSlot.BottomRight) {
                 Row(
                     modifier = Modifier
-                        .graphicsLayer { alpha = if (inFullBleed) controlsAlpha else 1f }
-                        .testTag("centered-video-bottom-right"),
+                        .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
+                        .testTag(if (videoActive) "centered-video-bottom-right" else "centered-bottom-right"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -350,28 +409,53 @@ internal fun CenteredMusicVideoLayout(
             }.single().measure(Constraints(maxWidth = width / 2, maxHeight = height))
 
             val bottomBarHeight = maxOf(bottomLeft.height, bottomRight.height)
-
-            // Pre-compute controls width to measure controls height accurately.
+            val audioAvailableHeight = (height - audioTopOffset - audioBottomPad).coerceAtLeast(1)
+            val reservedControlsPx = (if (compact) 204.dp else 238.dp).roundToPx()
             val contentWidth = minOf(width, maxContentPx)
             val leftContentWidth = ((contentWidth / 2) - inset * 2).coerceAtLeast(1)
-            val splitControlsWidth = maxOf(
+
+            // Preliminary audio & video controls widths so we can interpolate smoothly before measuring.
+            val audioStackAreaHeight = (audioAvailableHeight - bottomBarHeight - bottomGap).coerceAtLeast(1)
+            val prelimArtSize = minOf(
+                leftContentWidth,
+                (audioStackAreaHeight - reservedControlsPx - stackGap).coerceAtLeast(1),
+                maxArtPx,
+            )
+            val prelimAudioStackWidth = maxOf(prelimArtSize, minOf(leftContentWidth, minControlsPx))
+            val splitVideoControlsWidth = maxOf(
                 minOf(leftContentWidth, maxCardWidthPx),
                 minOf(leftContentWidth, minControlsPx),
             )
-            val fullControlsWidth = minOf((width - inset * 2).coerceAtLeast(1), maxFullControlsPx)
-            val activeControlsWidth = lerpFloat(fullControlsWidth.toFloat(), splitControlsWidth.toFloat(), paneFraction)
-                .roundToInt()
-                .coerceAtLeast(1)
+            val fullVideoControlsWidth = minOf((width - inset * 2).coerceAtLeast(1), maxFullControlsPx)
+            val targetVideoControlsWidth = lerpFloat(
+                fullVideoControlsWidth.toFloat(),
+                splitVideoControlsWidth.toFloat(),
+                paneFraction,
+            )
+            val activeControlsWidth = lerpFloat(
+                prelimAudioStackWidth.toFloat(),
+                targetVideoControlsWidth,
+                videoFraction,
+            ).roundToInt().coerceAtLeast(1)
 
             val controls = subcompose(CenteredVideoSlot.Controls) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = if (inFullBleed) controlsAlpha else 1f }
-                        .testTag("centered-video-controls"),
+                        .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
+                        .testTag(if (videoActive) "centered-video-controls" else "centered-stack-controls"),
                 ) {
                     header(compact, pane != PlayerPane.Queue)
                     Spacer(Modifier.height(controlGap.toDp()))
+                    AnimatedVisibility(
+                        visible = lyricStrip != null && pane != PlayerPane.Lyrics,
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)) + expandVertically(tween(220)),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140)) + shrinkVertically(tween(220)),
+                    ) {
+                        Box(Modifier.fillMaxWidth().testTag("centered-lyric-strip")) {
+                            lyricStrip?.invoke()
+                        }
+                    }
                     scrubber()
                     Spacer(Modifier.height(controlGap.toDp()))
                     transport(compact)
@@ -384,7 +468,20 @@ internal fun CenteredMusicVideoLayout(
                 ),
             )
 
-            val geom = centeredVideoGeometry(
+            val audioGeom = centeredLandscapeGeometry(
+                width = width,
+                height = audioAvailableHeight,
+                inset = inset,
+                controlsHeight = controls.height,
+                reservedControlsHeight = reservedControlsPx,
+                bottomBarHeight = bottomBarHeight,
+                stackGap = stackGap,
+                bottomGap = bottomGap,
+                maxContentWidth = maxContentPx,
+                maxArtSize = maxArtPx,
+                minControlsWidth = minControlsPx,
+            )
+            val videoGeom = centeredVideoGeometry(
                 width = width,
                 height = height,
                 inset = inset,
@@ -399,40 +496,72 @@ internal fun CenteredMusicVideoLayout(
                 minControlsWidth = minControlsPx,
                 paneFraction = paneFraction,
             )
+            val geom = blendedCenteredMediaGeometry(
+                audio = audioGeom,
+                audioTopOffset = audioTopOffset,
+                audioStackGap = stackGap,
+                audioControlsHeight = controls.height,
+                video = videoGeom,
+                paneFraction = paneFraction,
+                videoFraction = videoFraction,
+            )
 
-            val videoShape = RoundedCornerShape(geom.videoCornerDp.dp)
-            val videoPlaceable = subcompose(CenteredVideoSlot.Video) {
+            val mediaShape = RoundedCornerShape(geom.videoCornerDp.dp)
+            val videoContentAlpha = ((videoFraction - 0.08f) / 0.42f).coerceIn(0f, 1f)
+            val artworkContentAlpha = (1f - ((videoFraction - 0.35f) / 0.45f)).coerceIn(0f, 1f)
+            val mediaStage = subcompose(CenteredVideoSlot.MediaStage) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(videoShape)
-                        .background(Color.Black)
+                        .clip(mediaShape)
+                        .background(if (videoFraction > 0.01f) Color.Black.copy(alpha = videoFraction) else Color.Transparent)
                         .then(
-                            if (paneFraction > 0.01f) {
+                            if (videoFraction > 0.01f && paneFraction > 0.01f) {
                                 Modifier.border(
                                     1.dp,
-                                    Color.White.copy(alpha = 0.10f * paneFraction),
-                                    videoShape,
+                                    Color.White.copy(alpha = 0.10f * paneFraction * videoFraction),
+                                    mediaShape,
                                 )
                             } else Modifier,
                         )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
+                        .then(
+                            if (videoActive) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    if (inVideoFullBleed) {
+                                        controlsShown = !controlsShown
+                                        touches++
+                                    } else {
+                                        onClosePane()
+                                    }
+                                }
+                            } else Modifier,
+                        )
+                        .testTag(if (videoActive) "centered-video-stage" else "landscape-artwork"),
+                ) {
+                    if (artworkContentAlpha > 0.001f) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = artworkContentAlpha },
                         ) {
-                            if (inFullBleed) {
-                                controlsShown = !controlsShown
-                                touches++
-                            } else {
-                                onClosePane()
-                            }
+                            artwork(Modifier.fillMaxSize())
                         }
-                        .testTag("centered-video-stage"),
-                    content = video,
-                )
+                    }
+                    if (videoActive || videoFraction > 0.001f) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = videoContentAlpha },
+                            content = video,
+                        )
+                    }
+                }
             }.single().measure(Constraints.fixed(geom.videoWidth, geom.videoHeight))
 
-            val scrimAlpha = (1f - paneFraction) * controlsAlpha
+            val scrimAlpha = videoFraction * (1f - paneFraction) * controlsAlpha
             val scrim = subcompose(CenteredVideoSlot.Scrim) {
                 if (scrimAlpha > 0.01f) {
                     Box(
@@ -455,13 +584,13 @@ internal fun CenteredMusicVideoLayout(
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(290.dp)
+                                .height(320.dp)
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
                                             Color.Transparent,
-                                            Color.Black.copy(alpha = 0.45f),
-                                            Color.Black.copy(alpha = 0.82f),
+                                            Color.Black.copy(alpha = 0.48f),
+                                            Color.Black.copy(alpha = 0.84f),
                                         ),
                                     ),
                                 ),
@@ -470,31 +599,34 @@ internal fun CenteredMusicVideoLayout(
                 }
             }.firstOrNull()?.measure(Constraints.fixed(width, height))
 
+            val topChromeAlpha = videoFraction * (if (inVideoFullBleed) controlsAlpha else 1f)
             val topChrome = subcompose(CenteredVideoSlot.TopChrome) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .graphicsLayer { alpha = if (inFullBleed) controlsAlpha else 1f },
-                ) {
+                if (topChromeAlpha > 0.01f) {
                     Box(
                         Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
-                            .width(36.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.34f)),
-                    )
-                    DesktopVideoQualityControl(
-                        onClick = onOpenQuality,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 9.dp, end = topEndInset)
-                            .testTag("centered-video-quality"),
-                    )
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .graphicsLayer { alpha = topChromeAlpha },
+                    ) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 10.dp)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.34f)),
+                        )
+                        DesktopVideoQualityControl(
+                            onClick = onOpenQuality,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 9.dp, end = topEndInset)
+                                .testTag("centered-video-quality"),
+                        )
+                    }
                 }
-            }.single().measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height))
+            }.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height))
 
             val rightPane = subcompose(CenteredVideoSlot.Panes) {
                 Box(
@@ -533,10 +665,11 @@ internal fun CenteredMusicVideoLayout(
                                     .widthIn(max = CENTERED_VIDEO_LYRICS_MAX_WIDTH)
                                     .fillMaxSize()
                                     .testTag(
-                                        when (shown) {
-                                            PlayerPane.Lyrics -> "centered-video-lyrics-pane"
-                                            PlayerPane.Queue -> "centered-video-queue-pane"
-                                            PlayerPane.Main -> "centered-video-empty-pane"
+                                        when {
+                                            videoActive && shown == PlayerPane.Lyrics -> "centered-video-lyrics-pane"
+                                            videoActive && shown == PlayerPane.Queue -> "centered-video-queue-pane"
+                                            shown == PlayerPane.Lyrics -> "landscape-lyrics-body"
+                                            else -> "landscape-other-pane"
                                         },
                                     )
                                     .then(if (shown == PlayerPane.Main) Modifier.clearAndSetSemantics {} else Modifier)
@@ -589,13 +722,13 @@ internal fun CenteredMusicVideoLayout(
 
             layout(width, height) {
                 backdrop?.placeRelative(0, 0)
-                videoPlaceable.placeRelative(geom.videoLeft, geom.videoTop)
+                mediaStage.placeRelative(geom.videoLeft, geom.videoTop)
                 scrim?.placeRelative(0, 0)
                 if (pane != PlayerPane.Main || paneFraction > 0.01f) {
                     rightPane.placeRelative(geom.rightPaneContainerLeft, 0)
                 }
-                if (!inFullBleed || controlsAlpha > 0.01f) {
-                    topChrome.placeRelative(0, 0)
+                if (!inVideoFullBleed || controlsAlpha > 0.01f) {
+                    topChrome?.placeRelative(0, 0)
                     controls.placeRelative(geom.controlsLeft, geom.controlsTop)
                     bottomLeft.placeRelative(cornerInset, geom.bottomBarTop)
                     bottomRight.placeRelative(

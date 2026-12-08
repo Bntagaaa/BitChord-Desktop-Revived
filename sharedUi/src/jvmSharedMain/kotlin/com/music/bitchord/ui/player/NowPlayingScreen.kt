@@ -809,9 +809,11 @@ fun NowPlayingScreen(
     val openListenTogetherMembers: () -> Unit = { showListenTogetherMembers = true }
 
     val videoEnabled by PlayerPlatform.host.musicVideoEnabled.collectAsStateWithLifecycle()
+    val selectedPlayerLayout by PlayerSettings.playerLayout.collectAsStateWithLifecycle()
     val desktopVideo = videoEnabled && song.isVideo && PlayerPlatform.host.musicVideoFullscreen != null
+    val classicDesktopVideo = desktopVideo && selectedPlayerLayout != PlayerLayout.CENTERED
     val syncedLyricsSetting by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
-    val syncedLyricsEnabled = syncedLyricsSetting && !desktopVideo
+    val syncedLyricsEnabled = syncedLyricsSetting && !classicDesktopVideo
     val lyricsOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
     // A lambda, not a value: read by the lyric strip and panel in scopes of
     // their own, so a tick recomposes them and not the player around them.
@@ -909,8 +911,6 @@ fun NowPlayingScreen(
     // v1.5's backdrop, kept behind a switch — see [PlayerSettings.legacyMeshGradient].
     val legacyMesh by PlayerSettings.legacyMeshGradient.collectAsStateWithLifecycle()
     val selectedPlayerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
-    val selectedPlayerLayout by PlayerSettings.playerLayout.collectAsStateWithLifecycle()
-    val classicDesktopVideo = desktopVideo && selectedPlayerLayout != PlayerLayout.CENTERED
     // Keep Android's pre-existing Legacy toggle working; desktop uses the three-way setting.
     val playerBackdropTheme = if (legacyMesh) PlayerTheme.LEGACY else selectedPlayerTheme
     // The backdrop's colours, taken off the artwork's own arrangement rather
@@ -2304,8 +2304,9 @@ fun NowPlayingScreen(
                         queuePane = landscapeQueuePane,
                     )
 
-                    PlayerLayout.CENTERED -> if (centeredDesktopVideo) {
+                    PlayerLayout.CENTERED -> if (desktopVideoFullscreen != null && windowWidth >= 560.dp && windowHeight >= 420.dp) {
                         CenteredMusicVideoLayout(
+                            videoActive = centeredDesktopVideo,
                             pane = activePane,
                             isPlaying = isPlaying,
                             reduceMotion = reducePlayerMotion,
@@ -2318,14 +2319,17 @@ fun NowPlayingScreen(
                             onOpenQuality = { showVideoQuality = true },
                             onOpenOutput = openAnchoredAudioOutput,
                             background = landscapeBackground,
+                            artwork = landscapeArtworkSlot,
                             video = {
-                                if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
-                                MusicVideoSurface(
-                                    videoId = song.videoId,
-                                    modifier = Modifier.fillMaxSize(),
-                                    fit = true,
-                                    onRenderedChanged = { videoRendered = it },
-                                )
+                                if (centeredDesktopVideo) {
+                                    if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                    MusicVideoSurface(
+                                        videoId = song.videoId,
+                                        modifier = Modifier.fillMaxSize(),
+                                        fit = true,
+                                        onRenderedChanged = { videoRendered = it },
+                                    )
+                                }
                             },
                             header = { compact, active ->
                                 LandscapeTrackHeader(
@@ -2342,6 +2346,7 @@ fun NowPlayingScreen(
                                     },
                                 )
                             },
+                            lyricStrip = landscapeLyricStrip,
                             scrubber = landscapeScrubber,
                             transport = { compact ->
                                 CenteredTransportRow(
