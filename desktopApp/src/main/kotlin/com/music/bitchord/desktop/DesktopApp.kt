@@ -805,8 +805,7 @@ internal fun BitChordDesktopApp(
     var showBestPart by remember { mutableStateOf(persistence.boolean("show_best_part", true)) }
     val bestPartLookup = remember { DesktopBestPart() }
     var showNerdStats by remember { mutableStateOf(persistence.boolean("show_nerd_stats", false)) }
-    LaunchedEffect(destination, spotifyCanvasCookie, spotifyReloads) {
-        if (destination != DesktopDestination.SPOTIFY) return@LaunchedEffect
+    LaunchedEffect(spotifyCanvasCookie, spotifyReloads) {
         val requestedCookie = spotifyCanvasCookie
         if (requestedCookie.isBlank()) {
             spotifyPlaylists = emptyList()
@@ -820,18 +819,18 @@ internal fun BitChordDesktopApp(
         spotifyError = null
         runCatching { SpotifyLibrary.playlists() }.fold(
             onSuccess = { loaded ->
-                if (destination == DesktopDestination.SPOTIFY && spotifyCanvasCookie == requestedCookie) {
+                if (spotifyCanvasCookie == requestedCookie) {
                     spotifyPlaylists = loaded
                     spotifyLoadedCookie = requestedCookie
                 }
             },
             onFailure = { failure ->
-                if (destination == DesktopDestination.SPOTIFY && spotifyCanvasCookie == requestedCookie) {
+                if (spotifyCanvasCookie == requestedCookie) {
                     spotifyError = failure.message ?: "Could not load Spotify library"
                 }
             },
         )
-        if (destination == DesktopDestination.SPOTIFY && spotifyCanvasCookie == requestedCookie) {
+        if (spotifyCanvasCookie == requestedCookie) {
             spotifyLoading = false
         }
     }
@@ -4375,6 +4374,9 @@ internal fun BitChordDesktopApp(
                         settingsOpen = overlays.settingsPage != null,
                         accountPlaylists = sidebarAccountPlaylists,
                         localPlaylists = playlists,
+                        spotifyPlaylists = spotifyPlaylists,
+                        spotifyConnected = spotifyCanvasCookie.isNotBlank(),
+                        spotifyLoading = spotifyLoading,
                         openedCollectionId = openedCollection?.browseId,
                         accountName = activeAccount?.name?.takeIf(String::isNotBlank) ?: "Sign in",
                         accountAvatar = activeAccount?.avatar
@@ -4397,6 +4399,23 @@ internal fun BitChordDesktopApp(
                         onOpenLocalPlaylist = {
                             dismissDrawer()
                             openPlaylist(it)
+                        },
+                        onOpenSpotifyPlaylist = { playlist ->
+                            dismissDrawer()
+                            openCollection(
+                                browseId = SPOTIFY_PAGE_PREFIX + playlist.id,
+                                fallback = BrowseItem(
+                                    browseId = SPOTIFY_PAGE_PREFIX + playlist.id,
+                                    title = playlist.name,
+                                    subtitle = playlist.owner.orEmpty(),
+                                    thumbnailUrl = playlist.imageUrl,
+                                    type = BrowseType.PLAYLIST,
+                                ),
+                            )
+                        },
+                        onConnectSpotify = {
+                            dismissDrawer()
+                            overlays.settingsPage = DesktopSettingsPage.SPOTIFY_CANVAS
                         },
                         onOpenSettings = {
                             dismissDrawer()
@@ -6361,6 +6380,9 @@ private fun DesktopSidebar(
     settingsOpen: Boolean,
     accountPlaylists: List<ShelfItem>,
     localPlaylists: List<DesktopPlaylist>,
+    spotifyPlaylists: List<SpotifyPlaylist>,
+    spotifyConnected: Boolean,
+    spotifyLoading: Boolean,
     openedCollectionId: String?,
     accountName: String,
     accountAvatar: String?,
@@ -6369,6 +6391,8 @@ private fun DesktopSidebar(
     onDestinationSelected: (DesktopDestination) -> Unit,
     onOpenAccountPlaylist: (ShelfItem) -> Unit,
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
+    onOpenSpotifyPlaylist: (SpotifyPlaylist) -> Unit,
+    onConnectSpotify: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val width by animateDpAsState(
@@ -6456,6 +6480,7 @@ private fun DesktopSidebar(
             }
             var libraryExpanded by remember { mutableStateOf(true) }
             var playlistsExpanded by remember { mutableStateOf(true) }
+            var spotifyPlaylistsExpanded by remember { mutableStateOf(true) }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 DesktopSidebarItem(
                     icon = DesktopSidebarSymbols.HomeFilled,
@@ -6544,15 +6569,6 @@ private fun DesktopSidebar(
                     ) {
                         onDestinationSelected(DesktopDestination.LOCAL_MUSIC)
                     }
-                    DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.LibraryFilled,
-                        label = "Spotify",
-                        selected = !settingsOpen && destination == DesktopDestination.SPOTIFY,
-                        collapsed = collapsed,
-                        logo = SharedUiRes.drawable.spotify_logo,
-                    ) {
-                        onDestinationSelected(DesktopDestination.SPOTIFY)
-                    }
                 }
             }
             if (collapsed) {
@@ -6560,13 +6576,7 @@ private fun DesktopSidebar(
                 HorizontalDivider(color = desktopChromeDivider())
                 Spacer(Modifier.height(10.dp))
             } else {
-                Spacer(Modifier.height(14.dp))
-                DesktopSidebarSectionHeader(
-                    title = "Playlists",
-                    expanded = playlistsExpanded,
-                    onClick = { playlistsExpanded = !playlistsExpanded },
-                )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(12.dp))
             }
             val playlistNavState = rememberLazyListState()
             if (collapsed) {
@@ -6579,53 +6589,108 @@ private fun DesktopSidebar(
                     onToggleCollapse()
                 }
                 Spacer(Modifier.weight(1f))
-            } else Box(Modifier.fillMaxWidth().weight(1f)) {
+            } else LazyColumn(
+                state = playlistNavState,
+                modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(playlistNavState),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(bottom = 10.dp),
+            ) {
+                item(key = "section:playlists") {
+                    DesktopSidebarSectionHeader(
+                        title = "Playlists",
+                        expanded = playlistsExpanded,
+                        onClick = { playlistsExpanded = !playlistsExpanded },
+                    )
+                }
                 if (playlistsExpanded) {
-                    LazyColumn(
-                        state = playlistNavState,
-                        modifier = Modifier.fillMaxSize().desktopTopScrollFade(playlistNavState),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        contentPadding = PaddingValues(bottom = 10.dp),
-                    ) {
-                        items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
-                            val isLiked = playlist.browseId == "VLLM" ||
-                                playlist.browseId == "LM" ||
-                                playlist.title.equals("Liked Music", ignoreCase = true)
-                            DesktopSidebarItem(
-                                icon = DesktopSidebarSymbols.PlaylistFallback,
-                                label = playlist.title,
-                                selected = !settingsOpen && openedCollectionId == playlist.browseId,
-                                leading = {
-                                    DesktopSidebarPlaylistThumb(
-                                        thumbnailUrl = playlist.thumbnailUrl,
-                                        isLikedMusic = isLiked,
-                                    )
-                                },
-                            ) { onOpenAccountPlaylist(playlist) }
-                        }
-                        items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
-                            val thumbUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
-                            DesktopSidebarItem(
-                                icon = DesktopSidebarSymbols.PlaylistFallback,
-                                label = playlist.title,
-                                selected = !settingsOpen && openedCollectionId == playlist.id,
-                                leading = {
-                                    DesktopSidebarPlaylistThumb(
-                                        thumbnailUrl = thumbUrl,
-                                        isLikedMusic = false,
-                                    )
-                                },
-                            ) { onOpenLocalPlaylist(playlist) }
-                        }
-                        if (accountPlaylists.isEmpty() && localPlaylists.isEmpty()) {
-                            item {
-                                Text(
-                                    "Your playlists will appear here",
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
-                                    color = DesktopSecondary.copy(alpha = 0.68f),
-                                    style = MaterialTheme.typography.bodySmall,
+                    items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
+                        val isLiked = playlist.browseId == "VLLM" ||
+                            playlist.browseId == "LM" ||
+                            playlist.title.equals("Liked Music", ignoreCase = true)
+                        DesktopSidebarItem(
+                            icon = DesktopSidebarSymbols.PlaylistFallback,
+                            label = playlist.title,
+                            selected = !settingsOpen && openedCollectionId == playlist.browseId,
+                            leading = {
+                                DesktopSidebarPlaylistThumb(
+                                    thumbnailUrl = playlist.thumbnailUrl,
+                                    isLikedMusic = isLiked,
                                 )
-                            }
+                            },
+                        ) { onOpenAccountPlaylist(playlist) }
+                    }
+                    items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
+                        val thumbUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                        DesktopSidebarItem(
+                            icon = DesktopSidebarSymbols.PlaylistFallback,
+                            label = playlist.title,
+                            selected = !settingsOpen && openedCollectionId == playlist.id,
+                            leading = {
+                                DesktopSidebarPlaylistThumb(
+                                    thumbnailUrl = thumbUrl,
+                                    isLikedMusic = false,
+                                )
+                            },
+                        ) { onOpenLocalPlaylist(playlist) }
+                    }
+                    if (accountPlaylists.isEmpty() && localPlaylists.isEmpty()) {
+                        item(key = "empty:playlists") {
+                            Text(
+                                "Your playlists will appear here",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = DesktopSecondary.copy(alpha = 0.68f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+                item(key = "section:spotify-playlists") {
+                    Spacer(Modifier.height(10.dp))
+                    DesktopSidebarSectionHeader(
+                        title = "Spotify Playlists",
+                        expanded = spotifyPlaylistsExpanded,
+                        onClick = { spotifyPlaylistsExpanded = !spotifyPlaylistsExpanded },
+                    )
+                }
+                if (spotifyPlaylistsExpanded) {
+                    when {
+                        !spotifyConnected -> item(key = "spotify:connect") {
+                            DesktopSidebarItem(
+                                icon = DesktopSidebarSymbols.PlaylistFallback,
+                                label = "Connect Spotify",
+                                selected = false,
+                                logo = SharedUiRes.drawable.spotify_logo,
+                            ) { onConnectSpotify() }
+                        }
+                        spotifyLoading && spotifyPlaylists.isEmpty() -> item(key = "spotify:loading") {
+                            Text(
+                                "Loading Spotify playlists…",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = DesktopSecondary.copy(alpha = 0.68f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        spotifyPlaylists.isEmpty() -> item(key = "spotify:empty") {
+                            Text(
+                                "No Spotify playlists found",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = DesktopSecondary.copy(alpha = 0.68f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        else -> items(spotifyPlaylists, key = { "spotify:${it.id}" }) { playlist ->
+                            DesktopSidebarItem(
+                                icon = DesktopSidebarSymbols.PlaylistFallback,
+                                label = playlist.name,
+                                selected = !settingsOpen && openedCollectionId == SPOTIFY_PAGE_PREFIX + playlist.id,
+                                leading = {
+                                    DesktopSidebarPlaylistThumb(
+                                        thumbnailUrl = playlist.imageUrl,
+                                        isLikedMusic = false,
+                                        fallbackLogo = SharedUiRes.drawable.spotify_logo,
+                                    )
+                                },
+                            ) { onOpenSpotifyPlaylist(playlist) }
                         }
                     }
                 }
@@ -6753,6 +6818,7 @@ private fun DesktopSidebarSectionHeader(
 private fun DesktopSidebarPlaylistThumb(
     thumbnailUrl: String?,
     isLikedMusic: Boolean,
+    fallbackLogo: org.jetbrains.compose.resources.DrawableResource? = null,
 ) {
     val shape = RoundedCornerShape(4.dp)
     val rimColor = if (DesktopTheme.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
@@ -6786,6 +6852,21 @@ private fun DesktopSidebarPlaylistThumb(
                 url = thumbnailUrl,
                 px = 64,
                 modifier = Modifier.fillMaxSize(),
+            )
+        }
+        fallbackLogo != null -> Box(
+            Modifier
+                .size(18.dp)
+                .clip(shape)
+                .background(DesktopForeground.copy(alpha = 0.08f))
+                .border(0.5.dp, rimColor, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(fallbackLogo),
+                contentDescription = null,
+                tint = DesktopSecondary,
+                modifier = Modifier.size(12.dp),
             )
         }
         else -> Box(
