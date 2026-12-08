@@ -6640,22 +6640,29 @@ private fun DesktopSidebar(
                     Row(
                         Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .desktopHoverFill(corner = 10.dp, alpha = 0.07f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .desktopHoverFill(corner = 8.dp, alpha = 0.07f)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = onOpenAccounts,
                             )
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                            .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DesktopAccountButton(avatar = accountAvatar, onClick = onOpenAccounts)
-                        Spacer(Modifier.width(8.dp))
+                        DesktopAccountButton(
+                            avatar = accountAvatar,
+                            onClick = onOpenAccounts,
+                            avatarSize = 24.dp,
+                            containerSize = 24.dp,
+                        )
+                        Spacer(Modifier.width(9.dp))
                         Text(
                             accountName,
                             color = DesktopForeground,
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6715,22 +6722,23 @@ private fun DesktopSidebarSectionHeader(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = title,
-            color = DesktopSecondary.copy(alpha = 0.65f),
-            style = MaterialTheme.typography.labelMedium,
+            color = DesktopSecondary.copy(alpha = 0.62f),
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
         Icon(
             imageVector = DesktopIcons.Navigation.ChevronRight,
             contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-            tint = DesktopSecondary.copy(alpha = 0.55f),
-            modifier = Modifier.size(13.dp).rotate(chevronRotation),
+            tint = DesktopSecondary.copy(alpha = 0.50f),
+            modifier = Modifier.size(12.dp).rotate(chevronRotation),
         )
     }
 }
@@ -6740,12 +6748,12 @@ private fun DesktopSidebarPlaylistThumb(
     thumbnailUrl: String?,
     isLikedMusic: Boolean,
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(5.dp)
     val rimColor = if (DesktopTheme.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
     when {
         isLikedMusic -> Box(
             Modifier
-                .size(18.dp)
+                .size(20.dp)
                 .clip(shape)
                 .background(
                     Brush.linearGradient(
@@ -6759,12 +6767,12 @@ private fun DesktopSidebarPlaylistThumb(
                 imageVector = DesktopIcons.Player.FavoriteFilled,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(10.dp),
+                modifier = Modifier.size(11.dp),
             )
         }
         !thumbnailUrl.isNullOrBlank() -> Box(
             Modifier
-                .size(18.dp)
+                .size(20.dp)
                 .clip(shape)
                 .border(0.5.dp, rimColor, shape),
         ) {
@@ -6776,7 +6784,7 @@ private fun DesktopSidebarPlaylistThumb(
         }
         else -> Box(
             Modifier
-                .size(18.dp)
+                .size(20.dp)
                 .clip(shape)
                 .background(DesktopForeground.copy(alpha = 0.08f))
                 .border(0.5.dp, rimColor, shape),
@@ -6786,7 +6794,7 @@ private fun DesktopSidebarPlaylistThumb(
                 imageVector = DesktopIcons.Actions.PlaylistPlay,
                 contentDescription = null,
                 tint = DesktopSecondary,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(12.dp),
             )
         }
     }
@@ -6798,7 +6806,7 @@ private fun DesktopSidebarSettingsIconButton(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(8.dp)
     val isDark = DesktopTheme.isDark
     val selectedRim = if (selected) {
         Modifier.border(
@@ -6820,11 +6828,11 @@ private fun DesktopSidebarSettingsIconButton(
     ) {
         Box(
             Modifier
-                .size(32.dp)
+                .size(30.dp)
                 .clip(shape)
                 .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
                 .then(selectedRim)
-                .desktopHoverFill(corner = 10.dp, alpha = if (selected) 0.035f else 0.075f)
+                .desktopHoverFill(corner = 8.dp, alpha = if (selected) 0.035f else 0.075f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -6854,7 +6862,7 @@ private fun DesktopSidebarItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val navShape = RoundedCornerShape(10.dp)
+    val navShape = RoundedCornerShape(8.dp)
     val isDark = DesktopTheme.isDark
     val selectedRim = if (selected) {
         Modifier.border(
@@ -6876,11 +6884,11 @@ private fun DesktopSidebarItem(
             state = rememberTooltipState(),
         ) {
             Box(
-                modifier.fillMaxWidth().height(40.dp)
+                modifier.fillMaxWidth().height(38.dp)
                     .clip(navShape)
                     .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
                     .then(selectedRim)
-                    .desktopHoverFill(corner = 10.dp, alpha = if (selected) 0.035f else 0.075f)
+                    .desktopHoverFill(corner = 8.dp, alpha = if (selected) 0.035f else 0.075f)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -6900,29 +6908,33 @@ private fun DesktopSidebarItem(
     Row(
         modifier
             .fillMaxWidth()
+            .height(32.dp)
             .clip(navShape)
             .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
             .then(selectedRim)
-            .desktopHoverFill(corner = 10.dp, alpha = if (selected) 0.035f else 0.075f)
+            .desktopHoverFill(corner = 8.dp, alpha = if (selected) 0.035f else 0.075f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when {
-            leading != null -> leading()
-            logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(16.dp))
-            else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(16.dp))
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            when {
+                leading != null -> leading()
+                logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(17.dp))
+                else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(17.dp))
+            }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             label,
             color = if (selected) DesktopForeground else DesktopSecondary,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
