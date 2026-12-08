@@ -6477,7 +6477,6 @@ private fun DesktopSidebar(
                     Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
                 }
             }
-            var libraryExpanded by remember { mutableStateOf(true) }
             var playlistsExpanded by remember { mutableStateOf(true) }
             var spotifyPlaylistsExpanded by remember { mutableStateOf(true) }
             DesktopSidebarItem(
@@ -6503,42 +6502,23 @@ private fun DesktopSidebar(
             DesktopSidebarItem(DesktopPrimaryNavigationIcons.Library, "Library", !settingsOpen && destination == DesktopDestination.LIBRARY, collapsed = collapsed) {
                 onDestinationSelected(DesktopDestination.LIBRARY)
             }
-            if (collapsed) {
-                Spacer(Modifier.height(6.dp))
-                HorizontalDivider(color = desktopChromeDivider())
-                Spacer(Modifier.height(12.dp))
-            } else {
-                Spacer(Modifier.height(6.dp))
-                HorizontalDivider(color = desktopChromeDivider())
-                Spacer(Modifier.height(8.dp))
-                DesktopSidebarSectionHeader(
-                    title = "Library",
-                    expanded = libraryExpanded,
-                    onClick = { libraryExpanded = !libraryExpanded },
-                )
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(color = desktopChromeDivider())
+            Spacer(Modifier.height(12.dp))
+            DesktopSidebarItem(BitChordIcons.Clock, "History", !settingsOpen && destination == DesktopDestination.HISTORY, collapsed = collapsed) {
+                onDestinationSelected(DesktopDestination.HISTORY)
             }
-            AnimatedVisibility(
-                visible = collapsed || libraryExpanded,
-                enter = expandVertically(tween(160)) + fadeIn(tween(140)),
-                exit = shrinkVertically(tween(140)) + fadeOut(tween(100)),
+            val queued by DesktopDownloadQueue.active.collectAsState()
+            DesktopSidebarItem(
+                BitChordIcons.Download,
+                if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
+                !settingsOpen && destination == DesktopDestination.DOWNLOADS,
+                collapsed = collapsed,
             ) {
-                Column(Modifier.fillMaxWidth()) {
-                    DesktopSidebarItem(BitChordIcons.Clock, "History", !settingsOpen && destination == DesktopDestination.HISTORY, collapsed = collapsed) {
-                        onDestinationSelected(DesktopDestination.HISTORY)
-                    }
-                    val queued by DesktopDownloadQueue.active.collectAsState()
-                    DesktopSidebarItem(
-                        BitChordIcons.Download,
-                        if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
-                        !settingsOpen && destination == DesktopDestination.DOWNLOADS,
-                        collapsed = collapsed,
-                    ) {
-                        onDestinationSelected(DesktopDestination.DOWNLOADS)
-                    }
-                    DesktopSidebarItem(BitChordIcons.Library, "Local Music", !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC, collapsed = collapsed) {
-                        onDestinationSelected(DesktopDestination.LOCAL_MUSIC)
-                    }
-                }
+                onDestinationSelected(DesktopDestination.DOWNLOADS)
+            }
+            DesktopSidebarItem(BitChordIcons.Library, "Local Music", !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC, collapsed = collapsed) {
+                onDestinationSelected(DesktopDestination.LOCAL_MUSIC)
             }
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = desktopChromeDivider())
