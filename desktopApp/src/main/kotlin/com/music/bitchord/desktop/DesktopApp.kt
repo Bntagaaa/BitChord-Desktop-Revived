@@ -6458,8 +6458,7 @@ private fun DesktopSidebar(
             var playlistsExpanded by remember { mutableStateOf(true) }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 DesktopSidebarItem(
-                    icon = DesktopSidebarSymbols.Home,
-                    selectedIcon = DesktopSidebarSymbols.HomeFilled,
+                    icon = DesktopSidebarSymbols.HomeFilled,
                     label = DesktopStrings["home", "Home"],
                     selected = !settingsOpen && destination == DesktopDestination.LISTEN_NOW,
                     collapsed = collapsed,
@@ -6468,8 +6467,7 @@ private fun DesktopSidebar(
                     onDestinationSelected(DesktopDestination.LISTEN_NOW)
                 }
                 DesktopSidebarItem(
-                    icon = DesktopSidebarSymbols.New,
-                    selectedIcon = DesktopSidebarSymbols.NewFilled,
+                    icon = DesktopSidebarSymbols.NewFilled,
                     label = "New",
                     selected = !settingsOpen && destination == DesktopDestination.NEW,
                     collapsed = collapsed,
@@ -6494,8 +6492,7 @@ private fun DesktopSidebar(
                 }
                 // Match the mobile tab bar glyphs; Library and Spotify remain independent destinations.
                 DesktopSidebarItem(
-                    icon = DesktopSidebarSymbols.Library,
-                    selectedIcon = DesktopSidebarSymbols.LibraryFilled,
+                    icon = DesktopSidebarSymbols.LibraryFilled,
                     label = "Library",
                     selected = !settingsOpen && destination == DesktopDestination.LIBRARY,
                     collapsed = collapsed,
@@ -6523,8 +6520,7 @@ private fun DesktopSidebar(
             ) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.History,
-                        selectedIcon = DesktopSidebarSymbols.HistoryFilled,
+                        icon = DesktopSidebarSymbols.HistoryFilled,
                         label = "History",
                         selected = !settingsOpen && destination == DesktopDestination.HISTORY,
                         collapsed = collapsed,
@@ -6533,8 +6529,7 @@ private fun DesktopSidebar(
                     }
                     val queued by DesktopDownloadQueue.active.collectAsState()
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.Downloads,
-                        selectedIcon = DesktopSidebarSymbols.DownloadsFilled,
+                        icon = DesktopSidebarSymbols.DownloadsFilled,
                         label = if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
                         selected = !settingsOpen && destination == DesktopDestination.DOWNLOADS,
                         collapsed = collapsed,
@@ -6542,8 +6537,7 @@ private fun DesktopSidebar(
                         onDestinationSelected(DesktopDestination.DOWNLOADS)
                     }
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.LocalMusic,
-                        selectedIcon = DesktopSidebarSymbols.LocalMusicFilled,
+                        icon = DesktopSidebarSymbols.LocalMusicFilled,
                         label = "Local Music",
                         selected = !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC,
                         collapsed = collapsed,
@@ -6551,7 +6545,7 @@ private fun DesktopSidebar(
                         onDestinationSelected(DesktopDestination.LOCAL_MUSIC)
                     }
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.Library,
+                        icon = DesktopSidebarSymbols.LibraryFilled,
                         label = "Spotify",
                         selected = !settingsOpen && destination == DesktopDestination.SPOTIFY,
                         collapsed = collapsed,
@@ -6694,8 +6688,7 @@ private fun DesktopSidebar(
                     Spacer(Modifier.height(4.dp))
                 }
                 DesktopSidebarItem(
-                    icon = DesktopSidebarSymbols.Settings,
-                    selectedIcon = DesktopSidebarSymbols.SettingsFilled,
+                    icon = DesktopSidebarSymbols.SettingsFilled,
                     label = "Settings",
                     selected = settingsOpen,
                     collapsed = collapsed,
@@ -6854,7 +6847,7 @@ private fun DesktopSidebarSettingsIconButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (selected) DesktopSidebarSymbols.SettingsFilled else DesktopSidebarSymbols.Settings,
+                imageVector = DesktopSidebarSymbols.SettingsFilled,
                 contentDescription = "Settings",
                 tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary,
                 modifier = Modifier.size(20.dp),
