@@ -1,7 +1,6 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.desktop.icons.DesktopIcons
-import com.music.bitchord.desktop.icons.DesktopSidebarSymbols
 
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.LocalShelfRowChrome
@@ -6451,77 +6450,76 @@ private fun DesktopSidebar(
                     onClick = onToggleCollapse,
                     modifier = Modifier.size(28.dp).registerTitleBarInteractive("sidebar_toggle_expanded"),
                 ) {
-                    Icon(DesktopSidebarSymbols.SidebarToggle, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+                    Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(18.dp))
                 }
             }
             var libraryExpanded by remember { mutableStateOf(true) }
             var playlistsExpanded by remember { mutableStateOf(true) }
-            DesktopSidebarItem(
-                icon = DesktopSidebarSymbols.Home,
-                selectedIcon = DesktopSidebarSymbols.HomeFilled,
-                label = DesktopStrings["home", "Home"],
-                selected = !settingsOpen && destination == DesktopDestination.LISTEN_NOW,
-                collapsed = collapsed,
-                modifier = Modifier.registerTitleBarInteractive("sidebar_nav_home"),
-            ) {
-                onDestinationSelected(DesktopDestination.LISTEN_NOW)
-            }
-            DesktopSidebarItem(
-                icon = DesktopSidebarSymbols.New,
-                selectedIcon = DesktopSidebarSymbols.NewFilled,
-                label = "New",
-                selected = !settingsOpen && destination == DesktopDestination.NEW,
-                collapsed = collapsed,
-            ) {
-                onDestinationSelected(DesktopDestination.NEW)
-            }
-            DesktopSidebarItem(
-                icon = DesktopSidebarSymbols.Search,
-                label = "Search",
-                selected = !settingsOpen && (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE),
-                collapsed = collapsed,
-            ) {
-                onDestinationSelected(DesktopDestination.SEARCH)
-            }
-            DesktopSidebarItem(
-                icon = DesktopSidebarSymbols.Radio,
-                label = "Radio",
-                selected = !settingsOpen && destination == DesktopDestination.RADIO,
-                collapsed = collapsed,
-            ) {
-                onDestinationSelected(DesktopDestination.RADIO)
-            }
-            // Match the mobile tab bar glyphs; Library and Spotify remain independent destinations.
-            DesktopSidebarItem(
-                icon = DesktopSidebarSymbols.Library,
-                selectedIcon = DesktopSidebarSymbols.LibraryFilled,
-                label = "Library",
-                selected = !settingsOpen && destination == DesktopDestination.LIBRARY,
-                collapsed = collapsed,
-            ) {
-                onDestinationSelected(DesktopDestination.LIBRARY)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                DesktopSidebarItem(
+                    icon = DesktopPrimaryNavigationIcons.Home,
+                    label = DesktopStrings["home", "Home"],
+                    selected = !settingsOpen && destination == DesktopDestination.LISTEN_NOW,
+                    collapsed = collapsed,
+                    modifier = Modifier.registerTitleBarInteractive("sidebar_nav_home"),
+                ) {
+                    onDestinationSelected(DesktopDestination.LISTEN_NOW)
+                }
+                DesktopSidebarItem(
+                    icon = DesktopPrimaryNavigationIcons.New,
+                    label = "New",
+                    selected = !settingsOpen && destination == DesktopDestination.NEW,
+                    collapsed = collapsed,
+                ) {
+                    onDestinationSelected(DesktopDestination.NEW)
+                }
+                DesktopSidebarItem(
+                    icon = DesktopPrimaryNavigationIcons.Search,
+                    label = "Search",
+                    selected = !settingsOpen && (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE),
+                    collapsed = collapsed,
+                ) {
+                    onDestinationSelected(DesktopDestination.SEARCH)
+                }
+                DesktopSidebarItem(
+                    icon = DesktopPrimaryNavigationIcons.Radio,
+                    label = "Radio",
+                    selected = !settingsOpen && destination == DesktopDestination.RADIO,
+                    collapsed = collapsed,
+                ) {
+                    onDestinationSelected(DesktopDestination.RADIO)
+                }
+                // Match the mobile tab bar glyphs; Library and Spotify remain independent destinations.
+                DesktopSidebarItem(
+                    icon = DesktopPrimaryNavigationIcons.Library,
+                    label = "Library",
+                    selected = !settingsOpen && destination == DesktopDestination.LIBRARY,
+                    collapsed = collapsed,
+                ) {
+                    onDestinationSelected(DesktopDestination.LIBRARY)
+                }
             }
             if (collapsed) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 HorizontalDivider(color = desktopChromeDivider())
                 Spacer(Modifier.height(10.dp))
             } else {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 DesktopSidebarSectionHeader(
                     title = "Library",
                     expanded = libraryExpanded,
                     onClick = { libraryExpanded = !libraryExpanded },
                 )
+                Spacer(Modifier.height(2.dp))
             }
             AnimatedVisibility(
                 visible = collapsed || libraryExpanded,
                 enter = expandVertically(tween(160)) + fadeIn(tween(140)),
                 exit = shrinkVertically(tween(140)) + fadeOut(tween(100)),
             ) {
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.History,
-                        selectedIcon = DesktopSidebarSymbols.HistoryFilled,
+                        icon = BitChordIcons.Clock,
                         label = "History",
                         selected = !settingsOpen && destination == DesktopDestination.HISTORY,
                         collapsed = collapsed,
@@ -6530,8 +6528,7 @@ private fun DesktopSidebar(
                     }
                     val queued by DesktopDownloadQueue.active.collectAsState()
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.Downloads,
-                        selectedIcon = DesktopSidebarSymbols.DownloadsFilled,
+                        icon = BitChordIcons.Download,
                         label = if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
                         selected = !settingsOpen && destination == DesktopDestination.DOWNLOADS,
                         collapsed = collapsed,
@@ -6539,8 +6536,7 @@ private fun DesktopSidebar(
                         onDestinationSelected(DesktopDestination.DOWNLOADS)
                     }
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.LocalMusic,
-                        selectedIcon = DesktopSidebarSymbols.LocalMusicFilled,
+                        icon = BitChordIcons.Library,
                         label = "Local Music",
                         selected = !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC,
                         collapsed = collapsed,
@@ -6548,7 +6544,7 @@ private fun DesktopSidebar(
                         onDestinationSelected(DesktopDestination.LOCAL_MUSIC)
                     }
                     DesktopSidebarItem(
-                        icon = DesktopSidebarSymbols.Library,
+                        icon = BitChordIcons.Library,
                         label = "Spotify",
                         selected = !settingsOpen && destination == DesktopDestination.SPOTIFY,
                         collapsed = collapsed,
@@ -6559,21 +6555,22 @@ private fun DesktopSidebar(
                 }
             }
             if (collapsed) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 HorizontalDivider(color = desktopChromeDivider())
                 Spacer(Modifier.height(10.dp))
             } else {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 DesktopSidebarSectionHeader(
                     title = "Playlists",
                     expanded = playlistsExpanded,
                     onClick = { playlistsExpanded = !playlistsExpanded },
                 )
+                Spacer(Modifier.height(2.dp))
             }
             val playlistNavState = rememberLazyListState()
             if (collapsed) {
                 DesktopSidebarItem(
-                    icon = DesktopSidebarSymbols.PlaylistFallback,
+                    icon = DesktopIcons.Actions.PlaylistPlay,
                     label = "Browse playlists",
                     selected = false,
                     collapsed = true,
@@ -6586,14 +6583,15 @@ private fun DesktopSidebar(
                     LazyColumn(
                         state = playlistNavState,
                         modifier = Modifier.fillMaxSize().desktopTopScrollFade(playlistNavState),
-                        contentPadding = PaddingValues(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        contentPadding = PaddingValues(bottom = 10.dp),
                     ) {
                         items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
                             val isLiked = playlist.browseId == "VLLM" ||
                                 playlist.browseId == "LM" ||
                                 playlist.title.equals("Liked Music", ignoreCase = true)
                             DesktopSidebarItem(
-                                icon = DesktopSidebarSymbols.PlaylistFallback,
+                                icon = DesktopIcons.Actions.PlaylistPlay,
                                 label = playlist.title,
                                 selected = !settingsOpen && openedCollectionId == playlist.browseId,
                                 leading = {
@@ -6607,7 +6605,7 @@ private fun DesktopSidebar(
                         items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
                             val thumbUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
                             DesktopSidebarItem(
-                                icon = DesktopSidebarSymbols.PlaylistFallback,
+                                icon = DesktopIcons.Actions.PlaylistPlay,
                                 label = playlist.title,
                                 selected = !settingsOpen && openedCollectionId == playlist.id,
                                 leading = {
@@ -6632,7 +6630,7 @@ private fun DesktopSidebar(
                 }
             }
             HorizontalDivider(color = desktopChromeDivider())
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             if (showAccountInSidebar && !collapsed) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -6677,8 +6675,7 @@ private fun DesktopSidebar(
                     Spacer(Modifier.height(4.dp))
                 }
                 DesktopSidebarItem(
-                    icon = DesktopSidebarSymbols.Settings,
-                    selectedIcon = DesktopSidebarSymbols.SettingsFilled,
+                    icon = DesktopIcons.Settings.General,
                     label = "Settings",
                     selected = settingsOpen,
                     collapsed = collapsed,
@@ -6705,7 +6702,7 @@ private fun DesktopSidebarSectionHeader(
     onClick: () -> Unit,
 ) {
     val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 0f else -90f,
+        targetValue = if (expanded) 90f else 0f,
         animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 150),
         label = "sidebar-section-chevron",
     )
@@ -6718,22 +6715,22 @@ private fun DesktopSidebarSectionHeader(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = title,
-            color = DesktopSecondary.copy(alpha = 0.68f),
+            color = DesktopSecondary.copy(alpha = 0.65f),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
         Icon(
-            imageVector = DesktopSidebarSymbols.ChevronDown,
+            imageVector = DesktopIcons.Navigation.ChevronRight,
             contentDescription = if (expanded) "Collapse $title" else "Expand $title",
             tint = DesktopSecondary.copy(alpha = 0.55f),
-            modifier = Modifier.size(11.dp).rotate(chevronRotation),
+            modifier = Modifier.size(13.dp).rotate(chevronRotation),
         )
     }
 }
@@ -6743,12 +6740,12 @@ private fun DesktopSidebarPlaylistThumb(
     thumbnailUrl: String?,
     isLikedMusic: Boolean,
 ) {
-    val shape = RoundedCornerShape(5.dp)
+    val shape = RoundedCornerShape(4.dp)
     val rimColor = if (DesktopTheme.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
     when {
         isLikedMusic -> Box(
             Modifier
-                .size(20.dp)
+                .size(18.dp)
                 .clip(shape)
                 .background(
                     Brush.linearGradient(
@@ -6759,15 +6756,15 @@ private fun DesktopSidebarPlaylistThumb(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = DesktopSidebarSymbols.HeartFilled,
+                imageVector = DesktopIcons.Player.FavoriteFilled,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(10.dp),
             )
         }
         !thumbnailUrl.isNullOrBlank() -> Box(
             Modifier
-                .size(20.dp)
+                .size(18.dp)
                 .clip(shape)
                 .border(0.5.dp, rimColor, shape),
         ) {
@@ -6779,17 +6776,17 @@ private fun DesktopSidebarPlaylistThumb(
         }
         else -> Box(
             Modifier
-                .size(20.dp)
+                .size(18.dp)
                 .clip(shape)
                 .background(DesktopForeground.copy(alpha = 0.08f))
                 .border(0.5.dp, rimColor, shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = DesktopSidebarSymbols.PlaylistFallback,
+                imageVector = DesktopIcons.Actions.PlaylistPlay,
                 contentDescription = null,
                 tint = DesktopSecondary,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(11.dp),
             )
         }
     }
@@ -6823,7 +6820,7 @@ private fun DesktopSidebarSettingsIconButton(
     ) {
         Box(
             Modifier
-                .size(34.dp)
+                .size(32.dp)
                 .clip(shape)
                 .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
                 .then(selectedRim)
@@ -6836,10 +6833,10 @@ private fun DesktopSidebarSettingsIconButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (selected) DesktopSidebarSymbols.SettingsFilled else DesktopSidebarSymbols.Settings,
+                imageVector = DesktopIcons.Settings.General,
                 contentDescription = "Settings",
                 tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -6851,7 +6848,6 @@ private fun DesktopSidebarItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     selected: Boolean,
-    selectedIcon: androidx.compose.ui.graphics.vector.ImageVector = icon,
     collapsed: Boolean = false,
     logo: org.jetbrains.compose.resources.DrawableResource? = null,
     leading: (@Composable () -> Unit)? = null,
@@ -6860,7 +6856,6 @@ private fun DesktopSidebarItem(
 ) {
     val navShape = RoundedCornerShape(10.dp)
     val isDark = DesktopTheme.isDark
-    val activeIcon = if (selected) selectedIcon else icon
     val selectedRim = if (selected) {
         Modifier.border(
             width = 0.75.dp,
@@ -6881,7 +6876,7 @@ private fun DesktopSidebarItem(
             state = rememberTooltipState(),
         ) {
             Box(
-                modifier.fillMaxWidth().height(42.dp)
+                modifier.fillMaxWidth().height(40.dp)
                     .clip(navShape)
                     .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
                     .then(selectedRim)
@@ -6895,8 +6890,8 @@ private fun DesktopSidebarItem(
             ) {
                 when {
                     leading != null -> leading()
-                    logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
-                    else -> Icon(activeIcon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                    logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
+                    else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -6914,15 +6909,15 @@ private fun DesktopSidebarItem(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
             leading != null -> leading()
-            logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
-            else -> Icon(activeIcon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
+            logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(16.dp))
+            else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(16.dp))
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             label,
             color = if (selected) DesktopForeground else DesktopSecondary,
