@@ -183,6 +183,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -4146,11 +4147,12 @@ internal fun BitChordDesktopApp(
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
             var floatingMiniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
-            var playerMorphActive by remember { mutableStateOf(false) }
+            val playerMorphProgress = remember { mutableFloatStateOf(0f) }
             val selectedPlayerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
+                playerMorphProgress = { playerMorphProgress.floatValue },
                 sidebarCollapsed = sidebarCollapsed,
                 sidebarDrawerOpen = sidebarDrawerOpen,
                 onSidebarCollapsedChange = { collapsed ->
@@ -4467,7 +4469,7 @@ internal fun BitChordDesktopApp(
                         onToggleMute = playbackEngine::toggleMute,
                         pipOpen = pipOpen,
                         audioOutputOpen = overlays.audioOutputAnchor != null,
-                        hiddenForMorph = !oldTopPlayerEnabled && ((overlays.nowPlaying && selectedSong != null) || playerMorphActive),
+                        morphProgress = { if (!oldTopPlayerEnabled) playerMorphProgress.floatValue else 0f },
                         onMiniPlayerBoundsChanged = { floatingMiniPlayerBounds = it },
                         shuffle = shuffle,
                         repeatMode = repeatMode,
@@ -4613,7 +4615,7 @@ internal fun BitChordDesktopApp(
                         } else {
                             DesktopTheme.palette.floatingPlayerSurface
                         },
-                        onMorphActiveChanged = { playerMorphActive = it },
+                        morphProgressOut = playerMorphProgress,
                         onDismiss = {
                             DesktopWindowMode.exit()
                             overlays.nowPlaying = false
@@ -6718,7 +6720,7 @@ private fun DesktopBottomChrome(
     onToggleMute: () -> Unit,
     pipOpen: Boolean,
     audioOutputOpen: Boolean,
-    hiddenForMorph: Boolean = false,
+    morphProgress: () -> Float = { 0f },
     onMiniPlayerBoundsChanged: ((Rect) -> Unit)? = null,
     shuffle: Boolean,
     repeatMode: DesktopRepeatMode,
@@ -6759,7 +6761,7 @@ private fun DesktopBottomChrome(
                 onToggleMute = onToggleMute,
                 pipOpen = pipOpen,
                 audioOutputOpen = audioOutputOpen,
-                hiddenForMorph = hiddenForMorph,
+                morphProgress = morphProgress,
                 onBoundsChanged = onMiniPlayerBoundsChanged,
                 shuffle = shuffle,
                 repeatMode = repeatMode,
@@ -6954,6 +6956,7 @@ internal fun DesktopSearchField(
 @Composable
 internal fun DesktopFrame(
     containerColor: Color,
+    playerMorphProgress: () -> Float = { 0f },
     hasFloatingPlayer: Boolean,
     homePanelOverlay: Boolean,
     fullBleedTop: Boolean = false,
@@ -7027,7 +7030,21 @@ internal fun DesktopFrame(
             // Capture the visible page and expanded player, excluding the menu itself.
             Column(Modifier.fillMaxSize().hazeSource(menuHaze)) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                    BoxWithConstraints(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val p = playerMorphProgress().coerceIn(0f, 1f)
+                                if (p > 0.0005f) {
+                                    val depthScale = 1f - 0.035f * p
+                                    scaleX = depthScale
+                                    scaleY = depthScale
+                                } else {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                }
+                            },
+                    ) {
                         val narrow = DesktopSidebarWidthPolicy.shouldUseRail(maxWidth.value)
                         val inlineCollapsed = DesktopSidebarWidthPolicy.isInlineCollapsed(
                             maxWidth.value, sidebarCollapsed,

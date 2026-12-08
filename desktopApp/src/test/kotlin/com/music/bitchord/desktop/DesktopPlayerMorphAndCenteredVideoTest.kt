@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -43,15 +44,17 @@ class DesktopPlayerMorphAndCenteredVideoTest {
         assertEquals(58f, start.heightPx, 0.01f)
         assertEquals(29f, start.cornerRadiusPx, 0.01f)
         assertEquals(0f, start.contentAlpha, 0.01f)
+        assertEquals(0f, start.containerAlpha, 0.01f)
 
         val mid = desktopPlayerMorphGeometry(anchor, windowWidthPx = 1280f, windowHeightPx = 800f, progress = 0.5f)
         assertEquals(130f, mid.leftPx, 0.01f)
         assertEquals(360f, mid.topPx, 0.01f)
         assertEquals(1020f, mid.widthPx, 0.01f)
         assertEquals(429f, mid.heightPx, 0.01f)
-        assertEquals(21.75f, mid.cornerRadiusPx, 0.01f)
-        assertTrue(mid.contentScale in 0.75f..0.85f)
+        assertTrue(mid.cornerRadiusPx in 19f..20f)
+        assertTrue(mid.contentScale in 0.85f..0.95f)
         assertEquals(1f, mid.contentAlpha, 0.01f)
+        assertEquals(1f, mid.containerAlpha, 0.01f)
 
         val end = desktopPlayerMorphGeometry(anchor, windowWidthPx = 1280f, windowHeightPx = 800f, progress = 1f)
         assertEquals(0f, end.leftPx, 0.01f)
@@ -61,12 +64,14 @@ class DesktopPlayerMorphAndCenteredVideoTest {
         assertEquals(0f, end.cornerRadiusPx, 0.01f)
         assertEquals(1f, end.contentScale, 0.01f)
         assertEquals(1f, end.contentAlpha, 0.01f)
+        assertEquals(1f, end.containerAlpha, 0.01f)
     }
 
     @Test
     fun floatingPlayerAnchorEnablesMorphWhileOldTopPlayerDisablesIt() = runDesktopComposeUiTest(width = 1280, height = 800) {
         val visible = mutableStateOf(true)
         val anchor = mutableStateOf<Rect?>(Rect(260f, 720f, 1020f, 778f))
+        val morphProgress = mutableFloatStateOf(0f)
         var morphActive = false
 
         setContent {
@@ -76,27 +81,31 @@ class DesktopPlayerMorphAndCenteredVideoTest {
                     onDismiss = { visible.value = false },
                     dragToDismiss = false,
                     morphAnchor = anchor.value,
+                    morphProgressOut = morphProgress,
                     onMorphActiveChanged = { morphActive = it },
                 ) { _, _ ->
                     Box(Modifier.fillMaxSize().background(Color.Black))
                 }
             }
         }
-        mainClock.advanceTimeBy(500)
+        mainClock.advanceTimeBy(1_200)
         assertTrue(morphActive, "Floating mini-player anchor must activate container morph even when dragToDismiss is false")
+        assertTrue(morphProgress.floatValue >= 0.99f, "Morph spring must settle to 1f when open")
         onNodeWithTag("desktop-player-morph-container").assertIsDisplayed()
 
         // Close and reopen without anchor (old top player style).
         runOnIdle { visible.value = false }
-        mainClock.advanceTimeBy(500)
+        mainClock.advanceTimeBy(1_200)
         assertFalse(morphActive, "Morph state must clear after sheet unmounts")
+        assertEquals(0f, morphProgress.floatValue, 0.01f)
 
         runOnIdle {
             anchor.value = null
             visible.value = true
         }
-        mainClock.advanceTimeBy(500)
+        mainClock.advanceTimeBy(600)
         assertFalse(morphActive, "Old top player (null morphAnchor) must not activate container morph")
+        assertEquals(0f, morphProgress.floatValue, 0.01f)
         onNodeWithTag("desktop-player-morph-container").assertDoesNotExist()
     }
 
@@ -191,7 +200,7 @@ class DesktopPlayerMorphAndCenteredVideoTest {
                 }
             }
 
-            mainClock.advanceTimeBy(500)
+            mainClock.advanceTimeBy(1_200)
             val audioControlsWidth = onNodeWithTag("centered-stack-controls").fetchSemanticsNode().boundsInRoot.width
             onNodeWithTag("centered-lyric-strip").assertIsDisplayed()
 

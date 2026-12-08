@@ -144,7 +144,7 @@ internal fun DesktopMiniPlayer(
     onToggleMute: () -> Unit = {},
     pipOpen: Boolean = false,
     audioOutputOpen: Boolean = false,
-    hiddenForMorph: Boolean = false,
+    morphProgress: () -> Float = { 0f },
     onBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
@@ -170,7 +170,14 @@ internal fun DesktopMiniPlayer(
                     }
                 } else Modifier,
             )
-            .graphicsLayer { alpha = if (hiddenForMorph) 0f else 1f }
+            .graphicsLayer {
+                val p = morphProgress().coerceIn(0f, 1f)
+                val fadeT = (p / 0.22f).coerceIn(0f, 1f)
+                alpha = 1f - fadeT
+                val liftScale = 1f + 0.03f * fadeT
+                scaleX = liftScale
+                scaleY = liftScale
+            }
             // The shadow precedes clipping so it remains outside the capsule.
             .shadow(16.dp, shape, clip = false,
                 ambientColor = Color.Black.copy(alpha = 0.22f),

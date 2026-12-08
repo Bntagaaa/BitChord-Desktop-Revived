@@ -3,9 +3,10 @@ package com.music.bitchord.desktop
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -26,12 +27,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.player.LocalCenteredLyrics
 import com.music.bitchord.ui.player.LocalPlayerSheetChromeVisibility
 import com.music.bitchord.ui.player.LocalPlayerSheetTopEndInset
+import kotlin.math.pow
 import kotlinx.coroutines.launch
 
 /** Interpolated container-transform bounds for the floating-player morph transition. */
@@ -65,6 +69,7 @@ internal data class DesktopPlayerMorphGeometry(
     val cornerRadiusPx: Float,
     val contentScale: Float,
     val contentAlpha: Float,
+    val containerAlpha: Float,
     val shadowDp: Float,
 )
 
@@ -81,9 +86,10 @@ internal fun desktopPlayerMorphGeometry(
     val clampedTop = anchor.top.coerceIn(0f, (safeH - 1f).coerceAtLeast(0f))
     val clampedWidth = anchor.width.coerceIn(1f, safeW)
     val clampedHeight = anchor.height.coerceIn(1f, safeH)
-    // Quadratic corner curve keeps the morphing card nicely rounded mid-flight
-    // and flattens smoothly into the window edges as p approaches 1.
-    val cornerT = p * p
+    // Power curve keeps the flying card sleekly rounded mid-flight and melts smoothly to 0dp at the edges.
+    val cornerT = p.pow(1.6f)
+    // Slight ease-out bloom on content scale so artwork & controls emerge cleanly early without cropping.
+    val scaleT = 1f - (1f - p) * (1f - p)
     val minScale = maxOf(clampedWidth / safeW, MORPH_MIN_CONTENT_SCALE).coerceAtMost(1f)
     return DesktopPlayerMorphGeometry(
         leftPx = lerpFloat(clampedLeft, 0f, p),
@@ -91,8 +97,9 @@ internal fun desktopPlayerMorphGeometry(
         widthPx = lerpFloat(clampedWidth, safeW, p),
         heightPx = lerpFloat(clampedHeight, safeH, p),
         cornerRadiusPx = lerpFloat(clampedHeight / 2f, 0f, cornerT).coerceAtLeast(0f),
-        contentScale = lerpFloat(minScale, 1f, p),
-        contentAlpha = ((p - 0.03f) / 0.25f).coerceIn(0f, 1f),
+        contentScale = lerpFloat(minScale, 1f, scaleT),
+        contentAlpha = ((p - 0.04f) / 0.22f).coerceIn(0f, 1f),
+        containerAlpha = (p / 0.16f).coerceIn(0f, 1f),
         shadowDp = lerpFloat(16f, 0f, p).coerceAtLeast(0f),
     )
 }
@@ -103,8 +110,8 @@ private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
 /**
  * The expanded desktop player host:
  * - When [morphAnchor] is provided (floating mini-player mode), the player opens and closes
- *   with a zero-recomposition GPU container-transform morph directly from/to the floating
- *   mini-player capsule in both audio and video modes.
+ *   with a physics-spring, zero-recomposition GPU container-transform morph directly from/to
+ *   the floating mini-player capsule in both audio and video modes.
  * - When [morphAnchor] is null (old top player mode), it falls back to the classic vertical
  *   bottom-sheet slide.
  */
@@ -116,6 +123,7 @@ internal fun DesktopPlayerSheet(
     onOpenPip: (() -> Unit)? = null,
     morphAnchor: Rect? = null,
     morphBackdropColor: Color = Color(0xFF1A1614),
+    morphProgressOut: MutableFloatState? = null,
     onMorphActiveChanged: ((Boolean) -> Unit)? = null,
     content: @Composable BoxScope.(windowWidth: Dp, windowHeight: Dp) -> Unit,
 ) {
@@ -136,8 +144,12 @@ internal fun DesktopPlayerSheet(
 
     DisposableEffect(mounted, useMorph) {
         onMorphActiveChanged?.invoke(mounted && useMorph)
+        if (!mounted || !useMorph) {
+            morphProgressOut?.floatValue = 0f
+        }
         onDispose {
             onMorphActiveChanged?.invoke(false)
+            morphProgressOut?.floatValue = 0f
         }
     }
 
@@ -238,11 +250,28 @@ internal fun DesktopPlayerSheet(
 
             LaunchedEffect(visible, reduceMotion) {
                 if (visible) {
-                    if (reduceMotion) progress.snapTo(1f)
-                    else progress.animateTo(1f, tween(MORPH_OPEN_MS, easing = MORPH_OPEN_EASING))
+                    if (reduceMotion) {
+                        progress.snapTo(1f)
+                        morphProgressOut?.floatValue = 1f
+                    } else {
+                        // Let frame 0 compose & lay out NowPlayingScreen while p == 0f so the
+                        // physics spring starts on a clean vsync with zero initial frame drop.
+                        if (progress.value <= 0.001f) withFrameNanos { }
+                        progress.animateTo(1f, MORPH_OPEN_SPRING) {
+                            morphProgressOut?.floatValue = value
+                        }
+                        morphProgressOut?.floatValue = progress.value
+                    }
                 } else {
-                    if (reduceMotion) progress.snapTo(0f)
-                    else progress.animateTo(0f, tween(MORPH_CLOSE_MS, easing = MORPH_CLOSE_EASING))
+                    if (reduceMotion) {
+                        progress.snapTo(0f)
+                        morphProgressOut?.floatValue = 0f
+                    } else {
+                        progress.animateTo(0f, MORPH_CLOSE_SPRING) {
+                            morphProgressOut?.floatValue = value
+                        }
+                        morphProgressOut?.floatValue = 0f
+                    }
                     mounted = false
                 }
             }
@@ -250,7 +279,9 @@ internal fun DesktopPlayerSheet(
             val dragState = rememberDraggableState { delta ->
                 val dragSpan = (heightPx * 0.72f).coerceAtLeast(1f)
                 scope.launch {
-                    progress.snapTo((progress.value - delta / dragSpan).coerceIn(0f, 1f))
+                    val next = (progress.value - delta / dragSpan).coerceIn(0f, 1f)
+                    progress.snapTo(next)
+                    morphProgressOut?.floatValue = next
                 }
             }
 
@@ -270,21 +301,48 @@ internal fun DesktopPlayerSheet(
                             if ((1f - currentP) > DISMISS_FRACTION || velocity > DISMISS_VELOCITY) {
                                 onDismiss()
                             } else {
-                                progress.animateTo(1f, tween(SHEET_SETTLE_MS, easing = MORPH_OPEN_EASING))
+                                progress.animateTo(1f, MORPH_SETTLE_SPRING) {
+                                    morphProgressOut?.floatValue = value
+                                }
+                                morphProgressOut?.floatValue = progress.value
                             }
                         },
                     )
                     .drawWithContent {
                         val p = progress.value.coerceIn(0f, 1f)
-                        if (p >= 0.999f) {
+                        if (p >= MORPH_SETTLED_EPSILON) {
                             drawContent()
-                        } else {
+                        } else if (p > MORPH_HIDDEN_EPSILON) {
                             val geom = desktopPlayerMorphGeometry(
                                 anchor = localAnchor,
                                 windowWidthPx = size.width,
                                 windowHeightPx = size.height,
                                 progress = p,
                             )
+                            // Soft backdrop scrim over the receding library window.
+                            drawRect(
+                                color = Color.Black.copy(alpha = 0.50f * p),
+                                topLeft = Offset.Zero,
+                                size = size,
+                            )
+                            // Two-layer feathered GPU elevation halo behind the flying rounded card.
+                            val haloStrength = geom.containerAlpha * (1f - p)
+                            if (haloStrength > 0.005f) {
+                                val outerSpread = 16.dp.toPx()
+                                val innerSpread = 7.dp.toPx()
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = 0.08f * haloStrength),
+                                    topLeft = Offset(geom.leftPx - outerSpread, geom.topPx - outerSpread * 0.5f),
+                                    size = Size(geom.widthPx + outerSpread * 2f, geom.heightPx + outerSpread * 2f),
+                                    cornerRadius = CornerRadius(geom.cornerRadiusPx + outerSpread * 0.6f),
+                                )
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = 0.16f * haloStrength),
+                                    topLeft = Offset(geom.leftPx - innerSpread, geom.topPx - innerSpread * 0.3f),
+                                    size = Size(geom.widthPx + innerSpread * 2f, geom.heightPx + innerSpread * 2f),
+                                    cornerRadius = CornerRadius(geom.cornerRadiusPx + innerSpread * 0.5f),
+                                )
+                            }
                             val roundRect = RoundRect(
                                 left = geom.leftPx,
                                 top = geom.topPx,
@@ -296,15 +354,14 @@ internal fun DesktopPlayerSheet(
                             clipPath.addRoundRect(roundRect)
                             clipPath(clipPath) {
                                 drawRect(
-                                    color = morphBackdropColor,
+                                    color = morphBackdropColor.copy(alpha = geom.containerAlpha),
                                     topLeft = Offset(geom.leftPx, geom.topPx),
                                     size = Size(geom.widthPx, geom.heightPx),
                                 )
                                 this@drawWithContent.drawContent()
                             }
-                            // Subtle crisp rim highlight on the flying rounded card.
-                            val rimAlpha = (1f - p) * 0.14f
-                            if (rimAlpha > 0.005f) {
+                            val rimAlpha = 0.14f * haloStrength
+                            if (rimAlpha > 0.004f) {
                                 drawPath(
                                     path = clipPath,
                                     color = Color.White.copy(alpha = rimAlpha),
@@ -319,7 +376,13 @@ internal fun DesktopPlayerSheet(
                         .fillMaxSize()
                         .graphicsLayer {
                             val p = progress.value.coerceIn(0f, 1f)
-                            if (p < 0.999f) {
+                            if (p >= MORPH_SETTLED_EPSILON) {
+                                scaleX = 1f
+                                scaleY = 1f
+                                translationX = 0f
+                                translationY = 0f
+                                alpha = 1f
+                            } else {
                                 val geom = desktopPlayerMorphGeometry(
                                     anchor = localAnchor,
                                     windowWidthPx = size.width,
@@ -379,11 +442,24 @@ internal fun DesktopPlayerSheet(
     }
 }
 
-private const val MORPH_OPEN_MS = 340
-private const val MORPH_CLOSE_MS = 260
-private const val MORPH_MIN_CONTENT_SCALE = 0.56f
-private val MORPH_OPEN_EASING = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-private val MORPH_CLOSE_EASING = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
+private const val MORPH_MIN_CONTENT_SCALE = 0.44f
+private const val MORPH_SETTLED_EPSILON = 0.9995f
+private const val MORPH_HIDDEN_EPSILON = 0.0005f
+private val MORPH_OPEN_SPRING = spring<Float>(
+    dampingRatio = 0.88f,
+    stiffness = 300f,
+    visibilityThreshold = 0.0005f,
+)
+private val MORPH_CLOSE_SPRING = spring<Float>(
+    dampingRatio = 0.95f,
+    stiffness = 440f,
+    visibilityThreshold = 0.0005f,
+)
+private val MORPH_SETTLE_SPRING = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 360f,
+    visibilityThreshold = 0.0005f,
+)
 
 private const val SHEET_OPEN_MS = 360
 private const val SHEET_CLOSE_MS = 280
