@@ -1,5 +1,10 @@
 package com.music.bitchord.desktop
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +24,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -32,6 +39,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Renders menus in the main window so Haze can sample the actual page below them. */
@@ -89,6 +97,11 @@ internal val LocalDesktopMenuPortal = staticCompositionLocalOf<DesktopMenuPortal
 /** Only the fullscreen player's popup needs a negative placement bias. */
 internal val LocalDesktopMenuHorizontalBias = staticCompositionLocalOf { 0.dp }
 
+private class PortalPlacementState {
+    var origin: TransformOrigin = TransformOrigin(0.5f, 0f)
+    var placedAbove: Boolean = false
+}
+
 /**
  * Immediate, un-dimmed context menu. Keep the existing transparent full-screen
  * hit target for outside-click/Escape dismissal and scrolling protection.
@@ -98,7 +111,29 @@ internal val LocalDesktopMenuHorizontalBias = staticCompositionLocalOf { 0.dp }
 internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
     val shown = state.entry.value ?: return
     val focusRequester = remember(shown.owner) { FocusRequester() }
-    LaunchedEffect(shown.owner) { focusRequester.requestFocus() }
+    val reduceAnimation = DesktopAppearanceSettings.reduceAnimation.value
+    val enterAlpha = remember(shown.owner) { Animatable(if (reduceAnimation) 1f else 0f) }
+    val enterScale = remember(shown.owner) { Animatable(if (reduceAnimation) 1f else 0.93f) }
+    val enterOffsetProgress = remember(shown.owner) { Animatable(if (reduceAnimation) 0f else 1f) }
+    val placement = remember(shown.owner) { PortalPlacementState() }
+
+    LaunchedEffect(shown.owner) {
+        focusRequester.requestFocus()
+        if (reduceAnimation) {
+            enterAlpha.snapTo(1f)
+            enterScale.snapTo(1f)
+            enterOffsetProgress.snapTo(0f)
+        } else {
+            launch { enterAlpha.animateTo(1f, tween(durationMillis = 140, easing = FastOutSlowInEasing)) }
+            launch {
+                enterScale.animateTo(
+                    1f,
+                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                )
+            }
+            launch { enterOffsetProgress.animateTo(0f, tween(durationMillis = 160, easing = FastOutSlowInEasing)) }
+        }
+    }
 
     Box(
         Modifier.fillMaxSize()
@@ -132,8 +167,21 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
         )
         val margin = with(density) { 12.dp.roundToPx() }
         val minAdjacentHeight = with(density) { 96.dp.roundToPx() }
+        val enterShiftPx = with(density) { 6.dp.toPx() }
         Layout(
-            content = { Box { key(shown.owner) { shown.content() } } },
+            content = {
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = enterAlpha.value
+                        scaleX = enterScale.value
+                        scaleY = enterScale.value
+                        translationY = (if (placement.placedAbove) enterShiftPx else -enterShiftPx) * enterOffsetProgress.value
+                        transformOrigin = placement.origin
+                    },
+                ) {
+                    key(shown.owner) { shown.content() }
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         ) { measurables, constraints ->
             val anchor = shown.anchor.translate(-state.originInRoot)
@@ -161,6 +209,11 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
             val finalY = y.coerceIn(
                 margin, (constraints.maxHeight - child.height - margin).coerceAtLeast(margin),
             )
+            val pivotX = if (child.width > 0) {
+                ((anchor.center.x - x) / child.width.toFloat()).coerceIn(0.1f, 0.9f)
+            } else 0.5f
+            placement.origin = TransformOrigin(pivotX, if (placeAbove) 1f else 0f)
+            placement.placedAbove = placeAbove
             layout(constraints.maxWidth, constraints.maxHeight) {
                 child.place(x, finalY)
             }
