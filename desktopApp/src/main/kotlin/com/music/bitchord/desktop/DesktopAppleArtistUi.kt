@@ -1,6 +1,8 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.desktop.icons.DesktopIcons
+import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
