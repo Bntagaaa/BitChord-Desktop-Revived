@@ -61,10 +61,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -141,6 +144,8 @@ internal fun DesktopMiniPlayer(
     onToggleMute: () -> Unit = {},
     pipOpen: Boolean = false,
     audioOutputOpen: Boolean = false,
+    hiddenForMorph: Boolean = false,
+    onBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val dockInteraction = remember { MutableInteractionSource() }
@@ -157,6 +162,15 @@ internal fun DesktopMiniPlayer(
         modifier = Modifier
             .widthIn(max = 760.dp)
             .fillMaxWidth()
+            .then(
+                if (onBoundsChanged != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val bounds = coords.boundsInRoot()
+                        if (!bounds.isEmpty) onBoundsChanged(bounds)
+                    }
+                } else Modifier,
+            )
+            .graphicsLayer { alpha = if (hiddenForMorph) 0f else 1f }
             // The shadow precedes clipping so it remains outside the capsule.
             .shadow(16.dp, shape, clip = false,
                 ambientColor = Color.Black.copy(alpha = 0.22f),

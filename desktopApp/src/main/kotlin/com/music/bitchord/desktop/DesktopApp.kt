@@ -4145,6 +4145,9 @@ internal fun BitChordDesktopApp(
                 overlays.settingsPage == null && !overlays.replay && openedArtist == null && openedCollection == null
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            var floatingMiniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
+            var playerMorphActive by remember { mutableStateOf(false) }
+            val selectedPlayerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -4464,6 +4467,8 @@ internal fun BitChordDesktopApp(
                         onToggleMute = playbackEngine::toggleMute,
                         pipOpen = pipOpen,
                         audioOutputOpen = overlays.audioOutputAnchor != null,
+                        hiddenForMorph = playerMorphActive && !oldTopPlayerEnabled,
+                        onMiniPlayerBoundsChanged = { floatingMiniPlayerBounds = it },
                         shuffle = shuffle,
                         repeatMode = repeatMode,
                         sidePanel = overlays.sidePanel,
@@ -4595,10 +4600,20 @@ internal fun BitChordDesktopApp(
                     }
                 },
                 overlay = {
+                    val isCenteredVideo = videoBetaEnabled &&
+                        selectedSong?.isVideo == true &&
+                        selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CENTERED
                     DesktopPlayerSheet(
                         onOpenPip = ::openPip,
-                        dragToDismiss = !videoBetaEnabled || selectedSong?.isVideo != true,
+                        dragToDismiss = !videoBetaEnabled || selectedSong?.isVideo != true || isCenteredVideo,
                         visible = overlays.nowPlaying && selectedSong != null,
+                        morphAnchor = if (!oldTopPlayerEnabled) floatingMiniPlayerBounds else null,
+                        morphBackdropColor = if (videoBetaEnabled && selectedSong?.isVideo == true) {
+                            Color.Black
+                        } else {
+                            DesktopTheme.palette.floatingPlayerSurface
+                        },
+                        onMorphActiveChanged = { playerMorphActive = it },
                         onDismiss = {
                             DesktopWindowMode.exit()
                             overlays.nowPlaying = false
@@ -4745,7 +4760,13 @@ internal fun BitChordDesktopApp(
                         if (playerMenuOpen) {
                             // Where the player's "…" sits: the right column's credits row, at
                             // the right edge of the centred two-column layout.
-                            val columnEdge = if (videoBetaEnabled && current.isVideo && windowWidth >= 560.dp && windowHeight >= 420.dp) {
+                            val columnEdge = if (
+                                videoBetaEnabled &&
+                                current.isVideo &&
+                                selectedPlayerLayout != com.music.bitchord.data.settings.PlayerLayout.CENTERED &&
+                                windowWidth >= 560.dp &&
+                                windowHeight >= 420.dp
+                            ) {
                                 val sidebarWidth = com.music.bitchord.ui.player.desktopVideoSidebarWidth(windowWidth - 56.dp)
                                 windowWidth / 2 - sidebarWidth - 28.dp - 24.dp - 18.dp
                             } else minOf(windowWidth, 1100.dp) / 2 - 47.dp
@@ -6697,6 +6718,8 @@ private fun DesktopBottomChrome(
     onToggleMute: () -> Unit,
     pipOpen: Boolean,
     audioOutputOpen: Boolean,
+    hiddenForMorph: Boolean = false,
+    onMiniPlayerBoundsChanged: ((Rect) -> Unit)? = null,
     shuffle: Boolean,
     repeatMode: DesktopRepeatMode,
     sidePanel: DesktopSidePanel?,
@@ -6736,6 +6759,8 @@ private fun DesktopBottomChrome(
                 onToggleMute = onToggleMute,
                 pipOpen = pipOpen,
                 audioOutputOpen = audioOutputOpen,
+                hiddenForMorph = hiddenForMorph,
+                onBoundsChanged = onMiniPlayerBoundsChanged,
                 shuffle = shuffle,
                 repeatMode = repeatMode,
                 sidePanel = sidePanel,
