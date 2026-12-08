@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -15,6 +16,7 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -88,7 +90,8 @@ class DesktopSmoothScrollPhysics(
         /** ~22 rad/s critically-damped spring: snappy initial kick, silky ~240ms settle. */
         const val DEFAULT_OMEGA_RAD_PER_SEC = 22f
         private const val MIN_DT_SECONDS = 1f / 240f
-        private const val MAX_DT_SECONDS = 1f / 30f
+        /** Cap dt so a single composition/GC frame spike never causes a jarring visual jump. */
+        private const val MAX_DT_SECONDS = 1f / 45f
         private const val SETTLE_EPSILON_PX = 0.45f
         private const val SETTLE_VELOCITY_PX_PER_SEC = 4f
         private const val SNAP_THRESHOLD_PX = 2f
@@ -166,24 +169,35 @@ fun Modifier.desktopSmoothWheelScroll(state: ScrollableState): Modifier = compos
 
                 if (jobHolder[0]?.isActive != true) {
                     jobHolder[0] = scope.launch {
-                        var lastFrameNanos = 0L
-                        while (physics.isActive) {
-                            val frameDeltaPx = withFrameNanos { frameNanos ->
-                                val dt = if (lastFrameNanos == 0L) {
-                                    1f / 60f
-                                } else {
-                                    (frameNanos - lastFrameNanos) / 1_000_000_000f
+                        try {
+                            // Use state.scroll(UserInput) instead of dispatchRawDelta so
+                            // state.isScrollInProgress stays true during the entire glide.
+                            // That lets PausedWhileScrolling pause animated artwork / video clips
+                            // and yields cleanly if the user grabs a scrollbar.
+                            state.scroll(MutatePriority.UserInput) {
+                                var lastFrameNanos = 0L
+                                while (physics.isActive) {
+                                    val frameDeltaPx = withFrameNanos { frameNanos ->
+                                        val dt = if (lastFrameNanos == 0L) {
+                                            1f / 60f
+                                        } else {
+                                            (frameNanos - lastFrameNanos) / 1_000_000_000f
+                                        }
+                                        lastFrameNanos = frameNanos
+                                        physics.step(dt)
+                                    }
+                                    if (frameDeltaPx == 0f) continue
+                                    val consumed = scrollBy(frameDeltaPx)
+                                    // Hit the top or bottom boundary: stop immediately instead of fighting it.
+                                    if (abs(consumed) < abs(frameDeltaPx) * 0.5f && abs(frameDeltaPx) > 1f) {
+                                        physics.reset()
+                                        break
+                                    }
                                 }
-                                lastFrameNanos = frameNanos
-                                physics.step(dt)
                             }
-                            if (frameDeltaPx == 0f) continue
-                            val consumed = state.dispatchRawDelta(frameDeltaPx)
-                            // Hit the top or bottom boundary: stop immediately instead of fighting it.
-                            if (abs(consumed) < abs(frameDeltaPx) * 0.5f && abs(frameDeltaPx) > 1f) {
-                                physics.reset()
-                                break
-                            }
+                        } catch (cancelled: CancellationException) {
+                            physics.reset()
+                            throw cancelled
                         }
                     }
                 }
