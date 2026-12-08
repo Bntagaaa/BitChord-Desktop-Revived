@@ -421,7 +421,7 @@ internal fun DesktopAppleLatestRelease(item: ShelfItem, onClick: () -> Unit) {
     Column {
         DesktopAppleHeading("Latest Release")
         Row(Modifier.padding(top = 15.dp).desktopQuietClick(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-            DesktopArtwork(item.thumbnailUrl, Modifier.size(160.dp).clip(RoundedCornerShape(8.dp)).desktopHoverFill(corner = 8.dp))
+            DesktopArtwork(item.thumbnailUrl, Modifier.size(160.dp).clip(RoundedCornerShape(8.dp)).desktopHoverFill(corner = 8.dp), px = 360)
             Column(Modifier.padding(start = 20.dp, end = 12.dp)) {
                 val year = Regex("\\b(?:19|20)\\d{2}\\b").find(item.subtitle)?.value
                 if (year != null) Text(year, fontSize = 11.sp, color = DesktopAppleSecondary)

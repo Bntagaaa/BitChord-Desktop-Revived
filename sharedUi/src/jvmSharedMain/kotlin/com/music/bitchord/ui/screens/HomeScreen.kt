@@ -132,19 +132,21 @@ val LocalDesktopIntegratedTitleBar = staticCompositionLocalOf { false }
  * fades (there is more above). When both directions scroll, both edges fade. A non-scrollable
  * list gets no mask, so static content keeps full contrast.
  */
-fun Modifier.desktopTopScrollFade(state: LazyListState): Modifier = desktopVerticalScrollFadeWhen(
-    canScrollBackward = { state.canScrollBackward },
-    canScrollForward = { state.canScrollForward },
-)
+fun Modifier.desktopTopScrollFade(state: LazyListState): Modifier =
+    desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
+        canScrollBackward = { state.canScrollBackward },
+        canScrollForward = { state.canScrollForward },
+    )
 
-fun Modifier.desktopTopScrollFade(state: LazyGridState): Modifier = desktopVerticalScrollFadeWhen(
-    canScrollBackward = { state.canScrollBackward },
-    canScrollForward = { state.canScrollForward },
-)
+fun Modifier.desktopTopScrollFade(state: LazyGridState): Modifier =
+    desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
+        canScrollBackward = { state.canScrollBackward },
+        canScrollForward = { state.canScrollForward },
+    )
 
 /** Regular ScrollState pages (dialogs, options, etc.) get exactly the same edge behavior. */
 fun Modifier.desktopTopScrollFade(state: androidx.compose.foundation.ScrollState): Modifier =
-    desktopVerticalScrollFadeWhen(
+    desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
         canScrollBackward = { state.value > 0 },
         canScrollForward = { state.value < state.maxValue },
     )

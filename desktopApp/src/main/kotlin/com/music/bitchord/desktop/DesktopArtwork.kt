@@ -22,14 +22,25 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import com.music.bitchord.desktop.runtime.SharedLoadCache
-import kotlinx.coroutines.CancellationException
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Decoded artwork with a byte budget, shared producers and application ownership.
@@ -63,7 +74,16 @@ internal object DesktopArtworkCache {
         }
     }
 
+    /** Caps concurrent CPU-heavy Skia bitmap decodes so fast scrolling never starves UI frames. */
+    private val decodePermits = Semaphore(2)
+
     val heldBytes: Long get() = if (images.isInitialized()) images.value.heldBytes else 0
+
+    /** Synchronous cache lookup for frame-0 rendering without placeholder flicker. */
+    fun peek(url: String?): ImageBitmap? {
+        if (url.isNullOrBlank() || !images.isInitialized()) return null
+        return images.value.peek(url)
+    }
 
     /** Everything held, dropped — what the Storage settings' "Clear image cache" does. */
     fun clear() { if (images.isInitialized()) images.value.clear() }
@@ -75,11 +95,16 @@ internal object DesktopArtworkCache {
             for (attempt in 0 until ARTWORK_ATTEMPTS) {
                 if (attempt > 0) delay(ARTWORK_RETRY_BASE_MS * attempt)
                 loaded = try {
-                    val request = Request.Builder().url(url).build()
-                    artworkHttp.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) null
-                        else response.body?.bytes()?.decodeToImageBitmap()
-                    }
+                    val bytes = fetchBytesCancellable(url)
+                    if (bytes != null) {
+                        currentCoroutineContext().ensureActive()
+                        decodePermits.withPermit {
+                            withContext(Dispatchers.Default) {
+                                currentCoroutineContext().ensureActive()
+                                bytes.decodeToImageBitmap()
+                            }
+                        }
+                    } else null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -90,6 +115,32 @@ internal object DesktopArtworkCache {
             loaded
         }
     }
+
+    private suspend fun fetchBytesCancellable(url: String): ByteArray? =
+        suspendCancellableCoroutine { cont ->
+            val call = artworkHttp.newCall(Request.Builder().url(url).build())
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { res ->
+                        if (!res.isSuccessful) {
+                            if (cont.isActive) cont.resume(null)
+                            return
+                        }
+                        try {
+                            val bytes = res.body?.bytes()
+                            if (cont.isActive) cont.resume(bytes)
+                        } catch (e: IOException) {
+                            if (cont.isActive) cont.resumeWithException(e)
+                        }
+                    }
+                }
+            })
+        }
 
     private const val ARTWORK_ATTEMPTS = 3
     private const val ARTWORK_RETRY_BASE_MS = 400L
@@ -108,14 +159,20 @@ fun DesktopArtwork(
 ) {
     val sized = if (px != null) url.artworkAt(px) else url
     var attempt by remember(sized, url) { mutableIntStateOf(0) }
-    var bitmap by remember(sized, url) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(sized, url) {
+        mutableStateOf(DesktopArtworkCache.peek(sized) ?: DesktopArtworkCache.peek(url))
+    }
 
     LaunchedEffect(sized, url, attempt) {
+        if (bitmap != null) return@LaunchedEffect
         val target = if (attempt >= ARTWORK_UI_RETRIES && !url.isNullOrBlank() && url != sized) url else sized
         if (target.isNullOrBlank()) {
             bitmap = null
             return@LaunchedEffect
         }
+        // Short settle delay avoids starting network fetches for rows that only fly past
+        // during a fast wheel scroll.
+        if (attempt == 0) delay(ARTWORK_SCROLL_SETTLE_MS)
         val loaded = withContext(Dispatchers.IO) {
             DesktopArtworkCache.load(target)
         }
@@ -127,12 +184,15 @@ fun DesktopArtwork(
         }
     }
 
+    val loadedBitmap = bitmap
+    val painter = remember(loadedBitmap) { loadedBitmap?.let(::BitmapPainter) }
+
     if (hoverMode == null) {
-        if (bitmap == null) {
+        if (painter == null) {
             Box(modifier.background(Color(0xFF2B2B35)))
         } else {
             Image(
-                painter = BitmapPainter(bitmap!!),
+                painter = painter,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 modifier = modifier,
@@ -145,11 +205,11 @@ fun DesktopArtwork(
             mode = hoverMode,
             hovered = hovered,
         ) {
-            if (bitmap == null) {
+            if (painter == null) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF2B2B35)))
             } else {
                 Image(
-                    painter = BitmapPainter(bitmap!!),
+                    painter = painter,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
                     modifier = Modifier.fillMaxSize(),
@@ -159,5 +219,6 @@ fun DesktopArtwork(
     }
 }
 
+private const val ARTWORK_SCROLL_SETTLE_MS = 24L
 private const val ARTWORK_UI_RETRIES = 3
 private val ARTWORK_UI_RETRY_DELAYS_MS = longArrayOf(800L, 2_000L, 4_000L)
