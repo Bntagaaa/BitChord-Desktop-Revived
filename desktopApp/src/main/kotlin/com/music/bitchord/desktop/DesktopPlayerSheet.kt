@@ -116,13 +116,15 @@ internal fun DesktopPlayerSheet(
 ) {
     // Mounted while it animates out, so the close transition is seen.
     var mounted by remember { mutableStateOf(visible) }
+    val wasMounted = mounted
     if (visible) mounted = true
 
-    // Snapshot the anchor when opening so the symmetric close morph always targets the pill.
+    // Snapshot the anchor when opening so the symmetric close morph always targets the pill,
+    // and clear it immediately if reopened without an anchor (e.g. switched to old top player).
     var latchedAnchor by remember { mutableStateOf<Rect?>(null) }
     if (morphAnchor != null && !morphAnchor.isEmpty) {
         latchedAnchor = morphAnchor
-    } else if (!mounted) {
+    } else if (!wasMounted || !mounted) {
         latchedAnchor = null
     }
     val useMorph = latchedAnchor != null

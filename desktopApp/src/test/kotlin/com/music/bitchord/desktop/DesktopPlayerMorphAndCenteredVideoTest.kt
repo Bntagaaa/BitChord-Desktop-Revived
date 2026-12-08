@@ -194,8 +194,8 @@ class DesktopPlayerMorphAndCenteredVideoTest {
             assertEquals(root.width, fullStage.width, 2f)
             assertEquals(root.height, fullStage.height, 2f)
 
-            // Open Up Next -> split view with 16:9 left card + right queue pane.
-            onNodeWithContentDescription("Up Next").performClick()
+            // Open Up next -> split view with 16:9 left card + right queue pane.
+            onNodeWithContentDescription("Up next").performClick()
             mainClock.advanceTimeBy(600)
             onNodeWithTag("centered-video-queue-pane").assertIsDisplayed()
             val splitStage = onNodeWithTag("centered-video-stage").fetchSemanticsNode().boundsInRoot
