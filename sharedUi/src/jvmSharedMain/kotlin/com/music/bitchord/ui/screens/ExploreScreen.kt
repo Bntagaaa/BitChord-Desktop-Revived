@@ -128,7 +128,7 @@ fun ExploreScreen(
                                             MaterialTheme.typography.titleLarge.copy(
                                                 fontSize = 18.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                letterSpacing = (-0.25).sp,
+                                                letterSpacing = 0.08.sp,
                                             )
                                         } else {
                                             MaterialTheme.typography.titleMedium

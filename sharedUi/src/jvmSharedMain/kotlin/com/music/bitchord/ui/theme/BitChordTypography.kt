@@ -23,11 +23,11 @@ fun bitChordTypography(family: FontFamily, legacy: Boolean): Typography {
         if (legacy) TextUnit.Unspecified else modern.sp
 
     val scale = Typography(
-        displayLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 34.sp, letterSpacing = tracking(-0.5, -0.8)),
-        headlineLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 30.sp, letterSpacing = tracking(-0.4, -0.7)),
-        headlineMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 22.sp, letterSpacing = tracking(-0.25, -0.4)),
-        titleLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp, letterSpacing = tracking(-0.2, -0.3)),
-        titleMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 16.sp, letterSpacing = tracking(0.05, -0.2)),
+        displayLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 34.sp, letterSpacing = tracking(0.0, -0.8)),
+        headlineLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 30.sp, letterSpacing = tracking(0.0, -0.7)),
+        headlineMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 22.sp, letterSpacing = tracking(0.05, -0.4)),
+        titleLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp, letterSpacing = tracking(0.05, -0.3)),
+        titleMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 16.sp, letterSpacing = tracking(0.08, -0.2)),
         bodyLarge = TextStyle(fontWeight = FontWeight.W400, fontSize = 16.sp, letterSpacing = bodyTracking(0.2)),
         bodyMedium = TextStyle(fontWeight = FontWeight.W400, fontSize = 14.sp, letterSpacing = bodyTracking(0.3)),
         labelMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 12.sp, letterSpacing = bodyTracking(0.25)),

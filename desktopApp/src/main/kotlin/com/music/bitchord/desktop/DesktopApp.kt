@@ -10033,7 +10033,7 @@ private fun SectionTitle(
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.25).sp,
+                    letterSpacing = 0.08.sp,
                 ),
             )
             if (subtitle.isNotBlank()) Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)

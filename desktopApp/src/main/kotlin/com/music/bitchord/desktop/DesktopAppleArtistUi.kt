@@ -251,7 +251,7 @@ internal fun DesktopAppleHeading(title: String, modifier: Modifier = Modifier, c
             color = DesktopAppleText,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.25).sp,
+            letterSpacing = 0.08.sp,
         )
         if (chevron) Icon(BitChordIcons.ChevronRight, null, tint = DesktopAppleSecondary, modifier = Modifier.padding(start = 4.dp).size(15.dp))
     }
