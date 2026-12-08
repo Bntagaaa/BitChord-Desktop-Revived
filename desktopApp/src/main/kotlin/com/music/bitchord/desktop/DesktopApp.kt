@@ -41,6 +41,7 @@ import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 import com.music.bitchord.ui.screens.CompactTrackRow
+import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryScreen
@@ -10029,11 +10030,11 @@ private fun SectionTitle(
     Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
-                title,
+                appleHeadingText(title),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.08.sp,
+                    fontWeight = FontWeight.W800,
+                    letterSpacing = 0.25.sp,
                 ),
             )
             if (subtitle.isNotBlank()) Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)

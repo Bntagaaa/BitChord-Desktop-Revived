@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.desktop.icons.DesktopIcons
+import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 
@@ -247,11 +248,11 @@ private fun DesktopAppleArtistButton(size: Int, label: String, enabled: Boolean 
 internal fun DesktopAppleHeading(title: String, modifier: Modifier = Modifier, chevron: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(
-            title,
+            appleHeadingText(title),
             color = DesktopAppleText,
             fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.08.sp,
+            fontWeight = FontWeight.W800,
+            letterSpacing = 0.25.sp,
         )
         if (chevron) Icon(BitChordIcons.ChevronRight, null, tint = DesktopAppleSecondary, modifier = Modifier.padding(start = 4.dp).size(15.dp))
     }

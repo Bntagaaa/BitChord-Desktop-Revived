@@ -123,12 +123,12 @@ fun ExploreScreen(
                             state.data.forEachIndexed { sectionIndex, section ->
                                 item(key = "mood-section:${section.title}") {
                                     Text(
-                                        text = section.title,
+                                        text = if (compactHeadings) appleHeadingText(section.title) else androidx.compose.ui.text.AnnotatedString(section.title),
                                         style = if (compactHeadings) {
                                             MaterialTheme.typography.titleLarge.copy(
                                                 fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.08.sp,
+                                                fontWeight = FontWeight.W800,
+                                                letterSpacing = 0.25.sp,
                                             )
                                         } else {
                                             MaterialTheme.typography.titleMedium

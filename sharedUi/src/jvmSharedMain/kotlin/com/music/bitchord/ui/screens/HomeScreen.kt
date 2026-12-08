@@ -76,8 +76,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -517,12 +520,12 @@ private fun RecentSectionHeader(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = title,
+                text = appleHeadingText(title),
                 style = if (desktop) {
                     MaterialTheme.typography.titleLarge.copy(
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.08.sp,
+                        fontWeight = FontWeight.W800,
+                        letterSpacing = 0.25.sp,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium
@@ -761,6 +764,13 @@ private const val LOGO_ASPECT = 730f / 484f
  * rather than running the shelf's whole length — see [LibraryGridShelf].
  * Home and Explore never pass it, so their heading is unchanged.
  */
+fun appleHeadingText(text: String) = buildAnnotatedString {
+    val spaceStyle = SpanStyle(letterSpacing = 1.6.sp)
+    text.forEach { ch ->
+        if (ch == ' ') withStyle(spaceStyle) { append(ch) } else append(ch)
+    }
+}
+
 @Composable
 internal fun SectionHeader(
     title: String,
@@ -787,12 +797,12 @@ internal fun SectionHeader(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = displayTitle,
+                    text = appleHeadingText(displayTitle),
                     style = if (desktop) {
                         MaterialTheme.typography.titleLarge.copy(
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.08.sp,
+                            fontWeight = FontWeight.W800,
+                            letterSpacing = 0.25.sp,
                         )
                     } else {
                         MaterialTheme.typography.headlineMedium

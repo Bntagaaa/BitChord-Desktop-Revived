@@ -55,6 +55,7 @@ import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.desktopTrackColumnCount
 import com.music.bitchord.ui.components.desktopVideoCardWidth
 import com.music.bitchord.ui.screens.CompactTrackRow
+import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -213,12 +214,12 @@ private fun NewSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = shelf.title,
+            text = appleHeadingText(shelf.title),
             style = if (LocalDesktopCompactHeadings.current) {
                 MaterialTheme.typography.titleLarge.copy(
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.08.sp,
+                    fontWeight = FontWeight.W800,
+                    letterSpacing = 0.25.sp,
                 )
             } else {
                 MaterialTheme.typography.headlineMedium
