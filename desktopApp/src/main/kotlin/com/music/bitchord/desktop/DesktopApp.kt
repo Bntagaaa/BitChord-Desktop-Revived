@@ -6676,8 +6676,13 @@ private fun DesktopSidebar(
                 }
             } else {
                 if (showAccountInSidebar) {
-                    Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
-                        DesktopAccountButton(avatar = accountAvatar, onClick = onOpenAccounts)
+                    Box(Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.Center) {
+                        DesktopAccountButton(
+                            avatar = accountAvatar,
+                            onClick = onOpenAccounts,
+                            avatarSize = 24.dp,
+                            containerSize = 32.dp,
+                        )
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -6844,7 +6849,7 @@ private fun DesktopSidebarSettingsIconButton(
                 imageVector = DesktopIcons.Settings.General,
                 contentDescription = "Settings",
                 tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(17.dp),
             )
         }
     }
@@ -6884,7 +6889,7 @@ private fun DesktopSidebarItem(
             state = rememberTooltipState(),
         ) {
             Box(
-                modifier.fillMaxWidth().height(38.dp)
+                modifier.fillMaxWidth().height(32.dp)
                     .clip(navShape)
                     .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
                     .then(selectedRim)
@@ -6896,10 +6901,12 @@ private fun DesktopSidebarItem(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                when {
-                    leading != null -> leading()
-                    logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
-                    else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        leading != null -> leading()
+                        logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(17.dp))
+                        else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(17.dp))
+                    }
                 }
             }
         }
