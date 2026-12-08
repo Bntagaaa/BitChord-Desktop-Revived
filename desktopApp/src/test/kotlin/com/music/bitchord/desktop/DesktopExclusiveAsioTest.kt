@@ -305,7 +305,7 @@ class DesktopExclusiveAsioTest {
 
     @Test
     fun `bit-perfect mode bypasses EQ spatial speed and locks exclusive unity gain`() {
-        val stream = toneWav()
+        val stream = toneWav(seconds = 10)
         val output = MockExclusiveOutput(DesktopOutputMode.WASAPI_EXCLUSIVE)
         val notices = CopyOnWriteArrayList<String>()
         val engine = DesktopPlaybackEngine(
@@ -362,9 +362,12 @@ class DesktopExclusiveAsioTest {
         output.updatePolicy(bitPerfect = false, lockVolume = false)
         engine.setBitPerfect(false)
         engine.setLockVolume(false)
-        waitFor("DSP engaged") { abs(output.gain - 0.25f) < 0.01f && !engine.pipeline().bitPerfectActive }
-        assertTrue(engine.pipeline().equalizerEnabled)
-        assertTrue(engine.pipeline().spatialEnabled)
+        waitFor("DSP engaged") {
+            abs(output.gain - 0.25f) < 0.01f &&
+                !engine.pipeline().bitPerfectActive &&
+                engine.pipeline().equalizerEnabled &&
+                engine.pipeline().spatialEnabled
+        }
         waitFor("EQ attenuation observed") { output.lastPeak < bitPerfectPeak * 0.6f }
     }
 
@@ -435,7 +438,7 @@ class DesktopExclusiveAsioTest {
 
     @Test
     fun `two-phase deferred open when paused and hardware disconnect pause`() {
-        val stream = toneWav()
+        val stream = toneWav(seconds = 10)
         val output = MockExclusiveOutput(DesktopOutputMode.ASIO)
         val notices = CopyOnWriteArrayList<String>()
         val engine = DesktopPlaybackEngine(
@@ -455,8 +458,9 @@ class DesktopExclusiveAsioTest {
         assertFalse(output.isOpen)
 
         engine.play()
-        waitFor("hardware opens on play") { output.openCount == 1 && output.writes > 0 }
-        assertTrue(engine.state.value.isPlaying)
+        waitFor("hardware opens on play") {
+            output.openCount == 1 && output.writes > 0 && engine.state.value.isPlaying
+        }
 
         // Stale generation lost notification must be ignored
         engine.simulateHardwareLostForTest(output.generation + 99, "stale reset")
@@ -465,8 +469,9 @@ class DesktopExclusiveAsioTest {
 
         // Matching generation hardware disconnect closes hardware and pauses cleanly
         engine.simulateHardwareLostForTest(output.generation, "ASIO reset requested")
-        waitFor("hardware paused on lost") { !output.isOpen && !engine.state.value.isPlaying }
-        assertTrue(notices.any { it.contains("ASIO reset requested") })
+        waitFor("hardware paused on lost") {
+            !output.isOpen && !engine.state.value.isPlaying && notices.any { it.contains("ASIO reset requested") }
+        }
     }
 
     @Test

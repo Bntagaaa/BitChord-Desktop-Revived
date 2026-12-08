@@ -2427,23 +2427,15 @@ class DesktopPlaybackEngine internal constructor(
         if (sink.generation != 0L && lostGen != sink.generation) return
         val track = current
         val posUs = if (track != null) playhead.peek(framesWritten) else 0L
+        val wasPlaying = track != null && !paused
         sink.close()
         pauseStartedAtMs = 0L
         if (track != null) {
             deferredHardwareOpen = true
             pausedPositionUs = posUs
             reopenNeedsDecoderSeek = posUs > 0L
-            if (!paused) {
-                paused = true
-                _state.update {
-                    it.copy(
-                        isPlaying = false,
-                        positionMs = (posUs / 1_000L).coerceAtLeast(0L),
-                    )
-                }
-            }
+            if (wasPlaying) paused = true
         }
-        onNotice("Audio device lost ($reason) — paused playback")
         DesktopAudioOutputSettings.updateActiveState(
             DesktopAudioOutputSettings.idleState(
                 requestedMode = outputMode,
@@ -2452,6 +2444,15 @@ class DesktopPlaybackEngine internal constructor(
                 fallbackReason = null,
             ),
         )
+        onNotice("Audio device lost ($reason) — paused playback")
+        if (wasPlaying) {
+            _state.update {
+                it.copy(
+                    isPlaying = false,
+                    positionMs = (posUs / 1_000L).coerceAtLeast(0L),
+                )
+            }
+        }
     }
 
     private fun reopenHardwareForResume(track: Track) {
