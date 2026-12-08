@@ -8075,6 +8075,7 @@ private fun DesktopArtistTopSongs(
                                 onLongPress = { onOpenMenu(song) },
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlaying,
+                                showTopDivider = rowIdx == 0,
                                 showDivider = rowIdx < column.lastIndex,
                             )
                         }
@@ -10008,7 +10009,14 @@ private fun SectionTitle(
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.25).sp,
+                ),
+            )
             if (subtitle.isNotBlank()) Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)
         }
         trailing?.invoke()

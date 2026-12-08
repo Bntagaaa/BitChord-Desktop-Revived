@@ -244,8 +244,14 @@ private fun DesktopAppleArtistButton(size: Int, label: String, enabled: Boolean 
 @Composable
 internal fun DesktopAppleHeading(title: String, modifier: Modifier = Modifier, chevron: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = DesktopAppleText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        if (chevron) Icon(BitChordIcons.ChevronRight, null, tint = DesktopAppleSecondary, modifier = Modifier.padding(start = 3.dp).size(14.dp))
+        Text(
+            title,
+            color = DesktopAppleText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.25).sp,
+        )
+        if (chevron) Icon(BitChordIcons.ChevronRight, null, tint = DesktopAppleSecondary, modifier = Modifier.padding(start = 4.dp).size(15.dp))
     }
 }
 
@@ -323,9 +329,17 @@ internal fun DesktopAppleSongGrid(
         DesktopScrollableRow(gutter = DesktopPageGutter, spacing = 20.dp) {
             items(columns) { column ->
                 Column(Modifier.width(columnWidth)) {
-                    column.forEach { (index, line) ->
-                        AppleSongGridLine(line.title, line.subtitle, line.artworkUrl, rowHeight,
-                            onClick = { onPlay(index) }, onOpenMenu = { onOpenMenu(index) })
+                    column.forEachIndexed { rowIdx, (index, line) ->
+                        AppleSongGridLine(
+                            title = line.title,
+                            subtitle = line.subtitle,
+                            artworkUrl = line.artworkUrl,
+                            height = rowHeight,
+                            showTopDivider = rowIdx == 0,
+                            showDivider = rowIdx < column.lastIndex,
+                            onClick = { onPlay(index) },
+                            onOpenMenu = { onOpenMenu(index) },
+                        )
                     }
                 }
             }
@@ -339,34 +353,55 @@ private fun AppleSongGridLine(
     subtitle: String,
     artworkUrl: String?,
     height: Dp,
+    showTopDivider: Boolean = false,
+    showDivider: Boolean = false,
     onClick: () -> Unit,
     onOpenMenu: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Row(
-        Modifier.fillMaxWidth().height(height).hoverable(interaction).desktopHoverFill()
-            .clickable(onClick = onClick).contextClick(onOpenMenu),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(40.dp)) {
-            DesktopArtwork(artworkUrl, Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)), px = 160)
-            if (hovered) {
-                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
-                    Icon(DesktopIcons.Player.Play, null, tint = Color.White, modifier = Modifier.size(16.dp))
+    Column(Modifier.fillMaxWidth()) {
+        if (showTopDivider) {
+            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.11f))
+        }
+        Row(
+            Modifier.fillMaxWidth().height(height).hoverable(interaction).desktopHoverFill()
+                .clickable(onClick = onClick).contextClick(onOpenMenu),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(40.dp)) {
+                DesktopArtwork(artworkUrl, Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)), px = 160)
+                if (hovered) {
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                        Icon(DesktopIcons.Player.Play, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                Text(
+                    title,
+                    color = DesktopAppleText,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(subtitle, color = DesktopAppleSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(
+                DesktopIcons.Actions.More,
+                "Song menu",
+                tint = DesktopAppleSecondary,
+                modifier = Modifier.size(18.dp).clickable(onClick = onOpenMenu),
+            )
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-            Text(title, color = DesktopAppleText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = DesktopAppleSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (showDivider) {
+            HorizontalDivider(
+                Modifier.padding(start = 52.dp),
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.10f),
+            )
         }
-        Icon(
-            DesktopIcons.Actions.More,
-            "Song menu",
-            tint = DesktopAppleSecondary,
-            modifier = Modifier.size(18.dp).clickable(onClick = onOpenMenu),
-        )
     }
 }
 
@@ -398,13 +433,15 @@ internal fun DesktopAppleTopSongs(
             Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 columns.forEach { column ->
                     Column(Modifier.width(columnWidth)) {
-                        column.forEach { index ->
+                        column.forEachIndexed { rowIdx, index ->
                             val song = shown[index]
                             AppleSongGridLine(
                                 title = song.title,
                                 subtitle = song.albumName ?: song.artist,
                                 artworkUrl = song.thumbnailUrl,
-                                height = 50.dp,
+                                height = 52.dp,
+                                showTopDivider = rowIdx == 0,
+                                showDivider = rowIdx < column.lastIndex,
                                 onClick = { onPlay(index) },
                                 onOpenMenu = { onOpenMenu(song) },
                             )

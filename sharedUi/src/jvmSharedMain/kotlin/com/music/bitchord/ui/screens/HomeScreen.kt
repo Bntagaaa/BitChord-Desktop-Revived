@@ -76,8 +76,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.icons.BitChordIcons
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -483,6 +485,7 @@ private fun RecentShelf(
                                     onLongPress = onItemLongPress?.let { { it(item) } },
                                     isCurrent = item.matchesCurrentlyPlaying(currentSong),
                                     isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
+                                    showTopDivider = desktop && idx == 0,
                                     showDivider = desktop && idx < column.lastIndex,
                                 )
                             }
@@ -529,14 +532,27 @@ private fun RecentSectionHeader(
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     Row(
         modifier = Modifier
-            .padding(horizontal = gutter, vertical = if (desktop) 8.dp else 10.dp)
+            .padding(
+                start = gutter,
+                end = gutter,
+                top = if (desktop) 8.dp else 10.dp,
+                bottom = if (desktop) 10.dp else 10.dp,
+            )
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = if (LocalDesktopCompactHeadings.current) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                style = if (desktop) {
+                    MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.25).sp,
+                    )
+                } else {
+                    MaterialTheme.typography.headlineMedium
+                },
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -586,6 +602,7 @@ private fun RecentTrackRow(
     onLongPress: (() -> Unit)?,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    showTopDivider: Boolean = false,
     showDivider: Boolean = false,
 ) {
     CompactTrackRow(
@@ -597,6 +614,7 @@ private fun RecentTrackRow(
         isCurrent = isCurrent,
         isPlaying = isPlaying,
         isVideo = item.isVideo,
+        showTopDivider = showTopDivider,
         showDivider = showDivider,
     )
 }
@@ -617,21 +635,28 @@ fun CompactTrackRow(
     isPlaying: Boolean = false,
     /** A music video: its thumbnail at 16:9 rather than squared off. */
     isVideo: Boolean = false,
+    showTopDivider: Boolean = false,
     showDivider: Boolean = false,
 ) {
     val desktop = LocalDesktopCompactHeadings.current
-    val artSize = if (desktop) 42.dp else 48.dp
-    val artCorner = if (desktop) 6.dp else 7.dp
+    val artSize = if (desktop) 40.dp else 48.dp
+    val artCorner = if (desktop) 5.dp else 7.dp
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
     Column(Modifier.fillMaxWidth()) {
+        if (showTopDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .hoverable(rowHoverInteraction)
                 .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
                 .contextClick(onLongPress)
-                .padding(vertical = if (desktop) 3.dp else 4.dp),
+                .padding(vertical = if (desktop) 6.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ArtworkHover(
@@ -652,14 +677,33 @@ fun CompactTrackRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = if (desktop) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    style = if (desktop) {
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            lineHeight = 17.sp,
+                        )
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                    color = if (desktop) {
+                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.94f)
+                    } else {
+                        MaterialTheme.colorScheme.onBackground
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
-                    style = if (desktop) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                    style = if (desktop) {
+                        MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                        )
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -678,8 +722,9 @@ fun CompactTrackRow(
         }
         if (showDivider) {
             HorizontalDivider(
+                modifier = if (desktop) Modifier.padding(start = artSize + 10.dp) else Modifier,
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
             )
         }
     }
@@ -753,19 +798,43 @@ internal fun SectionHeader(
     val displaySubtitle = localizeShelfSubtitle(subtitle)
     Row(
         modifier = Modifier
-            .padding(horizontal = gutter, vertical = if (desktop) 8.dp else 10.dp)
+            .padding(
+                start = gutter,
+                end = gutter,
+                top = if (desktop) 8.dp else 10.dp,
+                bottom = if (desktop) 10.dp else 10.dp,
+            )
             .fillMaxWidth()
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(
-                text = displayTitle,
-                style = if (LocalDesktopCompactHeadings.current) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = displayTitle,
+                    style = if (desktop) {
+                        MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.25).sp,
+                        )
+                    } else {
+                        MaterialTheme.typography.headlineMedium
+                    },
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (desktop && onOpen != null) {
+                    Icon(
+                        imageVector = BitChordIcons.ChevronRight,
+                        contentDescription = "Open $displayTitle",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(15.dp),
+                    )
+                }
+            }
             if (displaySubtitle.isNotBlank()) {
                 Text(
                     text = displaySubtitle,
@@ -776,7 +845,7 @@ internal fun SectionHeader(
                 )
             }
         }
-        if (onOpen != null) {
+        if (!desktop && onOpen != null) {
             Icon(
                 imageVector = BitChordIcons.ChevronRight,
                 contentDescription = "Open $displayTitle",
