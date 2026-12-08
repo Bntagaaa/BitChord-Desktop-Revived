@@ -9403,14 +9403,23 @@ private fun DesktopCollectionSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val rowFill by animateColorAsState(
+        targetValue = when {
+            rowHovered -> DesktopForeground.copy(alpha = 0.08f)
+            striped -> DesktopForeground.copy(alpha = 0.04f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        label = "collection-row-hover",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (striped) DesktopForeground.copy(alpha = 0.04f) else Color.Transparent)
+            .clip(RoundedCornerShape(8.dp))
+            .background(rowFill)
             .desktopNoHoverClickable { onClick(song) }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val nowPlaying = song.isNowPlaying()
@@ -9881,12 +9890,21 @@ private fun DesktopSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val rowFill by animateColorAsState(
+        targetValue = if (rowHovered) {
+            DesktopForeground.copy(alpha = 0.09f)
+        } else {
+            if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill
+        },
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        label = "desktop-song-row-hover",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill)
+            .background(rowFill)
             .desktopNoHoverClickable { onClick(song) }
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

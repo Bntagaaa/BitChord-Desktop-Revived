@@ -468,52 +468,26 @@ private fun RecentShelf(
             viewType = viewType,
             onViewTypeToggle = onViewTypeToggle,
         )
-        if (viewType == LibraryViewType.LIST) {
-            BoxWithConstraints {
-                val columnWidth = if (desktop) desktopTrackColumnWidth(maxWidth, gutter) else trackColumnWidth(maxWidth)
-                ShelfRow(
-                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
-                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
-                    horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 12.dp),
-                ) {
-                    items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
-                        Column(Modifier.width(columnWidth)) {
-                            column.forEachIndexed { idx, item ->
-                                RecentTrackRow(
-                                    item = item,
-                                    onClick = { onItemClick(item) },
-                                    onLongPress = onItemLongPress?.let { { it(item) } },
-                                    isCurrent = item.matchesCurrentlyPlaying(currentSong),
-                                    isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
-                                    showTopDivider = desktop && idx == 0,
-                                    showDivider = desktop && idx < column.lastIndex,
-                                )
-                            }
+        BoxWithConstraints {
+            val columnWidth = if (desktop) desktopTrackColumnWidth(maxWidth, gutter) else trackColumnWidth(maxWidth)
+            ShelfRow(
+                modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
+                contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 12.dp),
+            ) {
+                items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
+                    Column(Modifier.width(columnWidth)) {
+                        column.forEachIndexed { idx, item ->
+                            RecentTrackRow(
+                                item = item,
+                                onClick = { onItemClick(item) },
+                                onLongPress = onItemLongPress?.let { { it(item) } },
+                                isCurrent = item.matchesCurrentlyPlaying(currentSong),
+                                isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
+                                showTopDivider = desktop && idx == 0,
+                                showDivider = desktop && idx < column.lastIndex,
+                            )
                         }
-                    }
-                }
-            }
-        } else {
-            BoxWithConstraints {
-                val cardWidth = heroCardWidth(maxWidth)
-                ShelfRow(
-                    modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
-                    contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
-                    horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 14.dp),
-                ) {
-                    items(shelf.items) { item ->
-                        if (item.isVideo) VideoShelfCard(item, onClick = { onItemClick(item) },
-                            onLongPress = onItemLongPress?.let { { it(item) } },
-                            isCurrent = item.matchesCurrentlyPlaying(currentSong),
-                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying)
-                        else HeroCard(
-                            item = item,
-                            onClick = { onItemClick(item) },
-                            onLongPress = onItemLongPress?.let { { it(item) } },
-                            modifier = Modifier.width(cardWidth),
-                            isCurrent = item.matchesCurrentlyPlaying(currentSong),
-                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
-                        )
                     }
                 }
             }
@@ -535,8 +509,8 @@ private fun RecentSectionHeader(
             .padding(
                 start = gutter,
                 end = gutter,
-                top = if (desktop) 8.dp else 10.dp,
-                bottom = if (desktop) 10.dp else 10.dp,
+                top = if (desktop) 6.dp else 10.dp,
+                bottom = if (desktop) 14.dp else 10.dp,
             )
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -567,30 +541,32 @@ private fun RecentSectionHeader(
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onViewTypeToggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (viewType == LibraryViewType.LIST) {
-                    BitChordIcons.GridView
-                } else {
-                    BitChordIcons.ListView
-                },
-                contentDescription = stringResource(
-                    if (viewType == LibraryViewType.LIST) {
-                        Res.string.switch_to_grid_view
+        if (!desktop) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onViewTypeToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (viewType == LibraryViewType.LIST) {
+                        BitChordIcons.GridView
                     } else {
-                        Res.string.switch_to_list_view
+                        BitChordIcons.ListView
                     },
-                ),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(19.dp),
-            )
+                    contentDescription = stringResource(
+                        if (viewType == LibraryViewType.LIST) {
+                            Res.string.switch_to_grid_view
+                        } else {
+                            Res.string.switch_to_list_view
+                        },
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
     }
 }
@@ -801,8 +777,8 @@ internal fun SectionHeader(
             .padding(
                 start = gutter,
                 end = gutter,
-                top = if (desktop) 8.dp else 10.dp,
-                bottom = if (desktop) 10.dp else 10.dp,
+                top = if (desktop) 6.dp else 10.dp,
+                bottom = if (desktop) 14.dp else 10.dp,
             )
             .fillMaxWidth()
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),

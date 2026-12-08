@@ -319,14 +319,15 @@ internal fun DesktopAppleSongGrid(
 ) {
     if (lines.isEmpty()) return
     val columns = lines.mapIndexed { index, line -> index to line }.chunked(rowsPerColumn)
-    Column(Modifier.padding(top = 25.dp, bottom = 5.dp)) {
+    Column(Modifier.padding(top = 6.dp, bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
         DesktopAppleHeading(
             title,
-            Modifier.padding(horizontal = DesktopPageGutter, vertical = 12.dp)
+            Modifier.padding(horizontal = DesktopPageGutter, vertical = 0.dp)
+                .padding(bottom = 14.dp)
                 .then(if (onHeadingClick != null) Modifier.clickable { onHeadingClick() } else Modifier),
             chevron = chevron,
         )
-        DesktopScrollableRow(gutter = DesktopPageGutter, spacing = 20.dp) {
+        DesktopScrollableRow(gutter = DesktopPageGutter, spacing = DESKTOP_SHELF_SPACING) {
             items(columns) { column ->
                 Column(Modifier.width(columnWidth)) {
                     column.forEachIndexed { rowIdx, (index, line) ->
@@ -425,9 +426,9 @@ internal fun DesktopAppleTopSongs(
     val shown = songs.take(maxSongs)
     val columns = shown.indices.chunked(rowsPerColumn)
     Column(modifier) {
-        DesktopAppleHeading("Top Songs", Modifier.padding(bottom = 15.dp), chevron = true)
+        DesktopAppleHeading("Top Songs", Modifier.padding(bottom = 14.dp), chevron = true)
         BoxWithConstraints {
-            val spacing = 20.dp
+            val spacing = DESKTOP_SHELF_SPACING
             val columnWidth = ((maxWidth - spacing * (columns.size - 1)) / columns.size)
                 .coerceAtLeast(120.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {

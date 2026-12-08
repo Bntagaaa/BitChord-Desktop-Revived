@@ -204,7 +204,7 @@ private fun NewSectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = DESKTOP_PAGE_GUTTER, end = DESKTOP_PAGE_GUTTER, top = 8.dp, bottom = 10.dp)
+            .padding(start = DESKTOP_PAGE_GUTTER, end = DESKTOP_PAGE_GUTTER, top = 6.dp, bottom = 14.dp)
             .combinedClickable(
                 enabled = shelf.moreBrowseId != null,
                 onClick = { onOpenMore(shelf) },

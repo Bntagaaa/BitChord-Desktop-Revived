@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.MoodGenre
@@ -119,18 +120,30 @@ fun ExploreScreen(
                     }
                     is UiState.Success -> {
                         if (showSectionHeadings) {
-                            state.data.forEach { section ->
+                            state.data.forEachIndexed { sectionIndex, section ->
                                 item(key = "mood-section:${section.title}") {
                                     Text(
                                         text = section.title,
-                                        style = if (compactHeadings) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                                        style = if (compactHeadings) {
+                                            MaterialTheme.typography.titleLarge.copy(
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = (-0.25).sp,
+                                            )
+                                        } else {
+                                            MaterialTheme.typography.titleMedium
+                                        },
                                         fontWeight = if (compactHeadings) FontWeight.Bold else FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onBackground,
                                         modifier = Modifier.padding(
                                             start = gutter,
                                             end = gutter,
-                                            top = 14.dp,
-                                            bottom = 10.dp,
+                                            top = if (compactHeadings) {
+                                                if (sectionIndex == 0) 6.dp else 16.dp
+                                            } else {
+                                                14.dp
+                                            },
+                                            bottom = if (compactHeadings) 14.dp else 10.dp,
                                         ),
                                     )
                                 }
