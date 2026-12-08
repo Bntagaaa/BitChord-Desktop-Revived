@@ -4467,7 +4467,7 @@ internal fun BitChordDesktopApp(
                         onToggleMute = playbackEngine::toggleMute,
                         pipOpen = pipOpen,
                         audioOutputOpen = overlays.audioOutputAnchor != null,
-                        hiddenForMorph = playerMorphActive && !oldTopPlayerEnabled,
+                        hiddenForMorph = !oldTopPlayerEnabled && ((overlays.nowPlaying && selectedSong != null) || playerMorphActive),
                         onMiniPlayerBoundsChanged = { floatingMiniPlayerBounds = it },
                         shuffle = shuffle,
                         repeatMode = repeatMode,

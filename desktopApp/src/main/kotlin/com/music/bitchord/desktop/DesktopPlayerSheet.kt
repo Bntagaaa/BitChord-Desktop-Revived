@@ -7,7 +7,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -20,11 +19,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,23 +34,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.player.LocalCenteredLyrics
 import com.music.bitchord.ui.player.LocalPlayerSheetChromeVisibility
 import com.music.bitchord.ui.player.LocalPlayerSheetTopEndInset
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** Interpolated container-transform bounds for the floating-player morph transition. */
@@ -76,18 +75,24 @@ internal fun desktopPlayerMorphGeometry(
     progress: Float,
 ): DesktopPlayerMorphGeometry {
     val p = progress.coerceIn(0f, 1f)
-    val clampedLeft = anchor.left.coerceIn(0f, (windowWidthPx - 1f).coerceAtLeast(0f))
-    val clampedTop = anchor.top.coerceIn(0f, (windowHeightPx - 1f).coerceAtLeast(0f))
-    val clampedWidth = anchor.width.coerceIn(1f, windowWidthPx.coerceAtLeast(1f))
-    val clampedHeight = anchor.height.coerceIn(1f, windowHeightPx.coerceAtLeast(1f))
+    val safeW = windowWidthPx.coerceAtLeast(1f)
+    val safeH = windowHeightPx.coerceAtLeast(1f)
+    val clampedLeft = anchor.left.coerceIn(0f, (safeW - 1f).coerceAtLeast(0f))
+    val clampedTop = anchor.top.coerceIn(0f, (safeH - 1f).coerceAtLeast(0f))
+    val clampedWidth = anchor.width.coerceIn(1f, safeW)
+    val clampedHeight = anchor.height.coerceIn(1f, safeH)
+    // Quadratic corner curve keeps the morphing card nicely rounded mid-flight
+    // and flattens smoothly into the window edges as p approaches 1.
+    val cornerT = p * p
+    val minScale = maxOf(clampedWidth / safeW, MORPH_MIN_CONTENT_SCALE).coerceAtMost(1f)
     return DesktopPlayerMorphGeometry(
         leftPx = lerpFloat(clampedLeft, 0f, p),
         topPx = lerpFloat(clampedTop, 0f, p),
-        widthPx = lerpFloat(clampedWidth, windowWidthPx.coerceAtLeast(1f), p),
-        heightPx = lerpFloat(clampedHeight, windowHeightPx.coerceAtLeast(1f), p),
-        cornerRadiusPx = lerpFloat(clampedHeight / 2f, 0f, p).coerceAtLeast(0f),
-        contentScale = lerpFloat(MORPH_MIN_CONTENT_SCALE, 1f, p),
-        contentAlpha = ((p - 0.04f) / 0.28f).coerceIn(0f, 1f),
+        widthPx = lerpFloat(clampedWidth, safeW, p),
+        heightPx = lerpFloat(clampedHeight, safeH, p),
+        cornerRadiusPx = lerpFloat(clampedHeight / 2f, 0f, cornerT).coerceAtLeast(0f),
+        contentScale = lerpFloat(minScale, 1f, p),
+        contentAlpha = ((p - 0.03f) / 0.25f).coerceIn(0f, 1f),
         shadowDp = lerpFloat(16f, 0f, p).coerceAtLeast(0f),
     )
 }
@@ -98,8 +103,8 @@ private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
 /**
  * The expanded desktop player host:
  * - When [morphAnchor] is provided (floating mini-player mode), the player opens and closes
- *   with a container-transform morph directly from/to the floating mini-player capsule in both
- *   audio and video modes.
+ *   with a zero-recomposition GPU container-transform morph directly from/to the floating
+ *   mini-player capsule in both audio and video modes.
  * - When [morphAnchor] is null (old top player mode), it falls back to the classic vertical
  *   bottom-sheet slide.
  */
@@ -153,7 +158,6 @@ internal fun DesktopPlayerSheet(
         val density = LocalDensity.current
         val windowWidth = maxWidth
         val windowHeight = maxHeight
-        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
 
@@ -230,6 +234,7 @@ internal fun DesktopPlayerSheet(
             val anchor = latchedAnchor!!
             val localAnchor = remember(anchor, sheetOrigin) { anchor.translate(-sheetOrigin) }
             val progress = remember { Animatable(0f) }
+            val clipPath = remember { Path() }
 
             LaunchedEffect(visible, reduceMotion) {
                 if (visible) {
@@ -249,68 +254,87 @@ internal fun DesktopPlayerSheet(
                 }
             }
 
-            val p = progress.value.coerceIn(0f, 1f)
-            val dragModifier = Modifier.draggable(
-                enabled = dragToDismiss,
-                state = dragState,
-                orientation = Orientation.Vertical,
-                onDragStopped = { velocity ->
-                    if ((1f - p) > DISMISS_FRACTION || velocity > DISMISS_VELOCITY) {
-                        onDismiss()
-                    } else {
-                        progress.animateTo(1f, tween(SHEET_SETTLE_MS, easing = MORPH_OPEN_EASING))
-                    }
-                },
-            )
-
-            if (p >= 0.999f) {
+            // Single stable composition tree: progress.value is read ONLY in drawWithContent
+            // and graphicsLayer so NowPlayingScreen is never recomposed, relaid out, or remounted
+            // during open, drag, settle, or close.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .testTag("desktop-player-morph-container")
+                    .draggable(
+                        enabled = dragToDismiss,
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { velocity ->
+                            val currentP = progress.value.coerceIn(0f, 1f)
+                            if ((1f - currentP) > DISMISS_FRACTION || velocity > DISMISS_VELOCITY) {
+                                onDismiss()
+                            } else {
+                                progress.animateTo(1f, tween(SHEET_SETTLE_MS, easing = MORPH_OPEN_EASING))
+                            }
+                        },
+                    )
+                    .drawWithContent {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        if (p >= 0.999f) {
+                            drawContent()
+                        } else {
+                            val geom = desktopPlayerMorphGeometry(
+                                anchor = localAnchor,
+                                windowWidthPx = size.width,
+                                windowHeightPx = size.height,
+                                progress = p,
+                            )
+                            val roundRect = RoundRect(
+                                left = geom.leftPx,
+                                top = geom.topPx,
+                                right = geom.leftPx + geom.widthPx,
+                                bottom = geom.topPx + geom.heightPx,
+                                cornerRadius = CornerRadius(geom.cornerRadiusPx, geom.cornerRadiusPx),
+                            )
+                            clipPath.rewind()
+                            clipPath.addRoundRect(roundRect)
+                            clipPath(clipPath) {
+                                drawRect(
+                                    color = morphBackdropColor,
+                                    topLeft = Offset(geom.leftPx, geom.topPx),
+                                    size = Size(geom.widthPx, geom.heightPx),
+                                )
+                                this@drawWithContent.drawContent()
+                            }
+                            // Subtle crisp rim highlight on the flying rounded card.
+                            val rimAlpha = (1f - p) * 0.14f
+                            if (rimAlpha > 0.005f) {
+                                drawPath(
+                                    path = clipPath,
+                                    color = Color.White.copy(alpha = rimAlpha),
+                                    style = Stroke(width = 1.dp.toPx()),
+                                )
+                            }
+                        }
+                    },
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .testTag("desktop-player-morph-container")
-                        .then(dragModifier),
-                ) {
-                    SheetChromeAndContent()
-                }
-            } else {
-                val geom = desktopPlayerMorphGeometry(
-                    anchor = localAnchor,
-                    windowWidthPx = widthPx,
-                    windowHeightPx = heightPx,
-                    progress = p,
-                )
-                val shape = RoundedCornerShape(with(density) { geom.cornerRadiusPx.toDp() })
-                Box(
-                    Modifier
-                        .offset { IntOffset(geom.leftPx.roundToInt(), geom.topPx.roundToInt()) }
-                        .size(
-                            width = with(density) { geom.widthPx.toDp() },
-                            height = with(density) { geom.heightPx.toDp() },
-                        )
-                        .shadow(
-                            elevation = geom.shadowDp.dp,
-                            shape = shape,
-                            clip = false,
-                            ambientColor = Color.Black.copy(alpha = 0.28f),
-                            spotColor = Color.Black.copy(alpha = 0.36f),
-                        )
-                        .clip(shape)
-                        .background(morphBackdropColor)
-                        .testTag("desktop-player-morph-container")
-                        .then(dragModifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .requiredSize(windowWidth, windowHeight)
-                            .graphicsLayer {
+                        .graphicsLayer {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            if (p < 0.999f) {
+                                val geom = desktopPlayerMorphGeometry(
+                                    anchor = localAnchor,
+                                    windowWidthPx = size.width,
+                                    windowHeightPx = size.height,
+                                    progress = p,
+                                )
                                 scaleX = geom.contentScale
                                 scaleY = geom.contentScale
+                                translationX = (geom.leftPx + geom.widthPx / 2f) - size.width / 2f
+                                translationY = (geom.topPx + geom.heightPx / 2f) - size.height / 2f
                                 alpha = geom.contentAlpha
-                            },
-                    ) {
-                        SheetChromeAndContent()
-                    }
+                            }
+                        },
+                ) {
+                    SheetChromeAndContent()
                 }
             }
         } else {
@@ -355,11 +379,11 @@ internal fun DesktopPlayerSheet(
     }
 }
 
-private const val MORPH_OPEN_MS = 380
-private const val MORPH_CLOSE_MS = 300
-private const val MORPH_MIN_CONTENT_SCALE = 0.52f
-private val MORPH_OPEN_EASING = CubicBezierEasing(0.20f, 0.90f, 0.25f, 1.0f)
-private val MORPH_CLOSE_EASING = CubicBezierEasing(0.32f, 0.0f, 0.20f, 1.0f)
+private const val MORPH_OPEN_MS = 340
+private const val MORPH_CLOSE_MS = 260
+private const val MORPH_MIN_CONTENT_SCALE = 0.56f
+private val MORPH_OPEN_EASING = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+private val MORPH_CLOSE_EASING = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
 
 private const val SHEET_OPEN_MS = 360
 private const val SHEET_CLOSE_MS = 280

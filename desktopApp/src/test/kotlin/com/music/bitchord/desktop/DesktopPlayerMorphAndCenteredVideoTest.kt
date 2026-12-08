@@ -49,8 +49,8 @@ class DesktopPlayerMorphAndCenteredVideoTest {
         assertEquals(360f, mid.topPx, 0.01f)
         assertEquals(1020f, mid.widthPx, 0.01f)
         assertEquals(429f, mid.heightPx, 0.01f)
-        assertEquals(14.5f, mid.cornerRadiusPx, 0.01f)
-        assertTrue(mid.contentScale in 0.7f..0.8f)
+        assertEquals(21.75f, mid.cornerRadiusPx, 0.01f)
+        assertTrue(mid.contentScale in 0.75f..0.85f)
         assertEquals(1f, mid.contentAlpha, 0.01f)
 
         val end = desktopPlayerMorphGeometry(anchor, windowWidthPx = 1280f, windowHeightPx = 800f, progress = 1f)
