@@ -33,6 +33,11 @@ class SharedLoadCache<K : Any, V : Any>(
     val cachedEntries: Int get() = values.size
     val pendingLoads: Int get() = synchronized(lock) { flights.size }
 
+    /** Synchronous cache hit lookup so callers can render cached values without a placeholder frame. */
+    fun peek(key: K): V? = synchronized(lock) {
+        if (closed) null else values[key]
+    }
+
     suspend fun load(key: K, producer: suspend () -> V?): V? {
         val flight = synchronized(lock) {
             check(!closed) { "Cache is closed" }

@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,19 +133,21 @@ val LocalDesktopIntegratedTitleBar = staticCompositionLocalOf { false }
  * fades (there is more above). When both directions scroll, both edges fade. A non-scrollable
  * list gets no mask, so static content keeps full contrast.
  */
-fun Modifier.desktopTopScrollFade(state: LazyListState): Modifier = desktopVerticalScrollFadeWhen(
-    canScrollBackward = { state.canScrollBackward },
-    canScrollForward = { state.canScrollForward },
-)
+fun Modifier.desktopTopScrollFade(state: LazyListState): Modifier =
+    desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
+        canScrollBackward = { state.canScrollBackward },
+        canScrollForward = { state.canScrollForward },
+    )
 
-fun Modifier.desktopTopScrollFade(state: LazyGridState): Modifier = desktopVerticalScrollFadeWhen(
-    canScrollBackward = { state.canScrollBackward },
-    canScrollForward = { state.canScrollForward },
-)
+fun Modifier.desktopTopScrollFade(state: LazyGridState): Modifier =
+    desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
+        canScrollBackward = { state.canScrollBackward },
+        canScrollForward = { state.canScrollForward },
+    )
 
 /** Regular ScrollState pages (dialogs, options, etc.) get exactly the same edge behavior. */
 fun Modifier.desktopTopScrollFade(state: androidx.compose.foundation.ScrollState): Modifier =
-    desktopVerticalScrollFadeWhen(
+    desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
         canScrollBackward = { state.value > 0 },
         canScrollForward = { state.value < state.maxValue },
     )
@@ -404,15 +407,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves.forEachIndexed { index, shelf ->
         // Find Your Mood follows the lead shelf, as on Apple Music's Home.
         if (index == 1 && onMoodClick != null) {
-            item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+            item(key = "find-your-mood", contentType = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
         }
-        item(key = shelf.title + index) {
+        val isRecentShelf = shelf.layout == ShelfLayout.LIST ||
+            (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true))
+        val isHeroShelf = !isRecentShelf && index == 0 && firstIsHero &&
+            shelf.layout == ShelfLayout.CARDS && shelf.items.none { it.isVideo }
+        val shelfContentType = when {
+            isRecentShelf -> "shelf-recent"
+            isHeroShelf -> "shelf-hero"
+            else -> "shelf-cards"
+        }
+        item(key = shelf.title + index, contentType = shelfContentType) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
             // Listen again and Quick picks are lists on the web player, as
             // Recents is here: one pager for all three.
-            if (shelf.layout == ShelfLayout.LIST ||
-                (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true))
-            ) {
+            if (isRecentShelf) {
                 RecentShelf(
                     shelf = shelf,
                     viewType = recentsViewType,
@@ -422,7 +432,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                 )
-            } else if (index == 0 && firstIsHero && shelf.layout == ShelfLayout.CARDS && shelf.items.none { it.isVideo }) {
+            } else if (isHeroShelf) {
                 HeroShelf(
                     shelf = shelf,
                     onItemClick = openItem,
@@ -469,12 +479,18 @@ private fun RecentShelf(
         if (viewType == LibraryViewType.LIST) {
             BoxWithConstraints {
                 val columnWidth = if (desktop) desktopTrackColumnWidth(maxWidth, gutter) else trackColumnWidth(maxWidth)
+                val columns = remember(shelf.items) { shelf.items.chunked(RECENT_TRACKS_PER_COLUMN) }
                 ShelfRow(
                     modifier = if (desktop) Modifier.padding(horizontal = gutter) else Modifier,
                     contentPadding = if (desktop) PaddingValues(0.dp) else PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 12.dp),
                 ) {
-                    items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
+                    itemsIndexed(
+                        columns,
+                        key = { colIdx, col ->
+                            "$colIdx:${col.firstOrNull()?.let { it.videoId ?: it.browseId ?: it.title } ?: ""}"
+                        },
+                    ) { _, column ->
                         Column(Modifier.width(columnWidth)) {
                             column.forEachIndexed { idx, item ->
                                 RecentTrackRow(
