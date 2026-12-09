@@ -15,6 +15,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.bitchord.data.model.normalizedArtistName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -231,8 +232,9 @@ object TopPicks {
         }
     }
 
-    private const val RELATED_CANDIDATES = 4
+    private const val RELATED_CANDIDATES = 3
     private const val PHOTO_LOOKUPS_AT_ONCE = 4
+    private const val RELATED_PHOTO_TIMEOUT_MS = 4_500L
 
     /**
      * Apple Music photos for [artists] and the people their fans also play, by
@@ -241,19 +243,35 @@ object TopPicks {
      * related one's page is fetched only if their photo isn't known yet.
      */
     private suspend fun applePhotos(artists: List<ArtistCard>): Map<String, String> = coroutineScope {
-        val catalogues = LinkedHashMap<String, suspend () -> Collection<String>>()
-        artists.forEach { artist -> catalogues.putIfAbsent(artist.name) { AppleCatalogue.titlesOf(artist.page) } }
-        artists.forEach { artist ->
+        val primary = LinkedHashMap<String, suspend () -> Collection<String>>()
+        artists.forEach { artist -> primary.putIfAbsent(artist.name) { AppleCatalogue.titlesOf(artist.page) } }
+        val related = LinkedHashMap<String, suspend () -> Collection<String>>()
+        // Only artists[0] and artists[2] build "… & Similar Artists" collages;
+        // artists[1] is used for the single-portrait Featured Artist card.
+        artists.forEachIndexed { index, artist ->
+            if (index == 1) return@forEachIndexed
             artist.related.forEach { (name, channel) ->
-                catalogues.putIfAbsent(name) {
-                    YtMusicRepository.artistLanding(channel).getOrNull()?.let(AppleCatalogue::titlesOf).orEmpty()
+                if (name !in primary) {
+                    related.putIfAbsent(name) {
+                        YtMusicRepository.artistLanding(channel).getOrNull()?.let(AppleCatalogue::titlesOf).orEmpty()
+                    }
                 }
             }
         }
         val limiter = Semaphore(PHOTO_LOOKUPS_AT_ONCE)
-        catalogues.map { (name, catalogue) ->
+        val primaryJobs = primary.map { (name, catalogue) ->
             async { limiter.withPermit { AppleArtistPhotos.photoFor(name, catalogue)?.let { name to it } } }
-        }.awaitAll().filterNotNull().toMap()
+        }
+        val relatedJobs = related.map { (name, catalogue) ->
+            async {
+                limiter.withPermit {
+                    withTimeoutOrNull(RELATED_PHOTO_TIMEOUT_MS) {
+                        AppleArtistPhotos.photoFor(name, catalogue)?.let { name to it }
+                    }
+                }
+            }
+        }
+        (primaryJobs + relatedJobs).awaitAll().filterNotNull().toMap()
     }
 
     private fun latestRelease(artists: List<ArtistCard>): TopPick? {
