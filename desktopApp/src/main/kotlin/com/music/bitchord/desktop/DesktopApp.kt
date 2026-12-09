@@ -4152,7 +4152,6 @@ internal fun BitChordDesktopApp(
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
-                playerMorphProgress = { playerMorphProgress.floatValue },
                 sidebarCollapsed = sidebarCollapsed,
                 sidebarDrawerOpen = sidebarDrawerOpen,
                 onSidebarCollapsedChange = { collapsed ->
@@ -6956,7 +6955,6 @@ internal fun DesktopSearchField(
 @Composable
 internal fun DesktopFrame(
     containerColor: Color,
-    playerMorphProgress: () -> Float = { 0f },
     hasFloatingPlayer: Boolean,
     homePanelOverlay: Boolean,
     fullBleedTop: Boolean = false,
@@ -7030,23 +7028,7 @@ internal fun DesktopFrame(
             // Capture the visible page and expanded player, excluding the menu itself.
             Column(Modifier.fillMaxSize().hazeSource(menuHaze)) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    BoxWithConstraints(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val p = playerMorphProgress().coerceIn(0f, 1f)
-                                if (p in 0.001f..0.995f) {
-                                    val geom = desktopPlayerModernSheetGeometry(p, size.height)
-                                    scaleX = geom.appScale
-                                    scaleY = geom.appScale
-                                    translationY = geom.appTranslationYDp.dp.toPx()
-                                } else {
-                                    scaleX = 1f
-                                    scaleY = 1f
-                                    translationY = 0f
-                                }
-                            },
-                    ) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
                         val narrow = DesktopSidebarWidthPolicy.shouldUseRail(maxWidth.value)
                         val inlineCollapsed = DesktopSidebarWidthPolicy.isInlineCollapsed(
                             maxWidth.value, sidebarCollapsed,

@@ -35,30 +35,21 @@ import kotlin.test.assertTrue
 class DesktopPlayerMorphAndCenteredVideoTest {
 
     @Test
-    fun modernSheetGeometryInterpolatesRiseScaleAlphaAndLibraryDepth() {
+    fun modernSheetGeometryInterpolatesRiseAlphaAndScrimCleanly() {
         val start = desktopPlayerModernSheetGeometry(progress = 0f, windowHeightPx = 1000f)
-        assertEquals(240f, start.translationYPx, 0.01f)
-        assertEquals(0.965f, start.sheetScale, 0.001f)
+        assertEquals(220f, start.translationYPx, 0.01f)
         assertEquals(0f, start.sheetAlpha, 0.01f)
         assertEquals(0f, start.scrimAlpha, 0.01f)
-        assertEquals(1.0f, start.appScale, 0.001f)
-        assertEquals(0f, start.appTranslationYDp, 0.01f)
 
         val mid = desktopPlayerModernSheetGeometry(progress = 0.5f, windowHeightPx = 1000f)
-        assertEquals(120f, mid.translationYPx, 0.01f)
-        assertEquals(0.9825f, mid.sheetScale, 0.001f)
+        assertEquals(110f, mid.translationYPx, 0.01f)
         assertEquals(1f, mid.sheetAlpha, 0.01f)
-        assertEquals(0.24f, mid.scrimAlpha, 0.01f)
-        assertEquals(0.98f, mid.appScale, 0.001f)
-        assertEquals(-4f, mid.appTranslationYDp, 0.01f)
+        assertEquals(0.18f, mid.scrimAlpha, 0.01f)
 
         val end = desktopPlayerModernSheetGeometry(progress = 1f, windowHeightPx = 1000f)
         assertEquals(0f, end.translationYPx, 0.01f)
-        assertEquals(1f, end.sheetScale, 0.001f)
         assertEquals(1f, end.sheetAlpha, 0.01f)
-        assertEquals(0.48f, end.scrimAlpha, 0.01f)
-        assertEquals(0.96f, end.appScale, 0.001f)
-        assertEquals(-8f, end.appTranslationYDp, 0.01f)
+        assertEquals(0.36f, end.scrimAlpha, 0.01f)
     }
 
     @Test

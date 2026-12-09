@@ -51,14 +51,11 @@ import com.music.bitchord.ui.player.LocalPlayerSheetChromeVisibility
 import com.music.bitchord.ui.player.LocalPlayerSheetTopEndInset
 import kotlinx.coroutines.launch
 
-/** Interpolated Modern Sheet 2.0 curves for the floating-player open/close transition. */
+/** Interpolated smooth sheet curves for the floating-player open/close transition. */
 internal data class DesktopPlayerModernSheetGeometry(
     val translationYPx: Float,
-    val sheetScale: Float,
     val sheetAlpha: Float,
     val scrimAlpha: Float,
-    val appScale: Float,
-    val appTranslationYDp: Float,
 )
 
 internal fun desktopPlayerModernSheetGeometry(
@@ -69,11 +66,8 @@ internal fun desktopPlayerModernSheetGeometry(
     val safeH = windowHeightPx.coerceAtLeast(1f)
     return DesktopPlayerModernSheetGeometry(
         translationYPx = lerpFloat(safeH * MODERN_SHEET_TRAVEL_FRACTION, 0f, p),
-        sheetScale = lerpFloat(MODERN_SHEET_MIN_SCALE, 1f, p),
-        sheetAlpha = (p / 0.45f).coerceIn(0f, 1f),
-        scrimAlpha = (0.48f * p).coerceIn(0f, 0.48f),
-        appScale = lerpFloat(1f, 0.96f, p),
-        appTranslationYDp = lerpFloat(0f, -8f, p),
+        sheetAlpha = (p / 0.42f).coerceIn(0f, 1f),
+        scrimAlpha = (0.36f * p).coerceIn(0f, 0.36f),
     )
 }
 
@@ -284,14 +278,10 @@ internal fun DesktopPlayerSheet(
                             val p = progress.value.coerceIn(0f, 1f)
                             if (p >= 0.9995f) {
                                 translationY = 0f
-                                scaleX = 1f
-                                scaleY = 1f
                                 alpha = 1f
                             } else {
                                 val geom = desktopPlayerModernSheetGeometry(p, size.height)
                                 translationY = geom.translationYPx
-                                scaleX = geom.sheetScale
-                                scaleY = geom.sheetScale
                                 alpha = geom.sheetAlpha
                             }
                         },
@@ -341,9 +331,8 @@ internal fun DesktopPlayerSheet(
     }
 }
 
-private const val MODERN_SHEET_TRAVEL_FRACTION = 0.24f
-private const val MODERN_SHEET_MIN_SCALE = 0.965f
-private const val MODERN_SHEET_CLOSE_MS = 260
+private const val MODERN_SHEET_TRAVEL_FRACTION = 0.22f
+private const val MODERN_SHEET_CLOSE_MS = 250
 private val MODERN_SHEET_CLOSE_EASING = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
 private val MODERN_SHEET_OPEN_SPRING = spring<Float>(
     dampingRatio = 0.90f,
