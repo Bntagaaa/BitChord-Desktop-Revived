@@ -43,6 +43,7 @@ import com.music.bitchord.ui.screens.LocalDesktopSmoothScrollEnabled
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 import com.music.bitchord.ui.screens.CompactTrackRow
+import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryScreen
@@ -69,6 +70,7 @@ import com.music.bitchord.ui.player.rememberMixPulse
 import androidx.compose.runtime.SideEffect
 import com.music.bitchord.data.model.QueueTier
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
@@ -8328,6 +8330,7 @@ private fun DesktopArtistTopSongs(
                                 onLongPress = { onOpenMenu(song) },
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlaying,
+                                showTopDivider = rowIdx == 0,
                                 showDivider = rowIdx < column.lastIndex,
                             )
                         }
@@ -9655,14 +9658,23 @@ private fun DesktopCollectionSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val rowFill by animateColorAsState(
+        targetValue = when {
+            rowHovered -> DesktopForeground.copy(alpha = 0.08f)
+            striped -> DesktopForeground.copy(alpha = 0.04f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        label = "collection-row-hover",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (striped) DesktopForeground.copy(alpha = 0.04f) else Color.Transparent)
+            .clip(RoundedCornerShape(8.dp))
+            .background(rowFill)
             .desktopNoHoverClickable { onClick(song) }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val nowPlaying = song.isNowPlaying()
@@ -10133,12 +10145,21 @@ private fun DesktopSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val rowFill by animateColorAsState(
+        targetValue = if (rowHovered) {
+            DesktopForeground.copy(alpha = 0.09f)
+        } else {
+            if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill
+        },
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        label = "desktop-song-row-hover",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill)
+            .background(rowFill)
             .desktopNoHoverClickable { onClick(song) }
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -10261,7 +10282,14 @@ private fun SectionTitle(
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                appleHeadingText(title),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.W800,
+                    letterSpacing = 0.25.sp,
+                ),
+            )
             if (subtitle.isNotBlank()) Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)
         }
         trailing?.invoke()

@@ -32,9 +32,9 @@ class DesktopFontSettingsTest {
     fun `tracking and metrics come from the actual shared production scale`() {
         val modern = bitChordTypography(FontFamily.SansSerif, legacy = false)
         val legacy = bitChordTypography(FontFamily.SansSerif, legacy = true)
-        assertEquals((-0.5).sp, modern.displayLarge.letterSpacing)
+        assertEquals(0.15.sp, modern.displayLarge.letterSpacing)
         assertEquals((-0.8).sp, legacy.displayLarge.letterSpacing)
-        assertEquals(0.05.sp, modern.titleMedium.letterSpacing)
+        assertEquals(0.15.sp, modern.titleMedium.letterSpacing)
         assertEquals((-0.2).sp, legacy.titleMedium.letterSpacing)
         assertEquals(0.2.sp, modern.bodyLarge.letterSpacing)
         assertEquals(TextUnit.Unspecified, legacy.bodyLarge.letterSpacing)

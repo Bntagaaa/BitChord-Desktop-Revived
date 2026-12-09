@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
@@ -437,7 +438,7 @@ private fun LandscapeCreditsText(
         val artistColor = playerSecondaryColor(0.55f)
         MarqueeText(
             text = song.title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 0.3.sp),
             color = Color.White,
             enabled = marqueeEnabled,
             paused = marqueePaused,
@@ -445,7 +446,7 @@ private fun LandscapeCreditsText(
             trailing = if (song.isExplicit == true) ({ ExplicitBadge(artistColor) }) else null,
             modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(4.dp))
         ArtistCreditsMarquee(
             text = song.artist,
             credits = remember(song.artist, song.artists, song.artistId) {
@@ -455,7 +456,7 @@ private fun LandscapeCreditsText(
                 mobilePortrait = MaterialTheme.typography.titleLarge,
                 compactLandscape = MaterialTheme.typography.titleMedium,
                 desktopPlayer = PlayerPlatform.host.mobileTextChrome,
-            ),
+            ).copy(letterSpacing = 0.25.sp),
             color = artistColor,
             enabled = marqueeEnabled,
             paused = marqueePaused,

@@ -42,18 +42,18 @@ class BitChordTypographyTest {
     }
 
     @Test
-    fun defaultAndLegacySpacingMatchUpstreamExactly() {
+    fun defaultAndLegacySpacingMatchUpdatedModernAndLegacy() {
         val modern = bitChordTypography(FontFamily.SansSerif, legacy = false)
         val legacy = bitChordTypography(FontFamily.SansSerif, legacy = true)
-        assertEquals((-0.5).sp, modern.displayLarge.letterSpacing)
+        assertEquals(0.15.sp, modern.displayLarge.letterSpacing)
         assertEquals((-0.8).sp, legacy.displayLarge.letterSpacing)
-        assertEquals((-0.4).sp, modern.headlineLarge.letterSpacing)
+        assertEquals(0.15.sp, modern.headlineLarge.letterSpacing)
         assertEquals((-0.7).sp, legacy.headlineLarge.letterSpacing)
-        assertEquals((-0.25).sp, modern.headlineMedium.letterSpacing)
+        assertEquals(0.2.sp, modern.headlineMedium.letterSpacing)
         assertEquals((-0.4).sp, legacy.headlineMedium.letterSpacing)
-        assertEquals((-0.2).sp, modern.titleLarge.letterSpacing)
+        assertEquals(0.2.sp, modern.titleLarge.letterSpacing)
         assertEquals((-0.3).sp, legacy.titleLarge.letterSpacing)
-        assertEquals(0.05.sp, modern.titleMedium.letterSpacing)
+        assertEquals(0.15.sp, modern.titleMedium.letterSpacing)
         assertEquals((-0.2).sp, legacy.titleMedium.letterSpacing)
         assertEquals(0.2.sp, modern.bodyLarge.letterSpacing)
         assertEquals(0.3.sp, modern.bodyMedium.letterSpacing)

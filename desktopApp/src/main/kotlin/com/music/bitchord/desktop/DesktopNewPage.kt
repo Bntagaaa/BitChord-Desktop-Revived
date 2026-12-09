@@ -37,8 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
@@ -53,6 +55,7 @@ import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.desktopTrackColumnCount
 import com.music.bitchord.ui.components.desktopVideoCardWidth
 import com.music.bitchord.ui.screens.CompactTrackRow
+import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -202,8 +205,10 @@ private fun NewSectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = DESKTOP_PAGE_GUTTER, vertical = 8.dp)
+            .padding(start = DESKTOP_PAGE_GUTTER, end = DESKTOP_PAGE_GUTTER, top = 6.dp, bottom = 14.dp)
             .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
                 enabled = shelf.moreBrowseId != null,
                 onClick = { onOpenMore(shelf) },
                 onLongClick = {},
@@ -211,23 +216,27 @@ private fun NewSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = shelf.title,
+            text = appleHeadingText(shelf.title),
             style = if (LocalDesktopCompactHeadings.current) {
-                MaterialTheme.typography.titleLarge
+                MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.W800,
+                    letterSpacing = 0.25.sp,
+                )
             } else {
                 MaterialTheme.typography.headlineMedium
             },
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (shelf.moreBrowseId != null) {
             Icon(
                 imageVector = BitChordIcons.ChevronRight,
                 contentDescription = "Open ${shelf.title}",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp).size(20.dp),
+                modifier = Modifier.padding(start = 4.dp).size(15.dp),
             )
         }
     }
@@ -347,6 +356,7 @@ private fun NewTrendingShelf(
                                 thumbnailUrl = item.thumbnailUrl,
                                 onClick = { onItemClick(item, shelf.title) },
                                 onLongPress = onItemLongPress?.let { callback -> { callback(item) } },
+                                showTopDivider = idx == 0,
                                 showDivider = idx < columnItems.lastIndex,
                             )
                         }

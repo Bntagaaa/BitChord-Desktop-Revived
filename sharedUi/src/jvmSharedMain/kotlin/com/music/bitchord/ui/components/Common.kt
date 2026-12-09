@@ -132,10 +132,10 @@ fun desktopPageGutter(): Dp =
     if (com.music.bitchord.ui.screens.LocalDesktopCompactHeadings.current) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
 
 /** Desktop horizontal card gap in Home/Explore shelves. */
-val DESKTOP_SHELF_SPACING = 18.dp
+val DESKTOP_SHELF_SPACING = 20.dp
 
 /** Desktop vertical spacing below each Home/Explore shelf. */
-val DESKTOP_SECTION_BOTTOM_PADDING = 32.dp
+val DESKTOP_SECTION_BOTTOM_PADDING = 36.dp
 
 /** Artwork hover treatment shared by song rows and square music cards. */
 enum class ArtworkHoverMode {
