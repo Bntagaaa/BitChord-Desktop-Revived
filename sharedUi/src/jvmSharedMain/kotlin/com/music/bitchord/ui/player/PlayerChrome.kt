@@ -17,9 +17,6 @@ val LocalPlayerSheetTopEndInset = compositionLocalOf { 0.dp }
 /** Optional callback so a full-bleed video layout can sync auto-hiding with the desktop sheet's top controls. */
 val LocalPlayerSheetChromeVisibility = compositionLocalOf<((Boolean) -> Unit)?> { null }
 
-/** Live 0..1 reveal progress supplied by the desktop Cinema Blur Dissolve transition (1f at rest). */
-val LocalPlayerCinemaReveal = compositionLocalOf<() -> Float> { { 1f } }
-
 /**
  * Mobile BitChord's secondary-text chrome: white ink is added to the blurred
  * album colours instead of tinting the glyphs from a second palette sample.

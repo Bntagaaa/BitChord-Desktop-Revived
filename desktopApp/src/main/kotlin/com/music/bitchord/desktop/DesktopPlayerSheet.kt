@@ -5,7 +5,9 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -45,29 +47,33 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.player.LocalCenteredLyrics
-import com.music.bitchord.ui.player.LocalPlayerCinemaReveal
 import com.music.bitchord.ui.player.LocalPlayerSheetChromeVisibility
 import com.music.bitchord.ui.player.LocalPlayerSheetTopEndInset
 import kotlinx.coroutines.launch
 
-/** Interpolated Cinema Blur Dissolve curves for the floating-player open/close transition. */
-internal data class DesktopPlayerCinemaGeometry(
+/** Interpolated Modern Sheet 2.0 curves for the floating-player open/close transition. */
+internal data class DesktopPlayerModernSheetGeometry(
+    val translationYPx: Float,
+    val sheetScale: Float,
     val sheetAlpha: Float,
     val scrimAlpha: Float,
-    val backdropScale: Float,
     val appScale: Float,
-    val appBlurDp: Float,
+    val appTranslationYDp: Float,
 )
 
-internal fun desktopPlayerCinemaGeometry(progress: Float): DesktopPlayerCinemaGeometry {
+internal fun desktopPlayerModernSheetGeometry(
+    progress: Float,
+    windowHeightPx: Float,
+): DesktopPlayerModernSheetGeometry {
     val p = progress.coerceIn(0f, 1f)
-    val easeOut = 1f - (1f - p) * (1f - p) * (1f - p)
-    return DesktopPlayerCinemaGeometry(
-        sheetAlpha = (p / 0.68f).coerceIn(0f, 1f),
-        scrimAlpha = (0.56f * p).coerceIn(0f, 0.56f),
-        backdropScale = lerpFloat(1.07f, 1f, easeOut),
-        appScale = lerpFloat(1f, 1.02f, p),
-        appBlurDp = lerpFloat(0f, 10f, p),
+    val safeH = windowHeightPx.coerceAtLeast(1f)
+    return DesktopPlayerModernSheetGeometry(
+        translationYPx = lerpFloat(safeH * MODERN_SHEET_TRAVEL_FRACTION, 0f, p),
+        sheetScale = lerpFloat(MODERN_SHEET_MIN_SCALE, 1f, p),
+        sheetAlpha = (p / 0.45f).coerceIn(0f, 1f),
+        scrimAlpha = (0.48f * p).coerceIn(0f, 0.48f),
+        appScale = lerpFloat(1f, 0.96f, p),
+        appTranslationYDp = lerpFloat(0f, -8f, p),
     )
 }
 
@@ -77,11 +83,11 @@ private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
 /**
  * The expanded desktop player host:
  * - When [morphAnchor] is provided (floating mini-player mode), the player opens and closes
- *   with a zero-recomposition **Cinema Blur Dissolve**: the library softly blurs & zooms while
- *   the player backdrop settles from 1.07x -> 1.0x and the artwork, controls, and lyrics bloom
- *   in with gentle staggered choreography (working identically for both audio and video).
- * - When [morphAnchor] is null (old top player mode), it falls back to the classic vertical
- *   bottom-sheet slide.
+ *   with a modernized smooth vertical sheet: short 24% spring rise, subtle 0.965x -> 1.0x scale
+ *   and opacity fade, paired with gentle 3D depth recession on the library behind — 100% GPU
+ *   graphicsLayer with zero clipping artifacts, working smoothly in both audio and video modes.
+ * - When [morphAnchor] is null (old top player mode), it falls back to the classic 1.10.3
+ *   full-height vertical slide.
  */
 @Composable
 internal fun DesktopPlayerSheet(
@@ -95,23 +101,23 @@ internal fun DesktopPlayerSheet(
     onMorphActiveChanged: ((Boolean) -> Unit)? = null,
     content: @Composable BoxScope.(windowWidth: Dp, windowHeight: Dp) -> Unit,
 ) {
-    // Mounted while it animates out, so the close dissolve is seen.
+    // Mounted while it animates out, so the close transition is seen.
     var mounted by remember { mutableStateOf(visible) }
     val wasMounted = mounted
     if (visible) mounted = true
 
     // Track whether the floating player mode owns this sheet instance; clear immediately
     // when reopened without a floating anchor (e.g. switched to old top player).
-    var useCinemaDissolve by remember { mutableStateOf(morphAnchor != null && !morphAnchor.isEmpty) }
+    var useModernSheet by remember { mutableStateOf(morphAnchor != null && !morphAnchor.isEmpty) }
     if (morphAnchor != null && !morphAnchor.isEmpty) {
-        useCinemaDissolve = true
+        useModernSheet = true
     } else if (!wasMounted || !mounted) {
-        useCinemaDissolve = false
+        useModernSheet = false
     }
 
-    DisposableEffect(mounted, useCinemaDissolve) {
-        onMorphActiveChanged?.invoke(mounted && useCinemaDissolve)
-        if (!mounted || !useCinemaDissolve) {
+    DisposableEffect(mounted, useModernSheet) {
+        onMorphActiveChanged?.invoke(mounted && useModernSheet)
+        if (!mounted || !useModernSheet) {
             morphProgressOut?.floatValue = 0f
         }
         onDispose {
@@ -150,12 +156,11 @@ internal fun DesktopPlayerSheet(
         )
 
         @Composable
-        fun BoxScope.SheetChromeAndContent(cinemaReveal: () -> Float = { 1f }) {
+        fun BoxScope.SheetChromeAndContent() {
             CompositionLocalProvider(
                 LocalCenteredLyrics provides true,
                 LocalPlayerSheetTopEndInset provides topEndChromeInset,
                 LocalPlayerSheetChromeVisibility provides { show -> chromeVisible = show },
-                LocalPlayerCinemaReveal provides cinemaReveal,
             ) { content(windowWidth, windowHeight) }
             if (chromeAlpha > 0.01f) {
                 Box(
@@ -205,7 +210,7 @@ internal fun DesktopPlayerSheet(
             )
         }
 
-        if (useCinemaDissolve) {
+        if (useModernSheet) {
             val progress = remember { Animatable(0f) }
 
             LaunchedEffect(visible, reduceMotion) {
@@ -214,9 +219,9 @@ internal fun DesktopPlayerSheet(
                         progress.snapTo(1f)
                         morphProgressOut?.floatValue = 1f
                     } else {
-                        // Let frame 0 compose & lay out NowPlayingScreen before the dissolve clock starts.
+                        // Let frame 0 compose & lay out NowPlayingScreen so the spring starts on a clean vsync.
                         if (progress.value <= 0.001f) withFrameNanos { }
-                        progress.animateTo(1f, tween(CINEMA_OPEN_MS, easing = CINEMA_OPEN_EASING)) {
+                        progress.animateTo(1f, MODERN_SHEET_OPEN_SPRING) {
                             morphProgressOut?.floatValue = value
                         }
                         morphProgressOut?.floatValue = progress.value
@@ -226,7 +231,7 @@ internal fun DesktopPlayerSheet(
                         progress.snapTo(0f)
                         morphProgressOut?.floatValue = 0f
                     } else {
-                        progress.animateTo(0f, tween(CINEMA_CLOSE_MS, easing = CINEMA_CLOSE_EASING)) {
+                        progress.animateTo(0f, tween(MODERN_SHEET_CLOSE_MS, easing = MODERN_SHEET_CLOSE_EASING)) {
                             morphProgressOut?.floatValue = value
                         }
                         morphProgressOut?.floatValue = 0f
@@ -236,7 +241,7 @@ internal fun DesktopPlayerSheet(
             }
 
             val dragState = rememberDraggableState { delta ->
-                val dragSpan = (heightPx * 0.60f).coerceAtLeast(1f)
+                val dragSpan = (heightPx * 0.55f).coerceAtLeast(1f)
                 scope.launch {
                     val next = (progress.value - delta / dragSpan).coerceIn(0f, 1f)
                     progress.snapTo(next)
@@ -251,7 +256,7 @@ internal fun DesktopPlayerSheet(
                     .drawBehind {
                         val p = progress.value.coerceIn(0f, 1f)
                         if (p > 0.001f && p < 0.999f) {
-                            val geom = desktopPlayerCinemaGeometry(p)
+                            val geom = desktopPlayerModernSheetGeometry(p, size.height)
                             drawRect(Color.Black.copy(alpha = geom.scrimAlpha))
                         }
                     }
@@ -264,7 +269,7 @@ internal fun DesktopPlayerSheet(
                             if ((1f - currentP) > DISMISS_FRACTION || velocity > DISMISS_VELOCITY) {
                                 onDismiss()
                             } else {
-                                progress.animateTo(1f, tween(CINEMA_SETTLE_MS, easing = CINEMA_OPEN_EASING)) {
+                                progress.animateTo(1f, MODERN_SHEET_SETTLE_SPRING) {
                                     morphProgressOut?.floatValue = value
                                 }
                                 morphProgressOut?.floatValue = progress.value
@@ -277,18 +282,21 @@ internal fun DesktopPlayerSheet(
                         .fillMaxSize()
                         .graphicsLayer {
                             val p = progress.value.coerceIn(0f, 1f)
-                            if (p >= 0.999f) {
-                                alpha = 1f
+                            if (p >= 0.9995f) {
                                 translationY = 0f
+                                scaleX = 1f
+                                scaleY = 1f
+                                alpha = 1f
                             } else {
-                                val geom = desktopPlayerCinemaGeometry(p)
+                                val geom = desktopPlayerModernSheetGeometry(p, size.height)
+                                translationY = geom.translationYPx
+                                scaleX = geom.sheetScale
+                                scaleY = geom.sheetScale
                                 alpha = geom.sheetAlpha
-                                // Subtle gentle drift on close / drag-down without ever clipping.
-                                translationY = (1f - p) * 10.dp.toPx()
                             }
                         },
                 ) {
-                    SheetChromeAndContent(cinemaReveal = { progress.value })
+                    SheetChromeAndContent()
                 }
             }
         } else {
@@ -333,11 +341,20 @@ internal fun DesktopPlayerSheet(
     }
 }
 
-private const val CINEMA_OPEN_MS = 440
-private const val CINEMA_CLOSE_MS = 280
-private const val CINEMA_SETTLE_MS = 240
-private val CINEMA_OPEN_EASING = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-private val CINEMA_CLOSE_EASING = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
+private const val MODERN_SHEET_TRAVEL_FRACTION = 0.24f
+private const val MODERN_SHEET_MIN_SCALE = 0.965f
+private const val MODERN_SHEET_CLOSE_MS = 260
+private val MODERN_SHEET_CLOSE_EASING = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
+private val MODERN_SHEET_OPEN_SPRING = spring<Float>(
+    dampingRatio = 0.90f,
+    stiffness = 340f,
+    visibilityThreshold = 0.0005f,
+)
+private val MODERN_SHEET_SETTLE_SPRING = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 380f,
+    visibilityThreshold = 0.0005f,
+)
 
 private const val SHEET_OPEN_MS = 360
 private const val SHEET_CLOSE_MS = 280
