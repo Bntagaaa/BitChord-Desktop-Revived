@@ -12,7 +12,7 @@
      src="https://github.com/user-attachments/assets/dc498e1b-f9c7-4d0d-a173-a4669c193e9c" /></h1>
 
 
-**A desktop music experience, refined.**
+**A desktop Youtube Music Client, with aesthetics inspired by Apple Music.**
 
 **BitChord Desktop Revived** is a community-maintained BitChord PC and YouTube Music desktop app, continuing development of the original BitChord desktop experience. It brings together a polished interface, immersive playback, and desktop-first controls for Windows and Linux.
 
