@@ -327,7 +327,17 @@ internal fun DesktopAppleSongGrid(
             title,
             Modifier.padding(horizontal = DesktopPageGutter, vertical = 0.dp)
                 .padding(bottom = 14.dp)
-                .then(if (onHeadingClick != null) Modifier.clickable { onHeadingClick() } else Modifier),
+                .then(
+                    if (onHeadingClick != null) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onHeadingClick,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
             chevron = chevron,
         )
         DesktopScrollableRow(gutter = DesktopPageGutter, spacing = DESKTOP_SHELF_SPACING) {

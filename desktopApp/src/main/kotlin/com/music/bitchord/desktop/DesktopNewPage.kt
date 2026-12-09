@@ -207,6 +207,8 @@ private fun NewSectionHeader(
             .fillMaxWidth()
             .padding(start = DESKTOP_PAGE_GUTTER, end = DESKTOP_PAGE_GUTTER, top = 6.dp, bottom = 14.dp)
             .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
                 enabled = shelf.moreBrowseId != null,
                 onClick = { onOpenMore(shelf) },
                 onLongClick = {},
