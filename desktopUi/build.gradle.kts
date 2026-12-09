@@ -12,6 +12,13 @@ plugins {
 val desktopCompose = if (System.getProperty("os.name").contains("Windows", true)) "1.10.3" else "1.12.0"
 val sharedUiSources = rootProject.layout.projectDirectory.dir("sharedUi/src")
 
+// Use the desktop Skiko overlay for core Haze, including through haze-materials.
+configurations.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("dev.chrisbanes.haze:haze")).using(project(":desktopHaze"))
+    }
+}
+
 kotlin {
     jvm { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
     applyDefaultHierarchyTemplate()

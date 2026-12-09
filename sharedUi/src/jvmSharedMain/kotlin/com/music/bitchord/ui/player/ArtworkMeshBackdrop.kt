@@ -43,6 +43,8 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -104,25 +106,24 @@ fun rememberFullArtworkBlurImage(
     bitmapOverride: ImageBitmap? = null,
 ): ImageBitmap? {
     val context = LocalPlatformContext.current
-    var image by remember(imageUrl) { mutableStateOf(imageUrl?.let(fullBlurCache::get)) }
+    var image by remember(imageUrl) { mutableStateOf(imageUrl?.let(fullArtworkBlurCache::get)) }
 
     LaunchedEffect(imageUrl, artPx, prepare, bitmapOverride) {
         if (!prepare || imageUrl == null || image != null) return@LaunchedEffect
-        val bitmap = bitmapOverride ?: run {
-            val request = ImageRequest.Builder(context)
-                .data(imageUrl.artworkAt(artPx))
-                .size(FULL_BLUR_SOURCE_PX)
-                .forPixelAccess()
-                .build()
-            val result = SingletonImageLoader.get(context).execute(request)
-            (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
+        image = fullArtworkBlurCache.prepare(imageUrl) {
+            val bitmap = bitmapOverride ?: run {
+                val request = ImageRequest.Builder(context)
+                    .data(imageUrl.artworkAt(artPx))
+                    .size(FULL_BLUR_SOURCE_PX)
+                    .forPixelAccess()
+                    .build()
+                val result = SingletonImageLoader.get(context).execute(request)
+                (result as? SuccessResult)?.image?.toImageBitmap() ?: return@prepare null
+            }
+            withContext(Dispatchers.Default) {
+                bitmap.fullBlurSized().boxBlurred(FULL_BLUR_PASSES)
+            }
         }
-        val blurred = withContext(Dispatchers.Default) {
-            bitmap.fullBlurSized().boxBlurred(FULL_BLUR_PASSES)
-        }
-        val ready = blurred
-        fullBlurCache[imageUrl] = ready
-        image = ready
     }
     return image
 }
@@ -588,9 +589,34 @@ private val FallbackBackdrop = Color(0xFF121212)
 private const val FULL_BLUR_SOURCE_PX = 128
 private const val FULL_BLUR_PASSES = 3
 
-/** A handful of recent covers; each entry is only 64 KiB at 128x128 ARGB. */
-private val fullBlurCache = object : LinkedHashMap<String, ImageBitmap>(0, 0.75f, true) {
-    override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>) = size > 8
+private val fullArtworkBlurCache = FullArtworkBlurCache()
+
+/** UI-thread cache for prepared covers. Each 128px ARGB entry is at most 64 KiB. */
+internal class FullArtworkBlurCache {
+    private class Pending {
+        val lock = Mutex()
+        var users = 0
+    }
+
+    private val images = object : LinkedHashMap<String, ImageBitmap>(0, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>) = size > 8
+    }
+    private val pending = mutableMapOf<String, Pending>()
+
+    fun get(source: String): ImageBitmap? = images[source]
+
+    suspend fun prepare(source: String, load: suspend () -> ImageBitmap?): ImageBitmap? {
+        images[source]?.let { return it }
+        val work = pending.getOrPut(source, ::Pending)
+        work.users++
+        try {
+            return work.lock.withLock {
+                images[source] ?: load()?.also { images[source] = it }
+            }
+        } finally {
+            if (--work.users == 0) pending.remove(source)
+        }
+    }
 }
 
 /** Keep the existing blur budget when a caller supplies its already-loaded cover. */

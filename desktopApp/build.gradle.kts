@@ -119,6 +119,13 @@ val targetOnnxRuntime by tasks.registering(Zip::class) {
     }
 }
 
+// Use the desktop Skiko overlay for core Haze, including through haze-materials.
+configurations.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("dev.chrisbanes.haze:haze")).using(project(":desktopHaze"))
+    }
+}
+
 dependencies {
     // Already on the classpath through the NewPipe extractor.
     implementation("org.jsoup:jsoup:1.22.2")

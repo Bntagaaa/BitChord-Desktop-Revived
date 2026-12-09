@@ -56,6 +56,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.desktop.icons.DesktopIcons
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -273,11 +275,13 @@ internal fun Modifier.desktopSearchFocus(session: DesktopSearchSession<*>): Modi
     onFocusChanged { if (!it.hasFocus) session.dismissSuggestions() }.focusGroup()
 
 /** Search captures its landing as a sibling, never the subtree containing this effect. */
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 internal fun Modifier.desktopSearchGlass(
     haze: HazeState,
     shape: Shape,
     reduceBlur: Boolean,
+    samplingScale: Float = 0.5f,
 ): Modifier {
     val fill = DesktopSearchFill
     val surface = if (reduceBlur) {
@@ -289,6 +293,7 @@ internal fun Modifier.desktopSearchGlass(
             blurEnabled = true
             backgroundColor = fill
             blurRadius = 32.dp
+            inputScale = HazeInputScale.FixedVisual(samplingScale)
             tints = listOf(HazeTint(fill.copy(alpha = 0.82f)))
             fallbackTint = HazeTint(fill)
             noiseFactor = 0.02f

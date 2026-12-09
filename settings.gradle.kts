@@ -17,6 +17,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "BitChord"
 include(":shared")
+include(":desktopHaze")
 include(":desktopUi")
 include(":desktopRuntime")
 include(":desktopApp")
