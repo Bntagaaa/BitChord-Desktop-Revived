@@ -2,12 +2,16 @@ package com.music.bitchord.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +38,47 @@ class DesktopSearchGlassTest {
     @Test fun `glass stays uniform at 150 percent scale`() = panel(1.5f, false)
 
     @Test fun `solid mode covers the same panel without sampling its backdrop`() = panel(1f, true)
+
+    @Test fun `half resolution preserves a high contrast edge and follows source redraws`() {
+        val sampling = mutableFloatStateOf(1f)
+        val brightOnRight = mutableStateOf(true)
+        compose.setContent {
+            val haze = remember { HazeState() }
+            CompositionLocalProvider(LocalDensity provides Density(1.5f)) {
+                Box(Modifier.size(400.dp)) {
+                    Row(Modifier.fillMaxSize().hazeSource(haze)) {
+                        Box(Modifier.weight(1f).fillMaxHeight().background(if (brightOnRight.value) Color.Black else Color.White))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(if (brightOnRight.value) Color.White else Color.Black))
+                    }
+                    Box(
+                        Modifier.padding(40.dp).size(300.dp)
+                            .desktopSearchGlass(haze, RoundedCornerShape(14.dp), false, sampling.floatValue)
+                            .testTag("edge"),
+                    )
+                }
+            }
+        }
+        fun samples(): List<Float> {
+            val image = compose.onNodeWithTag("edge").captureToImage().toPixelMap()
+            return (0 until image.width).map { image[it, image.height / 2].red }
+        }
+        fun width(values: List<Float>): Int {
+            val low = values.take(30).average()
+            val high = values.takeLast(30).average()
+            assertTrue(high - low > 0.10)
+            return values.indexOfFirst { it >= low + 0.9 * (high - low) } -
+                values.indexOfFirst { it >= low + 0.1 * (high - low) }
+        }
+        val before = samples()
+        compose.runOnIdle { sampling.floatValue = 0.5f }
+        val after = samples()
+        assertTrue(abs(width(before) - width(after)) <= 8, "edge widths: ${width(before)} and ${width(after)}")
+        val differences = before.indices.map { abs(before[it] - after[it]) }
+        assertTrue(differences.average() <= 0.015, "mean difference: ${differences.average()}")
+        compose.runOnIdle { brightOnRight.value = false }
+        val switched = samples()
+        assertTrue(switched.first() > switched.last() + 0.10f)
+    }
 
     private fun panel(scale: Float, reduceBlur: Boolean) {
         compose.setContent {

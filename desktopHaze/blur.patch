@@ -1,0 +1,220 @@
+--- a/commonMain/dev/chrisbanes/haze/HazeChild.kt
++++ b/commonMain/dev/chrisbanes/haze/HazeChild.kt
+@@ -263,2 +263,10 @@
+       }
++    }
++  }
++
++  /** Downsample the input while retaining the declared blur radius in screen space. */
++  @JvmInline
++  public value class FixedVisual(public val scale: Float) : HazeInputScale {
++    init {
++      require(scale > 0f && scale <= 1f) { "scale needs to be in the range 0 < x <= 1f" }
+     }
+--- a/commonMain/dev/chrisbanes/haze/HazeEffectNode.kt
++++ b/commonMain/dev/chrisbanes/haze/HazeEffectNode.kt
+@@ -343,2 +343,6 @@
+
++  override fun onDetach() {
++    blurEffect.cleanup()
++  }
++
+   override fun onObservedReadsChanged() {
+@@ -642,4 +646,3 @@
+    */
+-  @Poko
+-  public class RadialGradient(
++  public data class RadialGradient(
+     public val easing: Easing = EaseIn,
+@@ -742,4 +745,3 @@
+
+-@Poko
+-internal class RenderEffectParams(
++internal data class RenderEffectParams(
+   val blurRadius: Dp,
+@@ -747,2 +749,4 @@
+   val scale: Float,
++  val preserveVisualRadius: Boolean,
++  val density: Float,
+   val contentSize: Size,
+@@ -762,2 +766,3 @@
+   is HazeInputScale.Fixed -> s.scale
++  is HazeInputScale.FixedVisual -> s.scale
+   HazeInputScale.Auto -> {
+@@ -799,2 +804,4 @@
+       scale = inputScale,
++      preserveVisualRadius = this.inputScale is HazeInputScale.FixedVisual,
++      density = requireDensity().density,
+       tints = tints,
+--- a/commonMain/dev/chrisbanes/haze/RenderEffectBlurEffect.kt
++++ b/commonMain/dev/chrisbanes/haze/RenderEffectBlurEffect.kt
+@@ -5,2 +5,3 @@
+
++import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.graphics.Brush
+@@ -11,3 +12,7 @@
+ import androidx.compose.ui.graphics.layer.drawLayer
++import androidx.compose.ui.node.currentValueOf
++import androidx.compose.ui.node.requireDensity
++import androidx.compose.ui.platform.LocalGraphicsContext
+ import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.IntSize
+ import androidx.compose.ui.unit.dp
+@@ -22,5 +27,34 @@
+   private var renderEffect: RenderEffect? = null
++  private var retainedLayer: GraphicsLayer? = null
++  private var lastDensity = Float.NaN
++  private var releaseRetainedLayer: (() -> Unit)? = null
++  private var retainedOffset = Offset.Unspecified
++
++  private fun obtainLayer(size: IntSize, offset: Offset): GraphicsLayer {
++    val layer = retainedLayer
++    if (layer != null && !layer.isReleased && layer.size == size && retainedOffset == offset) {
++      return layer
++    }
++
++    // Skiko can retain the old filter clip when a recorded layer changes bounds.
++    cleanup()
++    retainedOffset = offset
++
++    val context = node.currentValueOf(LocalGraphicsContext)
++    return context.createGraphicsLayer().also { created ->
++      retainedLayer = created
++      releaseRetainedLayer = { context.releaseGraphicsLayer(created) }
++    }
++  }
++
++  override fun cleanup() {
++    releaseRetainedLayer?.invoke()
++    releaseRetainedLayer = null
++    retainedLayer = null
++    retainedOffset = Offset.Unspecified
++    renderEffect = null
++  }
+
+   override fun DrawScope.drawEffect() {
+-    createAndDrawScaledContentLayer(node) { layer ->
++    createAndDrawScaledContentLayer(node, obtainLayer = ::obtainLayer) { layer ->
+       val p = node.progressive
+@@ -47,4 +81,7 @@
+   private fun updateRenderEffectIfDirty(node: HazeEffectNode) {
+-    if (renderEffect == null || node.dirtyTracker.any(DirtyFields.RenderEffectAffectingFlags)) {
++    val density = node.requireDensity().density
++    if (renderEffect == null || lastDensity != density ||
++      node.dirtyTracker.any(DirtyFields.RenderEffectAffectingFlags)) {
+       renderEffect = node.getOrCreateRenderEffect()
++      lastDensity = density
+     }
+--- a/commonMain/dev/chrisbanes/haze/BlurEffect.kt
++++ b/commonMain/dev/chrisbanes/haze/BlurEffect.kt
+@@ -20,4 +20,3 @@
+ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+-import androidx.compose.ui.node.currentValueOf
+-import androidx.compose.ui.platform.LocalGraphicsContext
++import androidx.compose.ui.unit.IntSize
+ import androidx.compose.ui.unit.dp
+@@ -95,7 +94,5 @@
+   clip: Boolean = node.shouldClip(),
+-  releaseLayerOnExit: Boolean = true,
++  obtainLayer: (IntSize, Offset) -> GraphicsLayer,
+   block: DrawScope.(GraphicsLayer) -> Unit,
+ ) {
+-  val graphicsContext = node.currentValueOf(LocalGraphicsContext)
+-
+   val layer = createScaledContentLayer(
+@@ -105,2 +102,3 @@
+     layerOffset = node.layerOffset,
++    obtainLayer = obtainLayer,
+   )
+@@ -118,5 +116,2 @@
+
+-    if (releaseLayerOnExit) {
+-      graphicsContext.releaseGraphicsLayer(layer)
+-    }
+   }
+@@ -129,2 +124,3 @@
+   layerOffset: Offset,
++  obtainLayer: (IntSize, Offset) -> GraphicsLayer,
+ ): GraphicsLayer? {
+@@ -139,4 +135,3 @@
+   // The RenderEffect applied will provide the blurring effect.
+-  val graphicsContext = node.currentValueOf(LocalGraphicsContext)
+-  val layer = graphicsContext.createGraphicsLayer()
++  val layer = obtainLayer(scaledLayerSize, layerOffset)
+
+--- a/skikoMain/dev/chrisbanes/haze/RenderEffect.skiko.kt
++++ b/skikoMain/dev/chrisbanes/haze/RenderEffect.skiko.kt
+@@ -18,4 +18,2 @@
+ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+-import androidx.compose.ui.node.currentValueOf
+-import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.unit.dp
+@@ -35,7 +33,4 @@
+
+-  val compositeShaderBuilder = RuntimeShaderBuilder(RUNTIME_SHADER).apply {
+-    uniform("noiseFactor", params.noiseFactor.coerceIn(0f, 1f))
+-  }
+-
+-  val blurRadiusPx = with(currentValueOf(LocalDensity)) { params.blurRadius.toPx() }
++  val blurRadiusPx = params.blurRadius.value * params.density
++  val kernelScale = if (params.preserveVisualRadius) params.scale else 1f
+
+@@ -46,3 +41,3 @@
+     createBlurImageFilterWithMask(
+-      blurRadiusPx = blurRadiusPx,
++      blurRadiusPx = blurRadiusPx * kernelScale,
+       size = size,
+@@ -52,7 +47,10 @@
+   } else {
+-    createBlurImageFilter(blurRadiusPx, params.blurTileMode.toSkiaTileMode())
+-  }
+-
+-  val noise = when {
+-    progressiveShader != null -> {
++    createBlurImageFilter(blurRadiusPx, params.blurTileMode.toSkiaTileMode(), kernelScale = kernelScale)
++  }
++
++  val noiseFactor = params.noiseFactor.coerceIn(0f, 1f)
++  val textured = if (noiseFactor == 0f) {
++    blur
++  } else {
++    val noise = if (progressiveShader != null) {
+       ImageFilter.makeBlend(
+@@ -63,14 +61,16 @@
+       )
+-    }
+-    else -> {
++    } else {
+       ImageFilter.makeShader(NOISE_SHADER, crop = null)
+     }
+-  }
+-
+-  return ImageFilter
+-    .makeRuntimeShader(
+-      runtimeShaderBuilder = compositeShaderBuilder,
+-      shaderNames = arrayOf("content", "blur", "noise"),
+-      inputs = arrayOf(null, blur, noise),
+-    )
++    RuntimeShaderBuilder(RUNTIME_SHADER).use { builder ->
++      builder.uniform("noiseFactor", noiseFactor)
++      ImageFilter.makeRuntimeShader(
++        runtimeShaderBuilder = builder,
++        shaderNames = arrayOf("content", "blur", "noise"),
++        inputs = arrayOf(null, blur, noise),
++      )
++    }
++  }
++
++  return textured
+     .withTints(params.tints, size, offset, params.tintAlphaModulate, progressiveShader)
+@@ -201,2 +201,3 @@
+   bounds: Rect? = null,
++  kernelScale: Float = 1f,
+ ): ImageFilter {
+@@ -204,4 +205,4 @@
+   return ImageFilter.makeBlur(
+-    sigmaX = sigma,
+-    sigmaY = sigma,
++    sigmaX = sigma * kernelScale,
++    sigmaY = sigma * kernelScale,
+     mode = tileMode,
