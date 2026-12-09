@@ -48,21 +48,34 @@
        tints = tints,
 --- a/commonMain/dev/chrisbanes/haze/RenderEffectBlurEffect.kt
 +++ b/commonMain/dev/chrisbanes/haze/RenderEffectBlurEffect.kt
-@@ -11,2 +11,5 @@
+@@ -5,2 +5,3 @@
+
++import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.graphics.Brush
+@@ -11,3 +12,7 @@
  import androidx.compose.ui.graphics.layer.drawLayer
 +import androidx.compose.ui.node.currentValueOf
 +import androidx.compose.ui.node.requireDensity
 +import androidx.compose.ui.platform.LocalGraphicsContext
  import androidx.compose.ui.unit.Dp
-@@ -22,5 +25,26 @@
++import androidx.compose.ui.unit.IntSize
+ import androidx.compose.ui.unit.dp
+@@ -22,5 +27,34 @@
    private var renderEffect: RenderEffect? = null
 +  private var retainedLayer: GraphicsLayer? = null
 +  private var lastDensity = Float.NaN
 +  private var releaseRetainedLayer: (() -> Unit)? = null
++  private var retainedOffset = Offset.Unspecified
 +
-+  private fun obtainLayer(): GraphicsLayer {
++  private fun obtainLayer(size: IntSize, offset: Offset): GraphicsLayer {
 +    val layer = retainedLayer
-+    if (layer != null && !layer.isReleased) return layer
++    if (layer != null && !layer.isReleased && layer.size == size && retainedOffset == offset) {
++      return layer
++    }
++
++    // Skiko can retain the old filter clip when a recorded layer changes bounds.
++    cleanup()
++    retainedOffset = offset
 +
 +    val context = node.currentValueOf(LocalGraphicsContext)
 +    return context.createGraphicsLayer().also { created ->
@@ -75,6 +88,7 @@
 +    releaseRetainedLayer?.invoke()
 +    releaseRetainedLayer = null
 +    retainedLayer = null
++    retainedOffset = Offset.Unspecified
 +    renderEffect = null
 +  }
 
@@ -82,7 +96,7 @@
 -    createAndDrawScaledContentLayer(node) { layer ->
 +    createAndDrawScaledContentLayer(node, obtainLayer = ::obtainLayer) { layer ->
        val p = node.progressive
-@@ -47,4 +71,7 @@
+@@ -47,4 +81,7 @@
    private fun updateRenderEffectIfDirty(node: HazeEffectNode) {
 -    if (renderEffect == null || node.dirtyTracker.any(DirtyFields.RenderEffectAffectingFlags)) {
 +    val density = node.requireDensity().density
@@ -93,39 +107,40 @@
      }
 --- a/commonMain/dev/chrisbanes/haze/BlurEffect.kt
 +++ b/commonMain/dev/chrisbanes/haze/BlurEffect.kt
-@@ -20,4 +20,2 @@
+@@ -20,4 +20,3 @@
  import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 -import androidx.compose.ui.node.currentValueOf
 -import androidx.compose.ui.platform.LocalGraphicsContext
++import androidx.compose.ui.unit.IntSize
  import androidx.compose.ui.unit.dp
-@@ -95,7 +93,5 @@
+@@ -95,7 +94,5 @@
    clip: Boolean = node.shouldClip(),
 -  releaseLayerOnExit: Boolean = true,
-+  obtainLayer: () -> GraphicsLayer,
++  obtainLayer: (IntSize, Offset) -> GraphicsLayer,
    block: DrawScope.(GraphicsLayer) -> Unit,
  ) {
 -  val graphicsContext = node.currentValueOf(LocalGraphicsContext)
 -
    val layer = createScaledContentLayer(
-@@ -105,2 +101,3 @@
+@@ -105,2 +102,3 @@
      layerOffset = node.layerOffset,
 +    obtainLayer = obtainLayer,
    )
-@@ -118,5 +115,2 @@
+@@ -118,5 +116,2 @@
 
 -    if (releaseLayerOnExit) {
 -      graphicsContext.releaseGraphicsLayer(layer)
 -    }
    }
-@@ -129,2 +123,3 @@
+@@ -129,2 +124,3 @@
    layerOffset: Offset,
-+  obtainLayer: () -> GraphicsLayer,
++  obtainLayer: (IntSize, Offset) -> GraphicsLayer,
  ): GraphicsLayer? {
-@@ -139,4 +134,3 @@
+@@ -139,4 +135,3 @@
    // The RenderEffect applied will provide the blurring effect.
 -  val graphicsContext = node.currentValueOf(LocalGraphicsContext)
 -  val layer = graphicsContext.createGraphicsLayer()
-+  val layer = obtainLayer()
++  val layer = obtainLayer(scaledLayerSize, layerOffset)
 
 --- a/skikoMain/dev/chrisbanes/haze/RenderEffect.skiko.kt
 +++ b/skikoMain/dev/chrisbanes/haze/RenderEffect.skiko.kt
