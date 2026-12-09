@@ -189,6 +189,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -4188,6 +4189,9 @@ internal fun BitChordDesktopApp(
                 overlays.settingsPage == null && !overlays.replay && openedArtist == null && openedCollection == null
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            var floatingMiniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
+            val playerMorphProgress = remember { mutableFloatStateOf(0f) }
+            val selectedPlayerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -4527,6 +4531,8 @@ internal fun BitChordDesktopApp(
                         onToggleMute = playbackEngine::toggleMute,
                         pipOpen = pipOpen,
                         audioOutputOpen = overlays.audioOutputAnchor != null,
+                        morphProgress = { if (!oldTopPlayerEnabled) playerMorphProgress.floatValue else 0f },
+                        onMiniPlayerBoundsChanged = { floatingMiniPlayerBounds = it },
                         shuffle = shuffle,
                         repeatMode = repeatMode,
                         sidePanel = overlays.sidePanel,
@@ -4662,11 +4668,21 @@ internal fun BitChordDesktopApp(
                     val playerSearchBackdrop = remember { HazeState() }
                     val capturePlayerForSearch = playerVisible && overlays.quickSearch &&
                         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.QUICK_SEARCH)
+                    val isCenteredVideo = videoBetaEnabled &&
+                        selectedSong?.isVideo == true &&
+                        selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CENTERED
                     DesktopPlayerSheet(
                         modifier = if (capturePlayerForSearch) Modifier.hazeSource(playerSearchBackdrop) else Modifier,
                         onOpenPip = ::openPip,
-                        dragToDismiss = !videoBetaEnabled || selectedSong?.isVideo != true,
+                        dragToDismiss = !videoBetaEnabled || selectedSong?.isVideo != true || isCenteredVideo,
                         visible = playerVisible,
+                        morphAnchor = if (!oldTopPlayerEnabled) floatingMiniPlayerBounds else null,
+                        morphBackdropColor = if (videoBetaEnabled && selectedSong?.isVideo == true) {
+                            Color.Black
+                        } else {
+                            DesktopTheme.palette.floatingPlayerSurface
+                        },
+                        morphProgressOut = playerMorphProgress,
                         onDismiss = {
                             DesktopWindowMode.exit()
                             overlays.nowPlaying = false
@@ -4813,7 +4829,13 @@ internal fun BitChordDesktopApp(
                         if (playerMenuOpen) {
                             // Where the player's "…" sits: the right column's credits row, at
                             // the right edge of the centred two-column layout.
-                            val columnEdge = if (videoBetaEnabled && current.isVideo && windowWidth >= 560.dp && windowHeight >= 420.dp) {
+                            val columnEdge = if (
+                                videoBetaEnabled &&
+                                current.isVideo &&
+                                selectedPlayerLayout != com.music.bitchord.data.settings.PlayerLayout.CENTERED &&
+                                windowWidth >= 560.dp &&
+                                windowHeight >= 420.dp
+                            ) {
                                 val sidebarWidth = com.music.bitchord.ui.player.desktopVideoSidebarWidth(windowWidth - 56.dp)
                                 windowWidth / 2 - sidebarWidth - 28.dp - 24.dp - 18.dp
                             } else minOf(windowWidth, 1100.dp) / 2 - 47.dp
@@ -6960,6 +6982,8 @@ private fun DesktopBottomChrome(
     onToggleMute: () -> Unit,
     pipOpen: Boolean,
     audioOutputOpen: Boolean,
+    morphProgress: () -> Float = { 0f },
+    onMiniPlayerBoundsChanged: ((Rect) -> Unit)? = null,
     shuffle: Boolean,
     repeatMode: DesktopRepeatMode,
     sidePanel: DesktopSidePanel?,
@@ -6999,6 +7023,8 @@ private fun DesktopBottomChrome(
                 onToggleMute = onToggleMute,
                 pipOpen = pipOpen,
                 audioOutputOpen = audioOutputOpen,
+                morphProgress = morphProgress,
+                onBoundsChanged = onMiniPlayerBoundsChanged,
                 shuffle = shuffle,
                 repeatMode = repeatMode,
                 sidePanel = sidePanel,

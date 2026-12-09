@@ -61,10 +61,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -141,6 +144,8 @@ internal fun DesktopMiniPlayer(
     onToggleMute: () -> Unit = {},
     pipOpen: Boolean = false,
     audioOutputOpen: Boolean = false,
+    morphProgress: () -> Float = { 0f },
+    onBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val dockInteraction = remember { MutableInteractionSource() }
@@ -157,6 +162,23 @@ internal fun DesktopMiniPlayer(
         modifier = Modifier
             .widthIn(max = 760.dp)
             .fillMaxWidth()
+            .then(
+                if (onBoundsChanged != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val bounds = coords.boundsInRoot()
+                        if (!bounds.isEmpty) onBoundsChanged(bounds)
+                    }
+                } else Modifier,
+            )
+            .graphicsLayer {
+                val p = morphProgress().coerceIn(0f, 1f)
+                val fadeT = (p / 0.35f).coerceIn(0f, 1f)
+                alpha = 1f - fadeT
+                translationY = (-14).dp.toPx() * fadeT
+                val liftScale = 1f + 0.025f * fadeT
+                scaleX = liftScale
+                scaleY = liftScale
+            }
             // The shadow precedes clipping so it remains outside the capsule.
             .shadow(16.dp, shape, clip = false,
                 ambientColor = Color.Black.copy(alpha = 0.22f),

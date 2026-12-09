@@ -9,6 +9,13 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.dp
+
+/** Horizontal inset reserved at the top-end of the player sheet for desktop PiP/Fullscreen/caption chrome. */
+val LocalPlayerSheetTopEndInset = compositionLocalOf { 0.dp }
+
+/** Optional callback so a full-bleed video layout can sync auto-hiding with the desktop sheet's top controls. */
+val LocalPlayerSheetChromeVisibility = compositionLocalOf<((Boolean) -> Unit)?> { null }
 
 /**
  * Mobile BitChord's secondary-text chrome: white ink is added to the blurred
