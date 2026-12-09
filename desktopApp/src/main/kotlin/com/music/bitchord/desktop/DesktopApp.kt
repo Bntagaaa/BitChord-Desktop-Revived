@@ -4595,10 +4595,15 @@ internal fun BitChordDesktopApp(
                     }
                 },
                 overlay = {
+                    val playerVisible = overlays.nowPlaying && selectedSong != null
+                    val playerSearchBackdrop = remember { HazeState() }
+                    val capturePlayerForSearch = playerVisible && overlays.quickSearch &&
+                        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.QUICK_SEARCH)
                     DesktopPlayerSheet(
+                        modifier = if (capturePlayerForSearch) Modifier.hazeSource(playerSearchBackdrop) else Modifier,
                         onOpenPip = ::openPip,
                         dragToDismiss = !videoBetaEnabled || selectedSong?.isVideo != true,
-                        visible = overlays.nowPlaying && selectedSong != null,
+                        visible = playerVisible,
                         onDismiss = {
                             DesktopWindowMode.exit()
                             overlays.nowPlaying = false
@@ -4979,13 +4984,16 @@ internal fun BitChordDesktopApp(
                         DesktopKeyboardShortcutsModal(onDismiss = { overlays.shortcuts = false })
                     }
                     if (overlays.quickSearch) {
-                        DesktopQuickSearch(
-                            controller = quickSearchState,
-                            focusRequester = quickSearchFocusRequester,
-                            onSelect = { selectQuickSearchResult(it, keepOpen = false) },
-                            onSearchAll = ::openQuickSearchInFullSearch,
-                            onDismiss = ::dismissQuickSearch,
-                        )
+                        val backdrop = if (playerVisible) playerSearchBackdrop else LocalDesktopHaze.current
+                        CompositionLocalProvider(LocalDesktopHaze provides backdrop) {
+                            DesktopQuickSearch(
+                                controller = quickSearchState,
+                                focusRequester = quickSearchFocusRequester,
+                                onSelect = { selectQuickSearchResult(it, keepOpen = false) },
+                                onSearchAll = ::openQuickSearchInFullSearch,
+                                onDismiss = ::dismissQuickSearch,
+                            )
+                        }
                     }
                     if (showFirstLaunchWelcome) {
                         DesktopWelcomeScreen(

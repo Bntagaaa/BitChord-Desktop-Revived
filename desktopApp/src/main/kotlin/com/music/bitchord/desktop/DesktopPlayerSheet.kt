@@ -55,6 +55,7 @@ internal fun DesktopPlayerSheet(
     onDismiss: () -> Unit,
     dragToDismiss: Boolean = true,
     onOpenPip: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     content: @Composable BoxScope.(windowWidth: Dp, windowHeight: Dp) -> Unit,
 ) {
     // Mounted while it animates out, so the slide down is seen.
@@ -86,6 +87,7 @@ internal fun DesktopPlayerSheet(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { translationY = offset.value }
+                .then(modifier)
                 .draggable(
                     enabled = dragToDismiss,
                     state = dragState,
