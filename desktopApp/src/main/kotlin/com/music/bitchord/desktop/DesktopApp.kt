@@ -212,8 +212,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
@@ -6988,6 +6990,7 @@ internal fun DesktopFrame(
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
+    val reduceDynamicBlur by DesktopPlayerSettings.reduceDynamicBlur.collectAsState()
     val placement by DesktopWindowMode.placement.collectAsState()
     val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
     val integratedCaptionActive = DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(
@@ -7035,13 +7038,18 @@ internal fun DesktopFrame(
                             .fillMaxSize()
                             .graphicsLayer {
                                 val p = playerMorphProgress().coerceIn(0f, 1f)
-                                if (p > 0.0005f) {
-                                    val depthScale = 1f - 0.035f * p
-                                    scaleX = depthScale
-                                    scaleY = depthScale
+                                if (p in 0.001f..0.995f) {
+                                    val geom = desktopPlayerCinemaGeometry(p)
+                                    scaleX = geom.appScale
+                                    scaleY = geom.appScale
+                                    renderEffect = if (!reduceDynamicBlur && p in 0.02f..0.98f) {
+                                        val blurPx = geom.appBlurDp.dp.toPx()
+                                        if (blurPx > 0.5f) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
+                                    } else null
                                 } else {
                                     scaleX = 1f
                                     scaleY = 1f
+                                    renderEffect = null
                                 }
                             },
                     ) {

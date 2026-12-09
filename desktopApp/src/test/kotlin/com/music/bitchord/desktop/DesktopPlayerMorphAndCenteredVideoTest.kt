@@ -35,36 +35,27 @@ import kotlin.test.assertTrue
 class DesktopPlayerMorphAndCenteredVideoTest {
 
     @Test
-    fun morphGeometryInterpolatesFromMiniPlayerPillToFullWindow() {
-        val anchor = Rect(left = 260f, top = 720f, right = 1020f, bottom = 778f)
-        val start = desktopPlayerMorphGeometry(anchor, windowWidthPx = 1280f, windowHeightPx = 800f, progress = 0f)
-        assertEquals(260f, start.leftPx, 0.01f)
-        assertEquals(720f, start.topPx, 0.01f)
-        assertEquals(760f, start.widthPx, 0.01f)
-        assertEquals(58f, start.heightPx, 0.01f)
-        assertEquals(29f, start.cornerRadiusPx, 0.01f)
-        assertEquals(0f, start.contentAlpha, 0.01f)
-        assertEquals(0f, start.containerAlpha, 0.01f)
+    fun cinemaDissolveGeometryInterpolatesBackdropScaleAppBlurAndAlpha() {
+        val start = desktopPlayerCinemaGeometry(progress = 0f)
+        assertEquals(0f, start.sheetAlpha, 0.01f)
+        assertEquals(0f, start.scrimAlpha, 0.01f)
+        assertEquals(1.07f, start.backdropScale, 0.01f)
+        assertEquals(1.0f, start.appScale, 0.01f)
+        assertEquals(0f, start.appBlurDp, 0.01f)
 
-        val mid = desktopPlayerMorphGeometry(anchor, windowWidthPx = 1280f, windowHeightPx = 800f, progress = 0.5f)
-        assertEquals(130f, mid.leftPx, 0.01f)
-        assertEquals(360f, mid.topPx, 0.01f)
-        assertEquals(1020f, mid.widthPx, 0.01f)
-        assertEquals(429f, mid.heightPx, 0.01f)
-        assertTrue(mid.cornerRadiusPx in 19f..20f)
-        assertTrue(mid.contentScale in 0.85f..0.95f)
-        assertEquals(1f, mid.contentAlpha, 0.01f)
-        assertEquals(1f, mid.containerAlpha, 0.01f)
+        val mid = desktopPlayerCinemaGeometry(progress = 0.5f)
+        assertTrue(mid.sheetAlpha in 0.7f..0.8f)
+        assertEquals(0.28f, mid.scrimAlpha, 0.01f)
+        assertTrue(mid.backdropScale in 1.005f..1.03f)
+        assertEquals(1.01f, mid.appScale, 0.005f)
+        assertEquals(5f, mid.appBlurDp, 0.01f)
 
-        val end = desktopPlayerMorphGeometry(anchor, windowWidthPx = 1280f, windowHeightPx = 800f, progress = 1f)
-        assertEquals(0f, end.leftPx, 0.01f)
-        assertEquals(0f, end.topPx, 0.01f)
-        assertEquals(1280f, end.widthPx, 0.01f)
-        assertEquals(800f, end.heightPx, 0.01f)
-        assertEquals(0f, end.cornerRadiusPx, 0.01f)
-        assertEquals(1f, end.contentScale, 0.01f)
-        assertEquals(1f, end.contentAlpha, 0.01f)
-        assertEquals(1f, end.containerAlpha, 0.01f)
+        val end = desktopPlayerCinemaGeometry(progress = 1f)
+        assertEquals(1f, end.sheetAlpha, 0.01f)
+        assertEquals(0.56f, end.scrimAlpha, 0.01f)
+        assertEquals(1f, end.backdropScale, 0.01f)
+        assertEquals(1.02f, end.appScale, 0.005f)
+        assertEquals(10f, end.appBlurDp, 0.01f)
     }
 
     @Test

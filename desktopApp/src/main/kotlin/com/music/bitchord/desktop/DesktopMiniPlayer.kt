@@ -172,11 +172,9 @@ internal fun DesktopMiniPlayer(
             )
             .graphicsLayer {
                 val p = morphProgress().coerceIn(0f, 1f)
-                val fadeT = (p / 0.22f).coerceIn(0f, 1f)
+                val fadeT = (p / 0.35f).coerceIn(0f, 1f)
                 alpha = 1f - fadeT
-                val liftScale = 1f + 0.03f * fadeT
-                scaleX = liftScale
-                scaleY = liftScale
+                translationY = 8.dp.toPx() * fadeT
             }
             // The shadow precedes clipping so it remains outside the capsule.
             .shadow(16.dp, shape, clip = false,

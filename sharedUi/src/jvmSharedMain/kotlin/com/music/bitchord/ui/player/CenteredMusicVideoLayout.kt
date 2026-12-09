@@ -309,6 +309,7 @@ internal fun CenteredMusicVideoLayout(
     ) { if (it) 1f else 0f }
 
     val topEndInset = LocalPlayerSheetTopEndInset.current
+    val cinemaReveal = LocalPlayerCinemaReveal.current
 
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         SubcomposeLayout(
@@ -353,7 +354,14 @@ internal fun CenteredMusicVideoLayout(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = backdropAlpha },
+                            .graphicsLayer {
+                                val r = cinemaReveal().coerceIn(0f, 1f)
+                                val easeOut = 1f - (1f - r) * (1f - r) * (1f - r)
+                                val s = lerpFloat(1.07f, 1f, easeOut)
+                                scaleX = s
+                                scaleY = s
+                                alpha = backdropAlpha
+                            },
                     ) {
                         background(Modifier.fillMaxSize())
                     }
@@ -442,7 +450,14 @@ internal fun CenteredMusicVideoLayout(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
+                        .graphicsLayer {
+                            val r = cinemaReveal().coerceIn(0f, 1f)
+                            val ctrlT = ((r - 0.14f) / 0.70f).coerceIn(0f, 1f)
+                            val easeOut = 1f - (1f - ctrlT) * (1f - ctrlT) * (1f - ctrlT)
+                            val baseAlpha = if (inVideoFullBleed) controlsAlpha else 1f
+                            alpha = baseAlpha * easeOut
+                            translationY = lerpFloat(14.dp.toPx(), 0f, easeOut)
+                        }
                         .testTag(if (videoActive) "centered-video-controls" else "centered-stack-controls"),
                 ) {
                     header(compact, pane != PlayerPane.Queue)
@@ -513,6 +528,21 @@ internal fun CenteredMusicVideoLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            val r = cinemaReveal().coerceIn(0f, 1f)
+                            if (r < 0.999f) {
+                                val mediaT = ((r - 0.05f) / 0.78f).coerceIn(0f, 1f)
+                                val easeOut = 1f - (1f - mediaT) * (1f - mediaT) * (1f - mediaT)
+                                val s = lerpFloat(0.89f, 1f, easeOut)
+                                scaleX = s
+                                scaleY = s
+                                alpha = easeOut
+                            } else {
+                                scaleX = 1f
+                                scaleY = 1f
+                                alpha = 1f
+                            }
+                        }
                         .clip(mediaShape)
                         .background(if (videoFraction > 0.01f) Color.Black.copy(alpha = videoFraction) else Color.Transparent)
                         .then(
@@ -632,7 +662,13 @@ internal fun CenteredMusicVideoLayout(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = paneFraction }
+                        .graphicsLayer {
+                            val r = cinemaReveal().coerceIn(0f, 1f)
+                            val paneT = ((r - 0.20f) / 0.72f).coerceIn(0f, 1f)
+                            val easeOut = 1f - (1f - paneT) * (1f - paneT) * (1f - paneT)
+                            alpha = paneFraction * easeOut
+                            translationY = lerpFloat(14.dp.toPx(), 0f, easeOut)
+                        }
                         .vibrantDiscChrome(
                             pane == PlayerPane.Lyrics && desktopVibrantChromeEnabled(LocalPlayerChrome.current),
                         ),
