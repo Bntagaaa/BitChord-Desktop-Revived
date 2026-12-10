@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -31,10 +32,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -235,6 +239,7 @@ private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
 @Composable
 internal fun CenteredMusicVideoLayout(
     videoActive: Boolean,
+    videoRendered: Boolean = true,
     pane: PlayerPane,
     isPlaying: Boolean,
     reduceMotion: Boolean,
@@ -263,7 +268,9 @@ internal fun CenteredMusicVideoLayout(
 
     var controlsShown by remember { mutableStateOf(true) }
     var touches by remember { mutableIntStateOf(0) }
-    val inVideoFullBleed = videoActive && pane == PlayerPane.Main
+    val videoReady = videoActive && videoRendered
+    val videoLoading = videoActive && !videoRendered
+    val inVideoFullBleed = videoReady && pane == PlayerPane.Main
 
     LaunchedEffect(inVideoFullBleed) {
         if (!inVideoFullBleed) controlsShown = true
@@ -290,6 +297,12 @@ internal fun CenteredMusicVideoLayout(
         label = "centeredVideoControlsAlpha",
     )
 
+    val artworkBlurRadius by animateDpAsState(
+        targetValue = if (videoLoading) 18.dp else 0.dp,
+        animationSpec = if (reduceMotion) snap() else tween(240),
+        label = "centeredVideoArtworkBlur",
+    )
+
     val panelTransition = updateTransition(pane, label = "centeredVideoPaneTransition")
     val paneFraction by panelTransition.animateFloat(
         transitionSpec = {
@@ -299,7 +312,7 @@ internal fun CenteredMusicVideoLayout(
         label = "centeredVideoPaneFraction",
     ) { if (it == PlayerPane.Main) 0f else 1f }
 
-    val videoTransition = updateTransition(videoActive, label = "centeredAudioVideoTransition")
+    val videoTransition = updateTransition(videoReady, label = "centeredAudioVideoTransition")
     val videoFraction by videoTransition.animateFloat(
         transitionSpec = {
             if (reduceMotion) snap()
@@ -328,7 +341,7 @@ internal fun CenteredMusicVideoLayout(
                         }
                     }
                 }
-                .testTag(if (videoActive) "centered-video-layout" else "centered-landscape-columns"),
+                .testTag(if (videoReady) "centered-video-layout" else "centered-landscape-columns"),
         ) { constraints ->
             val width = constraints.maxWidth
             val height = constraints.maxHeight
@@ -364,7 +377,7 @@ internal fun CenteredMusicVideoLayout(
                 Box(
                     Modifier
                         .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
-                        .testTag(if (videoActive) "centered-video-bottom-left" else "centered-bottom-left"),
+                        .testTag(if (videoReady) "centered-video-bottom-left" else "centered-bottom-left"),
                 ) {
                     BottomGlyph(
                         icon = BitChordIcons.LyricsQuote,
@@ -382,7 +395,7 @@ internal fun CenteredMusicVideoLayout(
                 Row(
                     modifier = Modifier
                         .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
-                        .testTag(if (videoActive) "centered-video-bottom-right" else "centered-bottom-right"),
+                        .testTag(if (videoReady) "centered-video-bottom-right" else "centered-bottom-right"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -443,7 +456,7 @@ internal fun CenteredMusicVideoLayout(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
-                        .testTag(if (videoActive) "centered-video-controls" else "centered-stack-controls"),
+                        .testTag(if (videoReady) "centered-video-controls" else "centered-stack-controls"),
                 ) {
                     header(compact, pane != PlayerPane.Queue)
                     Spacer(Modifier.height(controlGap.toDp()))
@@ -525,7 +538,7 @@ internal fun CenteredMusicVideoLayout(
                             } else Modifier,
                         )
                         .then(
-                            if (videoActive) {
+                            if (videoReady) {
                                 Modifier.clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -539,24 +552,45 @@ internal fun CenteredMusicVideoLayout(
                                 }
                             } else Modifier,
                         )
-                        .testTag(if (videoActive) "centered-video-stage" else "landscape-artwork"),
+                        .testTag(if (videoReady) "centered-video-stage" else "landscape-artwork"),
                 ) {
-                    if (artworkContentAlpha > 0.001f) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { alpha = artworkContentAlpha },
-                        ) {
-                            artwork(Modifier.fillMaxSize())
-                        }
-                    }
                     if (videoActive || videoFraction > 0.001f) {
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = videoContentAlpha },
+                                .graphicsLayer { alpha = if (videoLoading) 0.01f else videoContentAlpha },
                             content = video,
                         )
+                    }
+                    if (artworkContentAlpha > 0.001f) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = artworkContentAlpha }
+                                .then(if (artworkBlurRadius > 0.dp) Modifier.blur(artworkBlurRadius) else Modifier),
+                        ) {
+                            artwork(Modifier.fillMaxSize())
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = videoLoading,
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(180)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.24f))
+                                .testTag("centered-video-loading"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
                     }
                 }
             }.single().measure(Constraints.fixed(geom.videoWidth, geom.videoHeight))
@@ -666,8 +700,8 @@ internal fun CenteredMusicVideoLayout(
                                     .fillMaxSize()
                                     .testTag(
                                         when {
-                                            videoActive && shown == PlayerPane.Lyrics -> "centered-video-lyrics-pane"
-                                            videoActive && shown == PlayerPane.Queue -> "centered-video-queue-pane"
+                                            videoReady && shown == PlayerPane.Lyrics -> "centered-video-lyrics-pane"
+                                            videoReady && shown == PlayerPane.Queue -> "centered-video-queue-pane"
                                             shown == PlayerPane.Lyrics -> "landscape-lyrics-body"
                                             else -> "landscape-other-pane"
                                         },

@@ -2307,6 +2307,7 @@ fun NowPlayingScreen(
                     PlayerLayout.CENTERED -> if (desktopVideoFullscreen != null && windowWidth >= 560.dp && windowHeight >= 420.dp) {
                         CenteredMusicVideoLayout(
                             videoActive = centeredDesktopVideo,
+                            videoRendered = videoRendered,
                             pane = activePane,
                             isPlaying = isPlaying,
                             reduceMotion = reducePlayerMotion,
@@ -2322,7 +2323,6 @@ fun NowPlayingScreen(
                             artwork = landscapeArtworkSlot,
                             video = {
                                 if (centeredDesktopVideo) {
-                                    if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                     MusicVideoSurface(
                                         videoId = song.videoId,
                                         modifier = Modifier.fillMaxSize(),
