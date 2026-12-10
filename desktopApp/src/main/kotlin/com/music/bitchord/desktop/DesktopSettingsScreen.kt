@@ -304,9 +304,22 @@ internal fun DesktopSettingsScreen(
 
     sections.section(PLAYBACK) {
         val output by DesktopAudioDevices.selected.collectAsState()
+        val outputMode by DesktopAudioOutputSettings.mode.collectAsState()
+        val bitPerfect by DesktopAudioOutputSettings.bitPerfect.collectAsState()
+        val lockVolume by DesktopAudioOutputSettings.lockVolume.collectAsState()
+        val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
         val eqOn by DesktopEqualizerSettings.enabled.collectAsState()
-        row(OUTPUT_PRECISION.title, "Playing at $outputSummary", "PCM float bit-perfect lossless $outputSummary", icon = true) {
-            DesktopSettingsControl(OUTPUT_PRECISION.title, "Playing at $outputSummary", icon = DesktopIcons.Audio.GraphicEq) {
+        val bitPerfectBypass = DesktopPlatform.isWindows &&
+            outputMode.isExclusiveHardware &&
+            bitPerfect &&
+            !activeOutput.isFallbackToShared
+        val precisionSubtitle = if (DesktopPlatform.isWindows && outputMode.isExclusiveHardware) {
+            "Managed natively by ${outputMode.displayName()} (${activeOutput.shortSummary()})"
+        } else {
+            "Playing at $outputSummary"
+        }
+        row(OUTPUT_PRECISION.title, precisionSubtitle, "PCM float bit-perfect lossless $outputSummary", icon = true) {
+            DesktopSettingsControl(OUTPUT_PRECISION.title, precisionSubtitle, icon = DesktopIcons.Audio.GraphicEq) {
                 DesktopSettingsSegmentedControl(
                     outputOptions.keys.toList(),
                     outputPrecision,
@@ -315,20 +328,60 @@ internal fun DesktopSettingsScreen(
                 )
             }
         }
+        val selectedDeviceLabel = when {
+            DesktopPlatform.isWindows && outputMode == DesktopOutputMode.ASIO ->
+                "${outputMode.displayName()} · ${DesktopAudioOutputSettings.selectedAsioLabel()}"
+            DesktopPlatform.isWindows ->
+                "${outputMode.displayName()} · ${DesktopAudioDevices.label(output)}"
+            else -> DesktopAudioDevices.label(output)
+        }
         choice(
             AUDIO_OUTPUT.title,
-            DesktopAudioDevices.label(output),
-            "output device system default speakers headphones sound card advanced",
+            selectedDeviceLabel,
+            "output device system default speakers headphones sound card advanced WASAPI exclusive ASIO bit-perfect",
             icon = DesktopIcons.Audio.Speaker,
+            subtitle = when {
+                activeOutput.isFallbackToShared ->
+                    "Using Shared fallback (${activeOutput.fallbackReason ?: "exclusive device unavailable"})"
+                DesktopPlatform.isWindows && activeOutput.isHardwareOpen && activeOutput.effectiveMode.isExclusiveHardware ->
+                    activeOutput.shortSummary()
+                DesktopPlatform.isWindows && outputMode.isExclusiveHardware ->
+                    "${outputMode.displayName()} (opens on playback)"
+                else -> null
+            },
         ) {
             onOpenPage(AUDIO_OUTPUT)
         }
+        if (DesktopPlatform.isWindows) {
+            toggle(
+                DesktopStrings["d_bit_perfect_mode", "Bit-perfect mode"],
+                if (bitPerfectBypass) {
+                    "Active — Equalizer, Spatial audio, Skip silence, Playback speed, Crossfade, and Automix are bypassed"
+                } else {
+                    "Bypass in-app DSP whenever WASAPI Exclusive or ASIO is playing"
+                },
+                bitPerfect,
+                DesktopAudioOutputSettings::setBitPerfect,
+                icon = DesktopIcons.Audio.HighQuality,
+            )
+            toggle(
+                DesktopStrings["d_lock_exclusive_volume", "Lock volume at 100%"],
+                if (activeOutput.lockVolumeActive) {
+                    "Active — sending unscaled unity gain to DAC"
+                } else {
+                    "Fix app volume at 100% in Exclusive and ASIO modes"
+                },
+                lockVolume,
+                DesktopAudioOutputSettings::setLockVolume,
+                icon = DesktopIcons.Settings.Lock,
+            )
+        }
         toggle(
             DesktopStrings["automix", "Automix [BETA]"],
-            if (automix) {
-                "Calculates timing and blends transitions from the tracks"
-            } else {
-                "Automatically calculates transition timing without a slider"
+            when {
+                bitPerfectBypass -> "Bypassed in Bit-perfect mode"
+                automix -> "Calculates timing and blends transitions from the tracks"
+                else -> "Automatically calculates transition timing without a slider"
             },
             automix,
             onAutomixChange,
@@ -336,7 +389,11 @@ internal fun DesktopSettingsScreen(
         )
         if (automix) {
             val title = DesktopStrings["automix_duration", "Automix duration"]
-            val description = "How long the two songs play together"
+            val description = if (bitPerfectBypass) {
+                "Bypassed in Bit-perfect mode"
+            } else {
+                "How long the two songs play together"
+            }
             row(title, description, "Adaptive 8 Bars 16 Bars longer overlaps") {
                 DesktopSettingsControl(title, description) {
                     DesktopSettingsSegmentedControl(DesktopAutomixDuration.entries, automixDuration, { it.optionLabel }, onAutomixDurationChange)
@@ -345,8 +402,8 @@ internal fun DesktopSettingsScreen(
             }
         } else {
             val title = DesktopStrings["crossfade", "Crossfade"]
-            row(title, "Fade transitions between songs") {
-                DesktopSettingsControl(title, if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s") {
+            row(title, if (bitPerfectBypass) "Bypassed in Bit-perfect mode" else "Fade transitions between songs") {
+                DesktopSettingsControl(title, if (bitPerfectBypass) "Bypassed" else if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s") {
                     DesktopBareSlider(crossfadeSeconds.toFloat(), { onCrossfadeSecondsChange(it.toInt()) }, valueRange = 0f..12f, steps = 11)
                 }
             }
@@ -380,7 +437,11 @@ internal fun DesktopSettingsScreen(
         ) { onOpenPage(AUTOMIX_PERFORMANCE) }
         toggle(
             DesktopStrings["skip_silence", "Skip silence"],
-            DesktopStrings["d_shorten_long_gaps_rather_than_playing_them_out", "Shorten long gaps rather than playing them out"],
+            if (bitPerfectBypass) {
+                "Bypassed in Bit-perfect mode"
+            } else {
+                DesktopStrings["d_shorten_long_gaps_rather_than_playing_them_out", "Shorten long gaps rather than playing them out"]
+            },
             skipSilence,
             onSkipSilenceChange,
             icon = DesktopIcons.Audio.VolumeOff,
@@ -396,18 +457,30 @@ internal fun DesktopSettingsScreen(
         ) { onSleepTimerCycle() }
         toggle(
             DesktopStrings["spatial_audio", "Spatial audio"],
-            DesktopStrings["spatial_audio_subtitle", "Widens stereo tracks for a more immersive feel"],
+            if (bitPerfectBypass) {
+                "Bypassed in Bit-perfect mode"
+            } else {
+                DesktopStrings["spatial_audio_subtitle", "Widens stereo tracks for a more immersive feel"]
+            },
             spatialAudio,
             onSpatialAudioChange,
             icon = DesktopIcons.Audio.Speaker,
         )
-        val equalizerDetail = DesktopStrings["equalizer_subtitle", "Tone, seven bands and balance"]
+        val equalizerDetail = if (bitPerfectBypass) {
+            "Bypassed in Bit-perfect mode"
+        } else {
+            DesktopStrings["equalizer_subtitle", "Tone, seven bands and balance"]
+        }
         row(EQUALIZER.title, equalizerDetail, "bass treble frequency presets manual dynamic width reset gain EQ", icon = true) {
             DesktopSettingsRow(
                 EQUALIZER.title,
                 equalizerDetail,
                 icon = DesktopIcons.Settings.Sliders,
-                value = if (eqOn) "On" else "Off",
+                value = when {
+                    bitPerfectBypass && eqOn -> "Bypassed"
+                    eqOn -> "On"
+                    else -> "Off"
+                },
                 onClick = { onOpenPage(EQUALIZER) },
             )
         }
@@ -432,7 +505,7 @@ internal fun DesktopSettingsScreen(
         iconRow(
             DesktopIcons.Settings.Tune,
             DesktopStrings["d_playback_speed", "Playback speed"],
-            "${"%.2f".format(playbackSpeed)}×",
+            if (bitPerfectBypass) "1.00× (Bypassed in Bit-perfect mode)" else "${"%.2f".format(playbackSpeed)}×",
         ) {
             val next = when {
                 playbackSpeed < 0.76f -> 1.0f

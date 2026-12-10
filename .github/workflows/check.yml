@@ -195,11 +195,16 @@ jobs:
         shell: pwsh
         run: ./desktopApp/packaging/tests/windows-automix-check.ps1
 
-      - name: The analyser is in the jar
+      - name: Windows packaged Exclusive/ASIO JNI and dependency regression
+        shell: pwsh
+        run: ./desktopApp/packaging/tests/windows-audio-check.ps1
+
+      - name: The analyser and audio natives are in the jar
         shell: bash
         run: |
           jar=$(ls desktopApp/build/compose/binaries/main/app/BitChord/app/desktopApp*.jar)
           jar tf "$jar" | grep -q 'native/bitchord_analysis.dll'
+          jar tf "$jar" | grep -q 'native/bitchord_audio.dll'
           if jar tf "$jar" | grep -E '^models/.*\.onnx$'; then
             exit 1
           fi

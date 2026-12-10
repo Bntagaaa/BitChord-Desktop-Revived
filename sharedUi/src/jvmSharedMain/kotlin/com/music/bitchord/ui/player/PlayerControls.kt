@@ -416,6 +416,7 @@ internal fun SleeveNerdStats(song: Song, modifier: Modifier = Modifier) {
     val inParty by remember {
         PlayerPlatform.host.party.map { it.inParty }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = PlayerPlatform.host.party.value.inParty)
+    val outputFormat by PlayerPlatform.host.outputFormat.collectAsStateWithLifecycle()
     // A plain white line reads fine over the usual dark tile, but a light
     // stretch of an animated cover — sky, snow, a pale sleeve — washes it out
     // entirely. The shadow costs nothing on a dark background and is what
@@ -431,7 +432,15 @@ internal fun SleeveNerdStats(song: Song, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier,
     ) {
-        nerdStats?.describe()?.let { stats ->
+        val baseStats = nerdStats?.describe()
+        val combinedStats = when {
+            baseStats != null && outputFormat.hardwarePath.isNotBlank() ->
+                "$baseStats → ${outputFormat.hardwarePath}"
+            baseStats != null -> baseStats
+            outputFormat.hardwarePath.isNotBlank() -> outputFormat.hardwarePath
+            else -> null
+        }
+        combinedStats?.let { stats ->
             Text(
                 text = stats,
                 style = nerdStyle,

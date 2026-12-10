@@ -242,6 +242,9 @@ val analysisNativeDir = layout.buildDirectory.dir("native/$targetOs")
 /** The tiny Windows frame bridge is independent of the optional analyser and SMTC libraries. */
 val windowNativeDir = layout.buildDirectory.dir("native-window/$targetOs")
 
+/** Native WASAPI Exclusive & Steinberg ASIO output engine (`bitchord_audio.dll`). */
+val audioNativeDir = layout.buildDirectory.dir("native-audio/$targetOs")
+
 /**
  * Whether this build is producing the analyser for a platform that is not the one running the
  * build.
@@ -430,13 +433,70 @@ val buildWindowNative by tasks.registering {
     }
 }
 
+val buildAudioNative by tasks.registering {
+    val cmakeSource = project.file("native/audio")
+    val outputDir = audioNativeDir.get().asFile
+    val crossing = crossBuildingForWindows
+    val toolchain = project.file("native/mingw-w64.cmake")
+    inputs.dir(cmakeSource)
+    inputs.property("target", targetOs)
+    outputs.dir(outputDir)
+    onlyIf {
+        if (targetOs != "windows") return@onlyIf false
+        val cmake = findOnPath("cmake")
+        val compiler = findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
+        val ninja = findOnPath("ninja")
+        if (cmake == null || compiler == null || ninja == null) {
+            logger.lifecycle(
+                "cmake, Ninja, or a MinGW C++ compiler is unavailable — WASAPI Exclusive / ASIO " +
+                    "playback will fall back to Shared mode.",
+            )
+        }
+        cmake != null && compiler != null && ninja != null
+    }
+    doLast {
+        val javaHome = System.getProperty("java.home")
+        val compiler = findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
+            ?: error("MinGW C++ compiler disappeared while building the Windows audio engine")
+        val ninja = findOnPath("ninja")
+            ?: error("Ninja disappeared while building the Windows audio engine")
+        providers.exec {
+            commandLine(
+                buildList {
+                    addAll(
+                        listOf(
+                            cmakeBinary(),
+                            "-S", cmakeSource.absolutePath,
+                            "-B", outputDir.absolutePath,
+                            "-G", "Ninja",
+                            "-DCMAKE_MAKE_PROGRAM=${ninja.absolutePath}",
+                            "-DCMAKE_CXX_COMPILER=${compiler.absolutePath}",
+                            "-DCMAKE_BUILD_TYPE=Release",
+                        ),
+                    )
+                    if (crossing) add("-DCMAKE_TOOLCHAIN_FILE=${toolchain.absolutePath}")
+                },
+            )
+            environment("JAVA_HOME", javaHome)
+        }.result.get().assertNormalExitValue()
+        providers.exec {
+            commandLine(cmakeBinary(), "--build", outputDir.absolutePath, "-j", "4")
+            environment("JAVA_HOME", javaHome)
+        }.result.get().assertNormalExitValue()
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(buildAnalysisNative, buildWindowNative)
+    dependsOn(buildAnalysisNative, buildWindowNative, buildAudioNative)
     from(analysisNativeDir) {
         include("*.so", "*.dll", "*.dylib")
         into("native")
     }
     from(windowNativeDir) {
+        include("*.dll")
+        into("native")
+    }
+    from(audioNativeDir) {
         include("*.dll")
         into("native")
     }
@@ -555,9 +615,12 @@ val windowsPortableAssemble by tasks.registering {
         check(problems.isEmpty()) { "windowsPortable: " + problems.joinToString("; ") }
 
         val analyser = File(analysisNativeDir.get().asFile, "bitchord_analysis.dll").isFile
+        val exclusiveAudio = File(audioNativeDir.get().asFile, "bitchord_audio.dll").isFile
         logger.lifecycle(
-            if (analyser) {
-                "windowsPortable: verified — Compose runtime, Windows renderer, Windows FFmpeg, Automix analyser."
+            if (analyser && exclusiveAudio) {
+                "windowsPortable: verified — Compose runtime, Windows renderer, Windows FFmpeg, Automix analyser, Exclusive/ASIO audio."
+            } else if (analyser) {
+                "windowsPortable: verified — Compose runtime, Windows renderer, Windows FFmpeg, Automix analyser (no bitchord_audio.dll)."
             } else {
                 "windowsPortable: verified, but no bitchord_analysis.dll — Automix will not run in this archive. " +
                     "Rebuild with: nix-shell -p cmake pkgsCross.mingwW64.buildPackages.gcc"

@@ -60,16 +60,71 @@ internal fun blendElapsedUs(samples: Long, channels: Int, sampleRate: Int): Long
     return (samples / channels) * 1_000_000L / sampleRate
 }
 
+/**
+ * Remixes interleaved float32 PCM between decoded [inChannels] and hardware [outChannels].
+ * Returns [samples] and [sampleCount] untouched when channel counts already match.
+ */
+internal fun remixInterleavedChannels(
+    samples: FloatArray,
+    sampleCount: Int,
+    inChannels: Int,
+    outChannels: Int,
+    scratch: FloatArray,
+): Pair<FloatArray, Int> {
+    if (sampleCount <= 0 || inChannels <= 0 || outChannels <= 0 || inChannels == outChannels) {
+        return samples to sampleCount
+    }
+    val frames = sampleCount / inChannels
+    if (frames <= 0) return samples to 0
+    val needed = frames * outChannels
+    val dst = if (scratch.size >= needed) scratch else FloatArray(needed)
+
+    if (outChannels == 1) {
+        val scale = 1f / inChannels
+        for (f in 0 until frames) {
+            val base = f * inChannels
+            var sum = 0f
+            for (c in 0 until inChannels) sum += samples[base + c]
+            dst[f] = sum * scale
+        }
+    } else if (inChannels == 1) {
+        for (f in 0 until frames) {
+            val mono = samples[f]
+            val outBase = f * outChannels
+            dst[outBase] = mono
+            dst[outBase + 1] = mono
+            for (c in 2 until outChannels) dst[outBase + c] = 0f
+        }
+    } else {
+        val copyCount = minOf(inChannels, outChannels)
+        for (f in 0 until frames) {
+            val inBase = f * inChannels
+            val outBase = f * outChannels
+            for (c in 0 until copyCount) dst[outBase + c] = samples[inBase + c]
+            for (c in copyCount until outChannels) dst[outBase + c] = 0f
+        }
+    }
+    return dst to needed
+}
+
 class DesktopPlaybackEngine internal constructor(
     private val onEnded: () -> Unit,
     private val onCrossfaded: (Song) -> Unit,
     private val sink: DesktopAudioOutput,
     private val analysisSource: ((String) -> TrackAnalysis)? = null,
     private val sourceTimeoutMs: Long = 28_000L,
+    private val onNotice: (String) -> Unit = {},
     private val resolveSource: suspend (Song, String, String?, Boolean) -> Result<DesktopLiveResolution>,
 ) {
-    constructor(onEnded: () -> Unit, onCrossfaded: (Song) -> Unit = {}) : this(
-        onEnded, onCrossfaded, DesktopAudioSink(),
+    constructor(
+        onEnded: () -> Unit,
+        onCrossfaded: (Song) -> Unit = {},
+        onNotice: (String) -> Unit = { DesktopPlayerHost.showMessage(it) },
+    ) : this(
+        onEnded,
+        onCrossfaded,
+        DesktopAudioSink(onNotice = onNotice),
+        onNotice = onNotice,
         resolveSource = { song, quality, excluded, race ->
             if (race) DesktopMusicSources.resolveLive(song, quality, excluded)
             else DesktopMusicSources.resolve(song, quality, excluded).map { DesktopLiveResolution(it) }
@@ -99,6 +154,11 @@ class DesktopPlaybackEngine internal constructor(
     // here so both the shared main-player sheet and the desktop settings dialog move the live
     // stream, on Windows and Linux alike.
     private var observedOutputDevice = DesktopAudioDevices.selected.value
+    private var observedOutputMode = DesktopAudioOutputSettings.currentMode()
+    private var observedAsioDevice = DesktopAudioOutputSettings.asioDevice.value
+    private var observedBitPerfect = DesktopAudioOutputSettings.bitPerfect.value
+    private var observedLockVolume = DesktopAudioOutputSettings.lockVolume.value
+
     private val outputDeviceJob = scope.launch {
         DesktopAudioDevices.selected.collect { selected ->
             if (selected != observedOutputDevice) {
@@ -111,11 +171,84 @@ class DesktopPlaybackEngine internal constructor(
     }
 
     init {
-        // The platform watchers report endpoint changes. The system-default mixer follows
-        // the desktop's routing itself, so only a disappeared named output needs reconfiguring.
+        if (DesktopPlatform.isWindows) {
+            DesktopWindowsNativeAudio.streamLostListener = { gen, reason ->
+                commands += Command.HardwareLost(gen, reason)
+            }
+            scope.launch {
+                DesktopAudioOutputSettings.mode.collect { mode ->
+                    if (mode != observedOutputMode) {
+                        observedOutputMode = mode
+                        outputMode = mode
+                        DesktopAudioOutputSettings.resetFallbackNotice()
+                        commands += Command.Reconfigure
+                    }
+                }
+            }
+            scope.launch {
+                DesktopAudioOutputSettings.asioDevice.collect { device ->
+                    if (device != observedAsioDevice) {
+                        observedAsioDevice = device
+                        asioDevice = device
+                        DesktopAudioOutputSettings.resetFallbackNotice()
+                        if (outputMode == DesktopOutputMode.ASIO) {
+                            commands += Command.Reconfigure
+                        }
+                    }
+                }
+            }
+            scope.launch {
+                DesktopAudioOutputSettings.bitPerfect.collect { enabled ->
+                    if (enabled != observedBitPerfect) {
+                        observedBitPerfect = enabled
+                        bitPerfectMode = enabled
+                        commands += Command.PolicyChanged
+                    }
+                }
+            }
+            scope.launch {
+                DesktopAudioOutputSettings.lockVolume.collect { enabled ->
+                    if (enabled != observedLockVolume) {
+                        observedLockVolume = enabled
+                        lockExclusiveVolume = enabled
+                        commands += Command.PolicyChanged
+                    }
+                }
+            }
+            scope.launch {
+                var lastRetry = DesktopAudioOutputSettings.retryRevision.value
+                DesktopAudioOutputSettings.retryRevision.collect { rev ->
+                    if (rev != lastRetry) {
+                        lastRetry = rev
+                        commands += Command.Reconfigure
+                    }
+                }
+            }
+        }
+        // The platform watchers report endpoint changes. In Shared mode on Windows the native sink
+        // follows endpoint changes itself; in Exclusive/ASIO mode we re-probe on fallback or when
+        // the system default endpoint switches cleanly to a newly connected device.
         scope.launch {
-            DesktopAudioDevices.changes.collect {
-                if (DesktopPlatform.isWindows) return@collect // its native side moves the stream itself
+            var lastChangeRev = DesktopAudioDevices.changes.value
+            DesktopAudioDevices.changes.collect { rev ->
+                if (rev == lastChangeRev) return@collect
+                lastChangeRev = rev
+                if (DesktopPlatform.isWindows) {
+                    if (!outputMode.isExclusiveHardware) return@collect
+                    val fallback = sink.activeState.isFallbackToShared
+                    val defaultSwitched = outputMode == DesktopOutputMode.WASAPI_EXCLUSIVE &&
+                        DesktopAudioDevices.selected.value == DesktopAudioDevices.SYSTEM_DEFAULT &&
+                        DesktopWindowsNativeAudio.defaultWasapiDeviceId()
+                            ?.let { it != sink.activeState.deviceId } == true
+                    val selectedDisappeared = outputMode == DesktopOutputMode.WASAPI_EXCLUSIVE &&
+                        DesktopAudioDevices.selected.value != DesktopAudioDevices.SYSTEM_DEFAULT &&
+                        DesktopAudioDevices.available().none { it.id == DesktopAudioDevices.selected.value }
+                    if (fallback || defaultSwitched || selectedDisappeared) {
+                        DesktopAudioOutputSettings.resetFallbackNotice()
+                        commands += Command.Reconfigure
+                    }
+                    return@collect
+                }
                 observedOutputDevice.let { chosen ->
                     val disappeared = when {
                         chosen == DesktopAudioDevices.SYSTEM_DEFAULT -> false
@@ -245,7 +378,9 @@ class DesktopPlaybackEngine internal constructor(
         class SeekTo(val millis: Long) : Command
         data object ClearUpcoming : Command
         data object TransitionSettingsChanged : Command
+        data object PolicyChanged : Command
         data object Reconfigure : Command
+        class HardwareLost(val generation: Long, val reason: String) : Command
         data object Flush : Command
     }
 
@@ -801,15 +936,25 @@ class DesktopPlaybackEngine internal constructor(
     @Synchronized
     fun toggleMute() {
         val muted = !_muted.value
-        applyOutputGain(muted)
         _muted.value = muted
+        applyOutputGain(muted)
     }
 
     // The playback state and persistence continue to expose the selected level. Muting changes
     // only the sink gain, including when a track starts or the audio device is reopened.
+    // When exclusive volume lock is active, app gain stays unity (1.0f) while unmuted so PCM reaches
+    // the DAC unmodified.
     @Synchronized
     private fun applyOutputGain(muted: Boolean? = null) {
-        sink.gain = if (muted ?: _muted.value) 0f else volume
+        val isMuted = muted ?: _muted.value
+        sink.gain = when {
+            isMuted -> 0f
+            isLockVolumeActive() -> 1f
+            else -> volume
+        }
+        if (sink.isOpen && sink.activeState.effectiveMode.isExclusiveHardware) {
+            publishActivePipelineNotice()
+        }
     }
 
     /** Sets the source quality ceiling used the next time a track is resolved. */
@@ -1074,6 +1219,7 @@ class DesktopPlaybackEngine internal constructor(
 
     private fun transitionSecondsFor(next: Song?): Int = when {
         next == null -> 0
+        isBitPerfectPolicyActive() -> 0
         crossfadeSeconds > 0 -> crossfadeSeconds
         automixEnabled -> AUTOMIX_FALLBACK_SECONDS
         else -> 0
@@ -1207,22 +1353,71 @@ class DesktopPlaybackEngine internal constructor(
         }
     }
 
+    private fun isExclusiveOrAsioActive(): Boolean =
+        sink.isOpen && sink.activeState.effectiveMode.isExclusiveHardware
+
+    private fun isBitPerfectPolicyActive(): Boolean =
+        bitPerfectMode && outputMode.isExclusiveHardware && !sink.activeState.isFallbackToShared
+
+    private fun isDspBypassActive(): Boolean =
+        isExclusiveOrAsioActive() && bitPerfectMode
+
+    private fun isLockVolumeActive(): Boolean =
+        isExclusiveOrAsioActive() && lockExclusiveVolume
+
+    private fun publishActivePipelineNotice() {
+        val pipe = pipeline()
+        val base = sink.activeState
+        val issue = if (base.effectiveMode.isExclusiveHardware && !pipe.bitPerfectActive) {
+            pipe.bitPerfectFailureReasons.joinToString(" · ").takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        DesktopAudioOutputSettings.updateActiveState(
+            base.copy(
+                bitPerfectRequested = bitPerfectMode,
+                dspBypassActive = pipe.dspBypassActive,
+                bitPerfectActive = pipe.bitPerfectActive,
+                lockVolumeRequested = lockExclusiveVolume,
+                lockVolumeActive = pipe.lockVolumeActive,
+                bitPerfectIssue = issue,
+            ),
+        )
+    }
+
     private fun step() {
         drainCommands()
         if (!visualAllowed()) visual.cancel()
         val track = current
         if (track == null || paused) {
-            if (paused) sink.pause()
+            if (paused) {
+                sink.pause()
+                if (isExclusiveOrAsioActive()) {
+                    if (pauseStartedAtMs == 0L) {
+                        pauseStartedAtMs = System.currentTimeMillis()
+                    } else if (System.currentTimeMillis() - pauseStartedAtMs >= EXCLUSIVE_PAUSE_RELEASE_MS) {
+                        releaseExclusiveWhilePaused(track)
+                    }
+                }
+            }
             val loop = loopRuntime
             if (loop != null) loopPosition(loop) else sampleVisual(playing = false)
             if (paused && fadeRemaining > 0) publishBlend(playing = false)
             java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
             return
         }
+        pauseStartedAtMs = 0L
+        if (deferredHardwareOpen || !sink.isOpen) {
+            reopenHardwareForResume(track)
+            if (!sink.isOpen) {
+                java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
+                return
+            }
+        }
         sink.resume()
 
         loopRuntime?.let { runtime ->
-            if (!automixEnabled || DesktopListenTogether.state.value.inParty || playbackSpeed != 1f || skipSilenceEnabled || !loopWordsClear(runtime)) {
+            if (isDspBypassActive() || !automixEnabled || DesktopListenTogether.state.value.inParty || playbackSpeed != 1f || skipSilenceEnabled || !loopWordsClear(runtime)) {
                 val position = _state.value.positionMs
                 abortLoop(position)
                 return
@@ -1325,6 +1520,10 @@ class DesktopPlaybackEngine internal constructor(
 
     /** Both sides of a split block use the same listener speed and silence processing. */
     private fun renderProcessed(track: Track, blended: FloatArray, blendedCount: Int) {
+        if (isDspBypassActive()) {
+            play(track, blended, blendedCount, 0L)
+            return
+        }
         val quiet = silence?.also { it.enabled = skipSilenceEnabled }
         val skippedBefore = quiet?.skippedFrames ?: 0L
         val trimmed = quiet?.process(blended, blendedCount) ?: blended
@@ -1355,6 +1554,17 @@ class DesktopPlaybackEngine internal constructor(
             writePcmFully(samples, count, sink.format.channels.coerceAtLeast(1),
                 sink.format.bytesPerSample, sink::write) { framesWritten += it }
         } catch (failure: IllegalStateException) {
+            val pendingLost = commands.firstOrNull { it is Command.HardwareLost } as? Command.HardwareLost
+            if (pendingLost != null) {
+                commands.remove(pendingLost)
+                handleHardwareLost(pendingLost.generation, pendingLost.reason)
+                return
+            }
+            if (sink.isHardwareStreamLost) {
+                val reason = DesktopWindowsNativeAudio.lastError().ifBlank { "audio device disconnected" }
+                handleHardwareLost(sink.generation, reason)
+                return
+            }
             paused = true
             _state.update { it.copy(isPlaying = false, error = "Audio output interrupted: ${failure.message}") }
             throw failure
@@ -1381,8 +1591,10 @@ class DesktopPlaybackEngine internal constructor(
         if (track.tempo != null && !track.tempoDrained) track.tempoRate.coerceIn(com.music.bitchord.playback.smart.MIN_INCOMING_RATE, com.music.bitchord.playback.smart.MAX_INCOMING_RATE) else 1.0
 
     /** Source time each output frame of [track] covers: the listener's speed times the deck's. */
-    private fun usPerFrame(track: Track): Double =
-        1_000_000.0 / sink.format.sampleRate.coerceAtLeast(1) * playbackSpeed * deckRate(track)
+    private fun usPerFrame(track: Track): Double {
+        val speed = if (isDspBypassActive()) 1f else playbackSpeed
+        return 1_000_000.0 / sink.format.sampleRate.coerceAtLeast(1) * speed * deckRate(track)
+    }
 
     /** Starts [playhead] over: what the speakers are playing right now is [positionUs] of [track]. */
     private fun resetPlayhead(track: Track, positionUs: Long) {
@@ -1392,6 +1604,7 @@ class DesktopPlaybackEngine internal constructor(
     /** Mixes the outgoing track with the one coming in, when a crossfade is running. */
     /** Mixes the outgoing track with the one coming in, filtering each side. */
     private fun blend(track: Track, block: FloatArray, count: Int): Pair<FloatArray, Int> {
+        if (isDspBypassActive()) return block to count
         val incoming = upcoming
         // Widened first, whether or not a mix is running, then equalised.
         widen(spatial, track, block, count)
@@ -1561,19 +1774,25 @@ class DesktopPlaybackEngine internal constructor(
 
     /** How much of the array [readSource] returned is this block. */
     private var sourceReadCount = 0
+    private var channelScratch = FloatArray(0)
 
     /**
-     * The next block of [track], at the output stream's rate.
+     * The next block of [track], at the output stream's channel count and rate.
      *
-     * The stream is opened at the rate of the track that started it, and a decoder hands over its
-     * file's own rate. Mixed in unconverted — the incoming track of every Automix blend whose rate
-     * differed — 48 kHz audio on a 44.1 kHz stream plays 8% slow and a semitone and a half flat,
-     * and stayed that way for the rest of the track, until Next reopened the stream at its rate.
-     * Android never meets it: each of its players has its own output.
+     * Usually both match and this returns the decoder block directly; when hardware forces a
+     * different channel layout (e.g. mono endpoint) or sample rate, samples are converted once.
      */
     private fun readSource(track: Track): FloatArray? {
-        val block = track.decoder.readSamples(DECODE_POLL_MS) ?: return null
-        val count = track.decoder.sampleCount
+        val rawBlock = track.decoder.readSamples(DECODE_POLL_MS) ?: return null
+        val rawCount = track.decoder.sampleCount
+        val inChannels = track.decoder.outputFormat.channels.coerceAtLeast(1)
+        val outChannels = sink.format.channels.coerceAtLeast(1)
+        val (block, count) = remixInterleavedChannels(
+            rawBlock, rawCount, inChannels, outChannels, channelScratch,
+        )
+        if (block !== rawBlock && block !== channelScratch) {
+            channelScratch = block
+        }
         val from = track.decoder.outputFormat.sampleRate
         val to = sink.format.sampleRate
         if (from <= 0 || to <= 0 || from == to) {
@@ -1581,11 +1800,12 @@ class DesktopPlaybackEngine internal constructor(
             sourceReadCount = count
             return block
         }
-        val converter = track.converter?.takeIf { it.fromRate == from && it.toRate == to }
-            ?: DesktopRateConverter(from, to, sink.format.channels.coerceAtLeast(1)).also {
-                DesktopTrackLog.log("converting '${track.song.title}' from $from Hz to the stream's $to Hz")
-                track.converter = it
-            }
+        val converter = track.converter?.takeIf {
+            it.fromRate == from && it.toRate == to && it.channels == outChannels
+        } ?: DesktopRateConverter(from, to, outChannels).also {
+            DesktopTrackLog.log("converting '${track.song.title}' from $from Hz to the stream's $to Hz")
+            track.converter = it
+        }
         val converted = converter.process(block, count)
         sourceReadCount = converter.outputCount
         return converted
@@ -1738,20 +1958,23 @@ class DesktopPlaybackEngine internal constructor(
         if (kotlin.math.abs(track.tempoRate - 1.0) < .0001) track.tempoRate = 1.0
     }
 
-    /** Widens one track's samples, unless the audio is Dolby Atmos. */
+    /** Widens one track's samples, unless the audio is Dolby Atmos or bit-perfect mode is active. */
     private fun widen(widener: DesktopSpatialAudio?, track: Track, samples: FloatArray, count: Int) {
+        if (isDspBypassActive()) return
         val processor = widener ?: return
         processor.enabled = spatialEnabled && !track.stream.isDolbyAtmos
         processor.process(samples, count)
     }
 
-    /** The listener's own tuning, applied to one side of the mix. */
+    /** The listener's own tuning, applied to one side of the mix (bypassed in bit-perfect mode). */
     private fun equalise(processor: DesktopEqualizer, samples: FloatArray, count: Int) {
+        if (isDspBypassActive()) return
         processor.setTuning(equalizerEnabled, equalizerCurve, equalizerBalance)
         processor.process(samples, count)
     }
 
     private fun stretch(samples: FloatArray, count: Int): Pair<FloatArray, Int> {
+        if (isDspBypassActive()) return samples to count
         val processor = speedProcessor ?: return samples to count
         processor.speed = playbackSpeed
         val out = processor.process(samples, count)
@@ -1762,14 +1985,21 @@ class DesktopPlaybackEngine internal constructor(
     private fun finishTrack(track: Track) {
         val incoming = upcoming
         if (incoming != null && !DesktopSleepTimer.afterTrack.value && !DesktopListenTogether.state.value.inParty) {
-            if (fadeRemaining > 0 || displaySwitched) promoteUpcoming()
+            if ((fadeRemaining > 0 || displaySwitched) && !isDspBypassActive()) promoteUpcoming()
             else {
                 // A plain handoff has consumed no incoming PCM. Its clock starts at zero at the
                 // submitted-frame boundary, not at the crossfade's incoming elapsed position.
                 val boundary = framesWritten
-                val sameFormat = sink.format.sampleRate == incoming.decoder.outputFormat.sampleRate &&
+                val needReopen = sink.needsReopen(incoming.decoder.outputFormat)
+                val sameFormat = !needReopen &&
+                    sink.format.sampleRate == incoming.decoder.outputFormat.sampleRate &&
                     sink.format.channels == incoming.decoder.outputFormat.channels
-                if (!sameFormat) sink.drain()
+                if (!sameFormat) {
+                    sink.drain()
+                    if (isExclusiveOrAsioActive()) {
+                        sink.close()
+                    }
+                }
                 upcoming = null
                 nextSong = null
                 startTrack(incoming, !paused)
@@ -1783,6 +2013,9 @@ class DesktopPlaybackEngine internal constructor(
         }
         track.finished = true
         sink.drain()
+        if (isExclusiveOrAsioActive()) {
+            sink.close()
+        }
         visual.cancel()
         current = null
         track.decoder.close()
@@ -2092,9 +2325,32 @@ class DesktopPlaybackEngine internal constructor(
                         incoming.cachedTransition = null
                     }
                 }
+                Command.PolicyChanged -> {
+                    sink.updatePolicy(bitPerfectMode, lockExclusiveVolume)
+                    applyOutputGain()
+                    if (isBitPerfectPolicyActive()) {
+                        visual.cancel()
+                        if (fadeRemaining > 0 || loopRuntime != null) {
+                            performSeek(_state.value.positionMs)
+                        }
+                        upcoming?.let { incoming ->
+                            if (incoming.preparedTransition != null && incoming.startUs > 0) {
+                                incoming.decoder.seek(0)
+                                incoming.startUs = 0
+                                incoming.dropTempo()
+                            }
+                            incoming.preparedTransition = null
+                            incoming.cachedTransition = null
+                        }
+                    }
+                    publishActivePipelineNotice()
+                }
                 Command.Reconfigure -> {
                     if (fadeRemaining > 0 || upcoming?.preparedTransition != null) performSeek(_state.value.positionMs)
                     reconfigureSink()
+                }
+                is Command.HardwareLost -> {
+                    handleHardwareLost(command.generation, command.reason)
                 }
                 Command.ClearUpcoming -> {
                     // Once announced, the incoming song is the queue's current item. Keep it
@@ -2116,9 +2372,17 @@ class DesktopPlaybackEngine internal constructor(
                     upcoming?.decoder?.close()
                     upcoming = null
                     fadeRemaining = 0
+                    deferredHardwareOpen = false
+                    reopenNeedsDecoderSeek = false
+                    pausedPositionUs = 0L
+                    pauseStartedAtMs = 0L
                     sink.flush()
+                    if (isExclusiveOrAsioActive()) {
+                        sink.close()
+                    }
                     framesWritten = sink.framesPlayed()
                     endBlend()
+                    publishActivePipelineNotice()
                 }
             }
         }
@@ -2147,6 +2411,74 @@ class DesktopPlaybackEngine internal constructor(
         startTrack(track, playWhenReady)
     }
 
+    private fun releaseExclusiveWhilePaused(track: Track?) {
+        val posUs = if (track != null) playhead.peek(framesWritten) else 0L
+        sink.close()
+        if (track != null) {
+            deferredHardwareOpen = true
+            pausedPositionUs = posUs
+            reopenNeedsDecoderSeek = true
+        }
+        pauseStartedAtMs = 0L
+        publishActivePipelineNotice()
+    }
+
+    private fun handleHardwareLost(lostGen: Long, reason: String) {
+        if (sink.generation != 0L && lostGen != sink.generation) return
+        val track = current
+        val posUs = if (track != null) playhead.peek(framesWritten) else 0L
+        val wasPlaying = track != null && !paused
+        sink.close()
+        pauseStartedAtMs = 0L
+        if (track != null) {
+            deferredHardwareOpen = true
+            pausedPositionUs = posUs
+            reopenNeedsDecoderSeek = posUs > 0L
+            if (wasPlaying) paused = true
+        }
+        DesktopAudioOutputSettings.updateActiveState(
+            DesktopAudioOutputSettings.idleState(
+                requestedMode = outputMode,
+                bitPerfectRequested = bitPerfectMode,
+                lockVolumeRequested = lockExclusiveVolume,
+                fallbackReason = null,
+            ),
+        )
+        onNotice("Audio device lost ($reason) — paused playback")
+        if (wasPlaying) {
+            _state.update {
+                it.copy(
+                    isPlaying = false,
+                    positionMs = (posUs / 1_000L).coerceAtLeast(0L),
+                )
+            }
+        }
+    }
+
+    private fun reopenHardwareForResume(track: Track) {
+        val resumeUs = pausedPositionUs.coerceAtLeast(track.startUs)
+        if (reopenNeedsDecoderSeek && resumeUs > 0L) {
+            track.decoder.seek(resumeUs)
+            track.dropTempo()
+        }
+        val decoded = track.decoder.outputFormat
+        val output = sink.open(decoded.copy(bytesPerSample = precisionBytes(), isFloat = preferFloat))
+        output.onFailure { failure ->
+            paused = true
+            deferredHardwareOpen = false
+            DesktopTrackLog.log("audio output reopen failed: ${failure.message}")
+            _state.update { it.copy(isPlaying = false, error = "No audio output: ${failure.message}") }
+            return
+        }
+        deferredHardwareOpen = false
+        reopenNeedsDecoderSeek = false
+        applyOutputGain()
+        framesWritten = sink.framesPlayed()
+        buildChain()
+        resetPlayhead(track, resumeUs)
+        publishActivePipelineNotice()
+    }
+
     private fun startTrack(track: Track, playWhenReady: Boolean) {
         visual.cancel()
         // Never the one being started: a restart of the current track would otherwise close the
@@ -2156,15 +2488,46 @@ class DesktopPlaybackEngine internal constructor(
         if (analysisSource == null && automixEnabled) analyzer.focusOn(track.song.videoId, nextSong?.videoId)
         track.decoder.prepareForPlayback()
         fadeRemaining = 0
+        pauseStartedAtMs = 0L
 
         val decoded = track.decoder.outputFormat
-        // Only renegotiate when the device would actually have to change.
-        val output = if (
-            !sink.isOpen ||
-            !sink.isUsingSelection(DesktopAudioDevices.selected.value) ||
-            sink.format.sampleRate != decoded.sampleRate ||
-            sink.format.channels != decoded.channels
-        ) {
+        if (!playWhenReady && outputMode.isExclusiveHardware) {
+            // Two-phase open: do not seize Exclusive/ASIO DAC while initially paused.
+            if (isExclusiveOrAsioActive()) {
+                sink.flush()
+                sink.close()
+            }
+            deferredHardwareOpen = true
+            reopenNeedsDecoderSeek = false
+            pausedPositionUs = track.startUs
+            speedProcessor = DesktopAudioSpeed(decoded.channels, decoded.sampleRate)
+            spatial = DesktopSpatialAudio(decoded.channels, decoded.sampleRate)
+            spatialIncoming = DesktopSpatialAudio(decoded.channels, decoded.sampleRate)
+            equalizer.configure(decoded.channels, decoded.sampleRate)
+            equalizerIncoming.configure(decoded.channels, decoded.sampleRate)
+            silence = DesktopSilenceSkipper(decoded.channels, decoded.sampleRate)
+                .apply { enabled = skipSilenceEnabled }
+            outgoingFilter.configure(decoded.channels, decoded.sampleRate)
+            incomingFilter.configure(decoded.channels, decoded.sampleRate)
+            playhead.reset(0L, track.startUs, 1_000_000.0 / decoded.sampleRate.coerceAtLeast(1) * deckRate(track))
+            paused = true
+            publishTrack(track, isPlaying = false)
+            DesktopAudioOutputSettings.updateActiveState(
+                DesktopAudioOutputSettings.idleState(
+                    requestedMode = outputMode,
+                    bitPerfectRequested = bitPerfectMode,
+                    lockVolumeRequested = lockExclusiveVolume,
+                ),
+            )
+            return
+        }
+
+        deferredHardwareOpen = false
+        reopenNeedsDecoderSeek = false
+        pausedPositionUs = track.startUs
+
+        // Only renegotiate when the device, mode, bit-depth, or rate would actually have to change.
+        val output = if (sink.needsReopen(decoded) || !sink.isUsingSelection(DesktopAudioDevices.selected.value)) {
             sink.open(decoded.copy(bytesPerSample = precisionBytes(), isFloat = preferFloat))
         } else {
             Result.success(sink.format)
@@ -2177,36 +2540,59 @@ class DesktopPlaybackEngine internal constructor(
         }
         applyOutputGain()
         framesWritten = sink.framesPlayed()
-        speedProcessor = DesktopAudioSpeed(sink.format.channels, sink.format.sampleRate)
-        spatial = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
-        spatialIncoming = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
-        equalizer.configure(sink.format.channels, sink.format.sampleRate)
-        equalizerIncoming.configure(sink.format.channels, sink.format.sampleRate)
-        silence = DesktopSilenceSkipper(sink.format.channels, sink.format.sampleRate)
-            .apply { enabled = skipSilenceEnabled }
-        outgoingFilter.configure(sink.format.channels, sink.format.sampleRate)
-        incomingFilter.configure(sink.format.channels, sink.format.sampleRate)
+        buildChain()
         resetPlayhead(track, track.startUs)
         paused = !requestedPlay
         publishTrack(track, isPlaying = !paused)
         _state.update { it.copy(awaitingAudio = true) }
+        publishActivePipelineNotice()
     }
 
-    /** Reopens the output on the current decoder, keeping the track playing. */
+    /** Reopens the output on the current decoder, keeping the track playing (or defers when paused). */
     private fun reconfigureSink() {
-        val track = current ?: return
+        val track = current
+        if (track == null) {
+            if (isExclusiveOrAsioActive()) {
+                sink.close()
+            }
+            DesktopAudioOutputSettings.updateActiveState(
+                DesktopAudioOutputSettings.idleState(
+                    requestedMode = outputMode,
+                    bitPerfectRequested = bitPerfectMode,
+                    lockVolumeRequested = lockExclusiveVolume,
+                ),
+            )
+            return
+        }
         val decoded = track.decoder.outputFormat
-        // Where the next block written carries on from: what was queued on the old line is dropped
-        // with it, and the decoder is already past it.
-        val positionUs = playhead.peek(framesWritten)
+        val positionUs = if (deferredHardwareOpen && !sink.isOpen) pausedPositionUs else playhead.peek(framesWritten)
+        if (paused && outputMode.isExclusiveHardware) {
+            if (sink.isOpen) sink.close()
+            deferredHardwareOpen = true
+            pausedPositionUs = positionUs
+            reopenNeedsDecoderSeek = positionUs > 0L
+            DesktopAudioOutputSettings.updateActiveState(
+                DesktopAudioOutputSettings.idleState(
+                    requestedMode = outputMode,
+                    bitPerfectRequested = bitPerfectMode,
+                    lockVolumeRequested = lockExclusiveVolume,
+                ),
+            )
+            return
+        }
+        if (positionUs > 0L && (isExclusiveOrAsioActive() || outputMode.isExclusiveHardware)) {
+            track.decoder.seek(positionUs)
+            track.dropTempo()
+        }
         sink.open(decoded.copy(bytesPerSample = precisionBytes(), isFloat = preferFloat))
             .onSuccess {
+                deferredHardwareOpen = false
+                reopenNeedsDecoderSeek = false
                 applyOutputGain()
                 framesWritten = sink.framesPlayed()
                 buildChain()
-                // A reopened line counts frames from zero again, so the clock has to be rebased
-                // onto wherever the track had got to.
                 resetPlayhead(track, positionUs)
+                publishActivePipelineNotice()
             }
             .onFailure { failure ->
                 _state.update { it.copy(error = "No audio output: ${failure.message}") }
@@ -2289,6 +2675,8 @@ class DesktopPlaybackEngine internal constructor(
         equalizer.reset()
         equalizerIncoming.reset()
         silence?.reset()
+        pausedPositionUs = millis * 1_000
+        reopenNeedsDecoderSeek = false
         resetPlayhead(track, millis * 1_000)
         // Cleared by [play] once the first of the new position's audio is on its way out.
         _state.update {
@@ -2425,7 +2813,7 @@ class DesktopPlaybackEngine internal constructor(
             armAddonUpcoming(held, plan, positionMs, duration)
             return 0
         }
-        if (!automixEnabled && crossfadeSeconds <= 0) return 0
+        if (isBitPerfectPolicyActive() || (!automixEnabled && crossfadeSeconds <= 0)) return 0
         var plan = incoming.preparedTransition
         if (plan == null) {
             if (incoming.cachedTransition == null || positionUs >= incoming.nextTransitionPlanUs) {
@@ -2494,7 +2882,7 @@ class DesktopPlaybackEngine internal constructor(
     /** The marker on the scrubber, showing where the mix will happen before it happens. */
     private fun prepareLoop(track: Track, positionMs: Long, duration: Long) {
         val incoming = upcoming ?: return
-        if (!automixEnabled || automixPhraseBars != 0 || DesktopListenTogether.state.value.inParty || playbackSpeed != 1f ||
+        if (isBitPerfectPolicyActive() || !automixEnabled || automixPhraseBars != 0 || DesktopListenTogether.state.value.inParty || playbackSpeed != 1f ||
             skipSilenceEnabled || fadeRemaining > 0 || loopRuntime != null || sink.format.channels != 2) return
         // Upstream never splices a loop from a YouTube analysis into an unrelated
         // add-on master. Local files are analysed from the same bytes they play.
@@ -2895,6 +3283,52 @@ class DesktopPlaybackEngine internal constructor(
     @Volatile private var skipSilenceEnabled = false
     @Volatile private var automixPerformance = AutomixPerformanceMode.BALANCED
 
+    @Volatile private var outputMode = DesktopAudioOutputSettings.currentMode()
+    @Volatile private var asioDevice = DesktopAudioOutputSettings.asioDevice.value
+    @Volatile private var bitPerfectMode = DesktopAudioOutputSettings.bitPerfect.value
+    @Volatile private var lockExclusiveVolume = DesktopAudioOutputSettings.lockVolume.value
+    @Volatile private var deferredHardwareOpen = false
+    @Volatile private var reopenNeedsDecoderSeek = false
+    @Volatile private var pausedPositionUs = 0L
+    private var pauseStartedAtMs = 0L
+
+    internal fun setOutputMode(mode: DesktopOutputMode) {
+        if (outputMode == mode) return
+        outputMode = mode
+        DesktopAudioOutputSettings.resetFallbackNotice()
+        if (thread != null) commands += Command.Reconfigure
+    }
+
+    internal fun setAsioDevice(deviceId: String) {
+        if (asioDevice == deviceId) return
+        asioDevice = deviceId
+        DesktopAudioOutputSettings.resetFallbackNotice()
+        if (thread != null && outputMode == DesktopOutputMode.ASIO) {
+            commands += Command.Reconfigure
+        }
+    }
+
+    internal fun setBitPerfect(enabled: Boolean) {
+        if (bitPerfectMode == enabled) return
+        bitPerfectMode = enabled
+        if (thread != null) commands += Command.PolicyChanged
+    }
+
+    internal fun setLockVolume(enabled: Boolean) {
+        if (lockExclusiveVolume == enabled) return
+        lockExclusiveVolume = enabled
+        if (thread != null) commands += Command.PolicyChanged
+        else applyOutputGain()
+    }
+
+    internal fun simulateHardwareLostForTest(generation: Long, reason: String) {
+        if (thread != null) {
+            commands += Command.HardwareLost(generation, reason)
+        } else {
+            handleHardwareLost(generation, reason)
+        }
+    }
+
     /** Android's "Automix performance": how much CPU background analysis may use. */
     fun setAutomixPerformance(mode: AutomixPerformanceMode) {
         automixPerformance = mode
@@ -2941,27 +3375,56 @@ class DesktopPlaybackEngine internal constructor(
     internal fun pipeline(): DesktopAudioPipeline {
         val track = current
         val decoded = track?.decoder?.outputFormat
+        val measured = track?.decoder?.measuredFormat
         val out = sink.format
-        return DesktopAudioPipeline(
-            sourceFormat = track?.stream?.format,
-            decoderName = track?.stream?.format?.codec,
+        val active = sink.activeState
+        val dspBypass = isDspBypassActive()
+        val effectiveLossless = measured?.isLossless ?: track?.stream?.format?.isLossless
+        val raw = DesktopAudioPipeline(
+            sourceFormat = track?.stream?.format ?: measured,
+            decoderName = track?.stream?.format?.codec ?: measured?.codec,
             decodedSampleRateHz = decoded?.sampleRate,
             decodedChannels = decoded?.channels,
+            sourceBitDepth = measured?.bitDepth ?: track?.stream?.format?.bitDepth ?: decoded?.bitDepth,
+            sourceChannels = measured?.channels ?: track?.stream?.format?.channels ?: decoded?.channels,
+            sourceIsLossless = effectiveLossless,
             outputSampleRateHz = out.sampleRate.takeIf { sink.isOpen },
             outputChannels = out.channels.takeIf { sink.isOpen },
             outputIsFloat = out.isFloat.takeIf { sink.isOpen },
             outputBytesPerSample = out.bytesPerSample.takeIf { sink.isOpen },
-            deviceName = sink.deviceName,
+            outputValidBits = active.validBits.takeIf { sink.isOpen && it > 0 },
+            deviceName = sink.deviceName ?: active.deviceName.takeIf { it.isNotBlank() },
             bufferBytes = sink.bufferBytes,
-            equalizerEnabled = equalizerEnabled,
-            skipSilence = skipSilenceEnabled,
+            bufferMs = active.bufferMs.takeIf { sink.isOpen } ?: 0,
+            ringMs = active.ringMs.takeIf { sink.isOpen } ?: 0,
+            outputApi = active.outputApi.takeIf { sink.isOpen || active.requestedMode.isExclusiveHardware },
+            requestedMode = active.requestedMode,
+            effectiveMode = active.effectiveMode,
+            bitPerfectRequested = bitPerfectMode,
+            dspBypassActive = dspBypass,
+            bitPerfectActive = false,
+            lockVolumeActive = isLockVolumeActive(),
+            appVolumeGain = sink.gain,
+            muted = _muted.value,
+            fallbackReason = active.fallbackReason,
+            equalizerEnabled = if (dspBypass) false else equalizerEnabled,
+            skipSilence = if (dspBypass) false else skipSilenceEnabled,
+            spatialEnabled = if (dspBypass) false else spatialEnabled,
+            playbackSpeed = if (dspBypass) 1f else playbackSpeed,
         )
+        return raw.copy(bitPerfectActive = raw.isBitPerfectVerified)
     }
 
     /** What the device actually accepted, for the settings screen to report. */
-    fun outputSummary(): String = if (!sink.isOpen) "Not started" else with(sink.format) {
-        val depth = if (isFloat) "32-bit float" else "${bytesPerSample * 8}-bit"
-        "$depth · ${sampleRate / 1000.0} kHz · ${if (channels == 2) "stereo" else "$channels ch"}"
+    fun outputSummary(): String {
+        if (!sink.isOpen) {
+            return if (outputMode.isExclusiveHardware && DesktopPlatform.isWindows) {
+                "${outputMode.displayName()} (opens on playback)"
+            } else {
+                "Not started"
+            }
+        }
+        return sink.activeState.shortSummary()
     }
 
     companion object {
@@ -3018,5 +3481,6 @@ class DesktopPlaybackEngine internal constructor(
 
         const val MAX_CROSSFADE_SECONDS = 12
         const val AUTOMIX_FALLBACK_SECONDS = 6
+        private const val EXCLUSIVE_PAUSE_RELEASE_MS = 5_000L
     }
 }

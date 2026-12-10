@@ -3905,7 +3905,10 @@ internal fun BitChordDesktopApp(
             ?.let(::setOf)
             .orEmpty()
     }
-    LaunchedEffect(playback.streamFormat, playback.isPlaying) {
+    val activeAudioOutput by DesktopAudioOutputSettings.activeState.collectAsState()
+    val volumeLevel by DesktopPlayerHost.volume.level.collectAsState()
+    val isMuted by playbackEngine.muted.collectAsState()
+    LaunchedEffect(playback.streamFormat, playback.isPlaying, playback.volume, isMuted, volumeLevel, activeAudioOutput) {
         DesktopPlayerHost.pipeline.value = playbackEngine.pipeline()
     }
     DesktopPlayerHost.pipelineDialog = { onDismiss ->

@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -79,6 +80,13 @@ internal fun DesktopEqualizerDialog(onDismiss: () -> Unit) {
     val enabled by DesktopEqualizerSettings.enabled.collectAsState()
     val mode by DesktopEqualizerSettings.mode.collectAsState()
     val balance by DesktopEqualizerSettings.balance.collectAsState()
+    val outputMode by DesktopAudioOutputSettings.mode.collectAsState()
+    val bitPerfect by DesktopAudioOutputSettings.bitPerfect.collectAsState()
+    val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
+    val bypassedByBitPerfect = DesktopPlatform.isWindows &&
+        outputMode.isExclusiveHardware &&
+        bitPerfect &&
+        !activeOutput.isFallbackToShared
     val equalizerScrollState = rememberScrollState()
 
     DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 560) {
@@ -116,6 +124,35 @@ internal fun DesktopEqualizerDialog(onDismiss: () -> Unit) {
                 )
             }
 
+        }
+
+        if (bypassedByBitPerfect) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = panelInset(20.dp), vertical = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFFF9F0A).copy(alpha = 0.14f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    DesktopIcons.Status.Info,
+                    contentDescription = null,
+                    tint = Color(0xFFFF9F0A),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Bypassed while Bit-perfect mode is active on ${outputMode.displayName()}",
+                    color = DesktopForeground,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { DesktopAudioOutputSettings.setBitPerfect(false) }) {
+                    Text("Allow EQ", color = Color(0xFFFF9F0A))
+                }
+            }
         }
 
         // Off, the apparatus below reads as unavailable rather than merely idle: dimmed, and it
