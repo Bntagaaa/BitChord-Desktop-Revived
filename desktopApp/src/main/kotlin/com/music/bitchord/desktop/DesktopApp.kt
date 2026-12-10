@@ -3714,8 +3714,9 @@ internal fun BitChordDesktopApp(
 
     var mediaVersionJob by remember { mutableStateOf<Job?>(null) }
     var mediaVersionSwitching by remember { mutableStateOf(false) }
+    var manualVideoKeys by remember { mutableStateOf(emptySet<Any>()) }
     LaunchedEffect(selectedSong?.videoId, activeAccountId, activeProfileId, videoBetaEnabled) { mediaVersionJob?.cancel() }
-    fun switchMediaVersion() {
+    fun switchMediaVersion(manual: Boolean = true) {
         if (!videoBetaEnabled || mediaVersionJob?.isActive == true || DesktopListenTogether.state.value.inParty) return
         val original = liveQueue.current ?: return
         val slot = liveQueue.index
@@ -3749,6 +3750,14 @@ internal fun BitChordDesktopApp(
                     }
                     return@launch
                 }
+                if (manual) {
+                    val entryKey: Any = replacement.queueEntryId ?: replacement.videoId
+                    manualVideoKeys = if (replacement.isVideo) {
+                        manualVideoKeys + entryKey
+                    } else {
+                        manualVideoKeys - entryKey - original.videoId
+                    }
+                }
                 liveQueue = updated
                 selectedSong = replacement
                 history = history.map { if (it.videoId == original.videoId) replacement else it }.distinctBy { it.videoId }
@@ -3760,16 +3769,24 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    // Convert video renditions to catalogue audio when the listener asks for music only.
-    LaunchedEffect(DesktopContentPreferences.preferMusicOnly, selectedSong?.videoId, selectedSong?.isVideo, activeAccountId, videoBetaEnabled) {
-        if (DesktopContentPreferences.preferMusicOnly && videoBetaEnabled && selectedSong?.isVideo == true &&
-            !DesktopListenTogether.state.value.inParty) switchMediaVersion()
+    // Convert playlist/queue video renditions to catalogue audio when the listener asks for music only,
+    // while respecting manual video switches and videos played directly from Search.
+    LaunchedEffect(DesktopContentPreferences.preferMusicOnly, selectedSong?.videoId, selectedSong?.isVideo, activeAccountId, videoBetaEnabled, manualVideoKeys) {
+        val current = selectedSong ?: return@LaunchedEffect
+        if (videoBetaEnabled &&
+            !DesktopListenTogether.state.value.inParty &&
+            shouldAutoPreferMusicAudio(current, DesktopContentPreferences.preferMusicOnly, manualVideoKeys)
+        ) {
+            switchMediaVersion(manual = false)
+        }
     }
     // Look up the following queue row ahead of the actual crossfade/AutoMix handoff.
-    LaunchedEffect(DesktopContentPreferences.preferMusicOnly, liveQueue.songs, liveQueue.index, activeAccountId) {
+    LaunchedEffect(DesktopContentPreferences.preferMusicOnly, liveQueue.songs, liveQueue.index, activeAccountId, manualVideoKeys) {
         if (!DesktopContentPreferences.preferMusicOnly || DesktopListenTogether.state.value.inParty) return@LaunchedEffect
         val nextIndex = liveQueue.index + 1
-        val next = liveQueue.songs.getOrNull(nextIndex)?.takeIf { it.isVideo && it.localUri == null && it.localPath == null } ?: return@LaunchedEffect
+        val next = liveQueue.songs.getOrNull(nextIndex)?.takeIf {
+            shouldAutoPreferMusicAudio(it, DesktopContentPreferences.preferMusicOnly, manualVideoKeys)
+        } ?: return@LaunchedEffect
         val expectedAccount = activeAccountId
         val converted = withContext(Dispatchers.IO) { runCatching { YtMusicRepository.resolveAudio(next) }.getOrNull() }
             ?.takeUnless { it.isVideo } ?: return@LaunchedEffect
@@ -3785,7 +3802,7 @@ internal fun BitChordDesktopApp(
 
     /** The song menu's verbs for [song], as the player sheet offers them. */
     fun playerSongActions(song: Song) = DesktopSongActions(
-        onSwitchMediaVersion = (::switchMediaVersion).takeIf { videoBetaEnabled && !mediaVersionSwitching && !DesktopListenTogether.state.value.inParty && song.localUri == null && song.localPath == null },
+        onSwitchMediaVersion = ({ switchMediaVersion(manual = true) }).takeIf { videoBetaEnabled && !mediaVersionSwitching && !DesktopListenTogether.state.value.inParty && song.localUri == null && song.localPath == null },
         signedIn = youtubeSignedIn,
         disliked = song.videoId in dislikedIds,
         downloaded = downloads.any { it.videoId == song.videoId },

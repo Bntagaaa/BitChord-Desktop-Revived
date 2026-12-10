@@ -468,4 +468,34 @@ class DesktopPlayerMorphAndCenteredVideoTest {
             PlayerPlatform.install(DesktopPlayerHost)
         }
     }
+
+    @Test
+    fun preferMusicOnlyConvertsPlaylistVideosButRespectsManualAndSearchVideos() {
+        val playlistVideo = Song(
+            videoId = "vid-playlist",
+            title = "Playlist Video",
+            artist = "Artist",
+            thumbnailUrl = null,
+            isVideo = true,
+            queueEntryId = "entry-1",
+            playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.BROWSE,
+        )
+        val searchVideo = playlistVideo.copy(
+            videoId = "vid-search",
+            queueEntryId = "entry-2",
+            playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.SEARCH,
+        )
+        val audioSong = playlistVideo.copy(videoId = "aud-1", isVideo = false, queueEntryId = "entry-3")
+
+        // Playlist video is auto-converted when preferMusicOnly is enabled.
+        assertTrue(shouldAutoPreferMusicAudio(playlistVideo, preferMusicOnly = true, manualVideoKeys = emptySet()))
+        // Disabled setting never auto-converts.
+        assertFalse(shouldAutoPreferMusicAudio(playlistVideo, preferMusicOnly = false, manualVideoKeys = emptySet()))
+        // Audio track never triggers conversion.
+        assertFalse(shouldAutoPreferMusicAudio(audioSong, preferMusicOnly = true, manualVideoKeys = emptySet()))
+        // Video played directly from Search is respected, not forced to audio.
+        assertFalse(shouldAutoPreferMusicAudio(searchVideo, preferMusicOnly = true, manualVideoKeys = emptySet()))
+        // Video explicitly switched to by the user is respected, not forced back to audio.
+        assertFalse(shouldAutoPreferMusicAudio(playlistVideo, preferMusicOnly = true, manualVideoKeys = setOf("entry-1")))
+    }
 }
