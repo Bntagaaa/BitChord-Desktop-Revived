@@ -98,31 +98,6 @@ internal class DesktopWindowPlacementController(private val isWindows: Boolean) 
     }
 }
 
-/**
- * A late Fullscreen snapshot after an explicit restore is not a fresh user command.
- * In particular, KWin/Wayland can report it between state=Floating and the actual surface
- * completing its exit. Allow external maximize/restore observations as before.
- */
-internal fun shouldIgnoreStaleFullscreenObservation(
-    isLinux: Boolean,
-    observed: WindowPlacement,
-    requested: WindowPlacement,
-): Boolean = isLinux && observed == WindowPlacement.Fullscreen && requested != WindowPlacement.Fullscreen
-
-/**
- * ComposeWindow.placement's Maximized setter does not unset its Fullscreen flag.
- * Linux must leave the fullscreen session via Floating before applying maximize.
- */
-internal fun linuxFullscreenRestorationPath(
-    current: WindowPlacement,
-    requested: WindowPlacement,
-): List<WindowPlacement> =
-    if (current == WindowPlacement.Fullscreen && requested == WindowPlacement.Maximized) {
-        listOf(WindowPlacement.Floating, WindowPlacement.Maximized)
-    } else {
-        listOf(requested)
-    }
-
 /** Shared host for the desktop's player, window chrome, and escape handler. */
 internal object DesktopWindowMode {
     private val controller = DesktopWindowPlacementController(DesktopPlatform.isWindows)

@@ -46,9 +46,11 @@ internal object DesktopWindowVisibility {
     @Volatile var onClosedToTray: () -> Unit = {}
     @Volatile var onMainShown: () -> Unit = {}
 
-    fun hideForPip() {
-        DesktopWindowMode.exit()
+    fun hideForPip() = hide()
+
+    private fun hide() {
         _visible.value = false
+        DesktopWindowMode.exit()
     }
 
     /** Brings the window back — from the tray menu, or the icon itself. */
@@ -69,16 +71,11 @@ internal object DesktopWindowVisibility {
 
     /**
      * Handles the window's close request.
-     * @return true when the caller should end the application; false when the
+     * @return true when the caller should end the application.
      */
     fun onCloseRequest(): Boolean {
         if (!keepRunningWhenClosed) return true
-        // A window put away full-screen comes back full-screen with nothing on it, which reads as
-        // the app having broken rather than as it having been hidden.
-        DesktopWindowMode.exit()
-        // Hide the existing Window without removing its Compose UI from composition.
-        // The app-level visibility collector trims inactive caches on this transition.
-        _visible.value = false
+        hide()
         runCatching { onClosedToTray() }.onFailure { DesktopTrackLog.log("PiP activation failed; remaining in tray") }
         DesktopTrackLog.log("window closed to the tray; playback continues")
         return false
