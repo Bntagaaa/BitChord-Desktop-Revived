@@ -11,7 +11,7 @@ name: Desktop
 #   1.10.0), and the installers are attached to that release.
 on:
   push:
-    branches: [main]
+    branches: [main, electron]
     paths:
       - 'web/**'
       - '.github/workflows/desktop.yml'
