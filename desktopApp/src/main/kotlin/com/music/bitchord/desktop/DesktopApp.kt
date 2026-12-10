@@ -165,6 +165,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -208,6 +209,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -347,6 +349,9 @@ import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.TransitionWindow
+import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.ui.icons.BitChordIcons
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
@@ -401,7 +406,7 @@ internal val DesktopSearchFill: Color get() = DesktopTheme.palette.searchSurface
 internal val DesktopSubtleFill: Color get() = DesktopTheme.palette.subtleFill
 
 /** The floating bars in the narrow layout. */
-private val DesktopBarGlass: Color get() = DesktopTheme.palette.barGlass
+internal val DesktopBarGlass: Color get() = DesktopTheme.palette.barGlass
 
 /** The backdrop the floating bars blur. */
 internal val LocalDesktopHaze = staticCompositionLocalOf<HazeState?> { null }
@@ -4278,8 +4283,7 @@ internal fun BitChordDesktopApp(
                 showFirstLaunchWelcome || overlays.shortcuts || overlays.quickSearch
             },
         ) {
-            val homePanelOverlaysFeed = destination == DesktopDestination.LISTEN_NOW &&
-                overlays.settingsPage == null && !overlays.replay && openedArtist == null && openedCollection == null
+            val homePanelOverlaysFeed = true
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
             var floatingMiniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
@@ -4291,6 +4295,10 @@ internal fun BitChordDesktopApp(
                     overlays.nowPlaying && hasSelectedSong &&
                         (oldTopPlayerEnabled || playerMorphProgress.floatValue >= 0.999f)
                 }
+            }
+            var artistBackdropColor by remember { mutableStateOf<Color?>(null) }
+            LaunchedEffect(artistPageVisible) {
+                if (!artistPageVisible) artistBackdropColor = null
             }
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
@@ -4319,6 +4327,7 @@ internal fun BitChordDesktopApp(
                         DesktopPageBackdrop(
                             artworkUrl = replaySummary.songs.firstOrNull()?.song?.thumbnailUrl
                                 .takeIf { overlays.replay && DesktopTheme.isDark },
+                            fallbackOverride = if (artistPageVisible) artistBackdropColor else null,
                             transparentBase = transparentBase,
                         )
                     }
@@ -5732,6 +5741,7 @@ internal fun BitChordDesktopApp(
                             // A channel subscription is the account's, so a guest is never shown
                             // the button.
                             onToggleSubscription = if (youtubeSignedIn) ::toggleSubscription else null,
+                            onBackdropColor = { artistBackdropColor = it },
                             contentPadding = contentPadding,
                         )
                         openedCollection?.loading == true -> DesktopPageScaffold(contentPadding) {
@@ -6693,15 +6703,33 @@ private fun DesktopSidebar(
     } else {
         DesktopTheme.palette.sidebarSurface
     }
-    // Keep the expanded and collapsed navigation rail opaque in both blur modes.
-    // Do not overlay Haze or a reflective dissolve mask over the sidebar fill.
+    // Docked Apple Music macOS sidebar with Liquid Glass blur.
     val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val useLiquidGlass = liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    val sidebarSurface = if (useLiquidGlass) {
+        Modifier.desktopLiquidGlass(
+            shape = RectangleShape,
+            area = DesktopBlurArea.APP_CHROME,
+            blurRadiusDp = 18f,
+            surfaceOpacity = if (DesktopTheme.isDark) 0.58f else 0.72f,
+            useLens = false,
+            highlight = null,
+            shadow = null,
+            fallbackColor = sidebarColor,
+        )
+    } else {
+        Modifier.background(sidebarColor)
+    }
     Box(
         Modifier
             .width(width)
             .fillMaxHeight()
             .clipToBounds()
-            .background(sidebarColor),
+            .then(sidebarSurface),
     ) {
         Column(Modifier.fillMaxSize()) {
         Column(
@@ -6995,7 +7023,7 @@ private fun DesktopSidebar(
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .width(1.dp)
+                .width(0.5.dp)
                 .fillMaxHeight()
                 .background(desktopChromeDivider()),
         )
@@ -7125,19 +7153,8 @@ private fun DesktopSidebarItem(
 ) {
     val navShape = RoundedCornerShape(8.dp)
     val isDark = DesktopTheme.isDark
-    val selectedRim = if (selected) {
-        Modifier.border(
-            width = 0.75.dp,
-            brush = Brush.verticalGradient(
-                0.0f to if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.65f),
-                0.4f to if (isDark) Color.White.copy(alpha = 0.08f) else Color(0x181D2636),
-                1.0f to if (isDark) Color.White.copy(alpha = 0.04f) else Color(0x261D2636),
-            ),
-            shape = navShape,
-        )
-    } else {
-        Modifier
-    }
+    val selectedFill = if (isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.065f)
+    val itemTint = if (selected) DesktopTheme.palette.navAccent else DesktopForeground.copy(alpha = 0.88f)
     if (collapsed) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
@@ -7147,21 +7164,15 @@ private fun DesktopSidebarItem(
             Box(
                 modifier.fillMaxWidth().height(42.dp)
                     .clip(navShape)
-                    .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
-                    .then(selectedRim)
+                    .background(if (selected) selectedFill else Color.Transparent)
                     .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) Box(
-                    Modifier.align(Alignment.CenterStart).width(3.dp).height(18.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(DesktopTheme.palette.navAccent),
-                )
                 when {
                     leading != null -> leading()
-                    logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
-                    else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                    logo != null -> Icon(painterResource(logo), label, tint = itemTint, modifier = Modifier.size(20.dp))
+                    else -> Icon(icon, label, tint = itemTint, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -7171,31 +7182,21 @@ private fun DesktopSidebarItem(
         modifier
             .fillMaxWidth()
             .clip(navShape)
-            .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
-            .then(selectedRim)
+            .background(if (selected) selectedFill else Color.Transparent)
             .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Box(
-                Modifier.width(3.dp).height(18.dp)
-                    .clip(RoundedCornerShape(3.dp)).background(DesktopTheme.palette.navAccent),
-            )
-        } else {
-            Spacer(Modifier.width(3.dp))
-        }
-        Spacer(Modifier.width(6.dp))
         when {
             leading != null -> leading()
-            logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
-            else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
+            logo != null -> Icon(painterResource(logo), label, tint = itemTint, modifier = Modifier.size(18.dp))
+            else -> Icon(icon, label, tint = itemTint, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(10.dp))
         Text(
             label,
-            color = if (selected) DesktopForeground else DesktopSecondary,
+            color = itemTint,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
@@ -7494,9 +7495,17 @@ internal fun DesktopFrame(
 ) {
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
+    val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val appBackdrop = rememberLayerBackdrop {
+        drawRect(containerColor)
+        drawContent()
+    }
+    val menuBackdrop = rememberLayerBackdrop {
+        drawRect(containerColor)
+        drawContent()
+    }
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
-    val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
     val placement by DesktopWindowMode.placement.collectAsState()
     val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
@@ -7628,6 +7637,7 @@ internal fun DesktopFrame(
     }
     CompositionLocalProvider(
         LocalDesktopHaze provides haze,
+        LocalDesktopBackdrop provides appBackdrop,
         LocalDesktopMenuPortal provides menuPortal,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
@@ -7640,10 +7650,12 @@ internal fun DesktopFrame(
                 .then(linuxDragModifier)
                 .desktopMenuPointer(menuPortal),
         ) {
-            // Preserve blur for the floating player; the sidebar itself remains opaque.
-            Box(Modifier.fillMaxSize().hazeSource(haze)) { backdrop(false) }
-            // Capture the visible page and expanded player only while a menu is open.
-            Column(Modifier.fillMaxSize().then(if (menuOpen) Modifier.hazeSource(menuHaze) else Modifier)) {
+            // Capture the visible page and expanded player, excluding the menu itself.
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (menuOpen) Modifier.hazeSource(menuHaze).layerBackdrop(menuBackdrop) else Modifier),
+            ) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val narrow = DesktopSidebarWidthPolicy.shouldUseRail(maxWidth.value)
@@ -7658,6 +7670,22 @@ internal fun DesktopFrame(
                         val scopedLinuxImmersiveState = baseLinuxImmersiveState.copy(
                             contentLeadingInset = contentLeadingInset,
                         )
+                        val sidePanelWidthPx = remember { mutableIntStateOf(0) }
+                        var floatingPlayerDockHeightPx by remember { mutableIntStateOf(0) }
+                        val floatingPlayerHeight = if (hasFloatingPlayer) {
+                            val measured = with(density) { floatingPlayerDockHeightPx.toDp() }
+                            // Match the default dock height (8.dp top + 58.dp pill + 20.dp bottom)
+                            // on the initial frame before onSizeChanged reports to avoid any jump.
+                            if (measured > 0.dp) measured else 86.dp
+                        } else {
+                            0.dp
+                        }
+                        val overlayState = rememberUpdatedState(homePanelOverlay)
+                        val shelfEndInset = remember { { if (overlayState.value) sidePanelWidthPx.intValue else 0 } }
+                        val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
+                        val contentEndPadding = if (homePanelOverlay) 0.dp else with(density) {
+                            sidePanelWidthPx.intValue.coerceAtLeast(0).toDp()
+                        }
                         // Resizing back to desktop width must not reopen a stale drawer later.
                         LaunchedEffect(narrow) {
                             if (!narrow) onSidebarDrawerOpenChange(false)
@@ -7665,120 +7693,122 @@ internal fun DesktopFrame(
 
                         CompositionLocalProvider(
                             LocalDesktopLinuxImmersive provides scopedLinuxImmersiveState,
+                            LocalDesktopShelfEndInset provides shelfEndInset,
+                            LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
                         ) {
-                        Row(Modifier.fillMaxSize()) {
-                            sidebar(
-                                inlineCollapsed,
-                                {
-                                    if (narrow) onSidebarDrawerOpenChange(true)
-                                    else onSidebarCollapsedChange(!sidebarCollapsed)
-                                },
-                                { onSidebarDrawerOpenChange(false) },
-                            )
-                            Column(Modifier.weight(1f).fillMaxHeight()) {
-                                // Only the legacy top player uses compact chrome at narrow widths.
-                                topBar(narrow)
-                                if (!oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop) {
-                                    Spacer(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(integratedTitleBarSpacerHeight),
-                                    )
-                                }
-                                DesktopPageWithSidePanel(
-                                    overlayPanel = homePanelOverlay,
-                                    modifier = Modifier.fillMaxWidth().weight(1f),
-                                    panel = trailing,
+                            // Layer 1 (recorded into appBackdrop + haze): full-bleed backdrop + scrolling pages.
+                            Box(Modifier.fillMaxSize().layerBackdrop(appBackdrop)) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .hazeSource(haze),
+                                ) { backdrop(false) }
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(start = activeSidebarWidth, end = contentEndPadding),
                                 ) {
-                                    Box(Modifier.fillMaxSize()) {
-                                        var floatingPlayerDockHeightPx by remember { mutableStateOf(0) }
-                                        val density = LocalDensity.current
-                                        val floatingPlayerHeight = if (hasFloatingPlayer) {
-                                            val measured = with(density) { floatingPlayerDockHeightPx.toDp() }
-                                            // Match the default dock height (8.dp top + 58.dp pill + 20.dp bottom)
-                                            // on the initial frame before onSizeChanged reports to avoid any jump.
-                                            if (measured > 0.dp) measured else 86.dp
-                                        } else {
-                                            0.dp
-                                        }
-                                        CompositionLocalProvider(
-                                            LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
-                                        ) {
-                                            Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                                                content(
-                                                    PaddingValues(
-                                                        start = 0.dp,
-                                                        end = 0.dp,
-                                                        bottom = when {
-                                                            oldTopPlayerEnabled -> 16.dp
-                                                            narrow && hasFloatingPlayer -> 132.dp
-                                                            narrow -> 24.dp
-                                                            else -> 132.dp
-                                                        },
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                        // Home paints beneath the frosted panel, but the floating player
-                                        // must be laid out within the uncovered area just like Search.
-                                        // Read the panel's animated measured width to avoid overlap
-                                        // while opening, closing, or resizing the desktop window.
-                                        val shelfEndInset = LocalDesktopShelfEndInset.current
-                                        val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
-                                        Box(
+                                    // Only the legacy top player uses compact chrome at narrow widths.
+                                    topBar(narrow)
+                                    if (!oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop) {
+                                        Spacer(
                                             Modifier
-                                                .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .padding(end = playerEndPadding)
-                                                .onSizeChanged { floatingPlayerDockHeightPx = it.height },
-                                            contentAlignment = Alignment.BottomCenter,
-                                        ) { bottomBar(false) }
+                                                .height(integratedTitleBarSpacerHeight),
+                                        )
+                                    }
+                                    Box(Modifier.fillMaxWidth().weight(1f).hazeSource(haze)) {
+                                        content(
+                                            PaddingValues(
+                                                start = 0.dp,
+                                                end = 0.dp,
+                                                bottom = when {
+                                                    oldTopPlayerEnabled -> 16.dp
+                                                    narrow && hasFloatingPlayer -> 132.dp
+                                                    narrow -> 24.dp
+                                                    else -> 132.dp
+                                                },
+                                            ),
+                                        )
                                     }
                                 }
                             }
-                        }
 
-                        // A temporary Task-Manager-style drawer: no reflow of the content below.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = drawerVisible,
-                            enter = fadeIn(animationSpec = tween(150)),
-                            exit = fadeOut(animationSpec = tween(120)),
-                        ) {
+                            // Layer 2: glass right side panel, floating bottom player, and docked glass left sidebar.
                             Box(
                                 Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.26f))
-                                    .plainClickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) { onSidebarDrawerOpenChange(false) },
-                            )
-                        }
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = drawerVisible,
-                            modifier = Modifier.align(Alignment.CenterStart),
-                            enter = slideInHorizontally(
-                                initialOffsetX = { -it / 3 }, animationSpec = tween(180),
-                            ),
-                            exit = slideOutHorizontally(
-                                targetOffsetX = { -it / 3 }, animationSpec = tween(140),
-                            ),
-                        ) {
-                            val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
-                            Box(
-                                Modifier
-                                    .width(220.dp)
+                                    .align(Alignment.CenterEnd)
                                     .fillMaxHeight()
-                                    .shadow(elevation = 18.dp, shape = drawerShape)
-                                    .clip(drawerShape),
+                                    .onSizeChanged { sidePanelWidthPx.intValue = it.width },
+                            ) {
+                                trailing()
+                            }
+
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(start = activeSidebarWidth, end = playerEndPadding)
+                                    .onSizeChanged { floatingPlayerDockHeightPx = it.height },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) { bottomBar(false) }
+
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterStart)
+                                    .fillMaxHeight(),
                             ) {
                                 sidebar(
-                                    false,
-                                    { onSidebarDrawerOpenChange(false) },
+                                    inlineCollapsed,
+                                    {
+                                        if (narrow) onSidebarDrawerOpenChange(true)
+                                        else onSidebarCollapsedChange(!sidebarCollapsed)
+                                    },
                                     { onSidebarDrawerOpenChange(false) },
                                 )
                             }
-                        }
+
+                            // A temporary Task-Manager-style drawer: no reflow of the content below.
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = drawerVisible,
+                                enter = fadeIn(animationSpec = tween(150)),
+                                exit = fadeOut(animationSpec = tween(120)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.26f))
+                                        .plainClickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { onSidebarDrawerOpenChange(false) },
+                                )
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = drawerVisible,
+                                modifier = Modifier.align(Alignment.CenterStart),
+                                enter = slideInHorizontally(
+                                    initialOffsetX = { -it / 3 }, animationSpec = tween(180),
+                                ),
+                                exit = slideOutHorizontally(
+                                    targetOffsetX = { -it / 3 }, animationSpec = tween(140),
+                                ),
+                            ) {
+                                val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+                                Box(
+                                    Modifier
+                                        .width(220.dp)
+                                        .fillMaxHeight()
+                                        .shadow(elevation = 18.dp, shape = drawerShape)
+                                        .clip(drawerShape),
+                                ) {
+                                    sidebar(
+                                        false,
+                                        { onSidebarDrawerOpenChange(false) },
+                                        { onSidebarDrawerOpenChange(false) },
+                                    )
+                                }
+                            }
                         }
                     }
                     overlay()
@@ -7831,7 +7861,10 @@ internal fun DesktopFrame(
                 enabled = linuxImmersiveActive && placement == androidx.compose.ui.window.WindowPlacement.Floating,
             )
             // Menus overlay the entire client area. They must never take space in the Column.
-            CompositionLocalProvider(LocalDesktopHaze provides menuHaze) {
+            CompositionLocalProvider(
+                LocalDesktopHaze provides menuHaze,
+                LocalDesktopBackdrop provides menuBackdrop,
+            ) {
                 DesktopMenuPortal(menuPortal)
             }
         }
@@ -7845,8 +7878,12 @@ internal fun DesktopFrame(
  * ink so a page of text stays readable over it.
  */
 @Composable
-private fun DesktopPageBackdrop(artworkUrl: String?, transparentBase: Boolean) {
-    val fallbackColor = if (DesktopTheme.isLight) DesktopTheme.palette.replaySurface else DesktopBackground
+private fun DesktopPageBackdrop(
+    artworkUrl: String?,
+    fallbackOverride: Color? = null,
+    transparentBase: Boolean,
+) {
+    val fallbackColor = fallbackOverride ?: if (DesktopTheme.isLight) DesktopTheme.palette.replaySurface else DesktopBackground
     Box(
         Modifier
             .fillMaxSize()
@@ -7907,6 +7944,7 @@ private fun DesktopArtistPage(
     onShelfItemClick: (ShelfItem, String?) -> Unit,
     /** Null for a guest: a channel subscription is the account's. */
     onToggleSubscription: ((SubscriptionState) -> Unit)?,
+    onBackdropColor: ((Color) -> Unit)? = null,
     contentPadding: PaddingValues,
 ) {
     // Use Continued's artist metadata and caching; keep Revived's UI and behaviour.
@@ -7934,6 +7972,10 @@ private fun DesktopArtistPage(
 
                 val palette = rememberDesktopArtworkPalette(if (appleArt?.background != null) null else artist.thumbnailUrl)
                 val artistBackground = appleArtistWash(appleArt?.background ?: palette.primary.toArgb())
+                DisposableEffect(artistBackground) {
+                    onBackdropColor?.invoke(artistBackground)
+                    onDispose {}
+                }
                 val artistForeground = Color.White
                 val artistSecondary = Color.White.copy(alpha = 0.72f)
                 val artistScheme = MaterialTheme.colorScheme.copy(
@@ -10474,26 +10516,59 @@ internal fun hasActivePlayback(videoId: String, title: String, artist: String?):
 @Composable
 private fun Song.isNowPlaying(): Boolean = isSameTrackAs(LocalNowPlaying.current)
 
-/** The frosted pane shared by floating bars, Search, and Quick Search. */
+/** The Liquid Glass (or frosted Haze fallback) pane shared by floating bars, Search, and Quick Search. */
 @Composable
 internal fun Modifier.desktopBarGlass(
     shape: Shape,
     area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
-): Modifier =
-    desktopFrosted(
+): Modifier {
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    if (shape is CornerBasedShape &&
+        liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(area) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return desktopLiquidGlass(
+            shape = shape,
+            area = area,
+            blurRadiusDp = 8f,
+            surfaceOpacity = if (DesktopTheme.isDark) 0.40f else 0.48f,
+            lensMaxDp = 48f,
+            fallbackColor = DesktopBarGlass,
+        )
+    }
+    return desktopFrosted(
         DesktopBarGlass,
         tintAlpha = 0.55f,
         allowBlur = DesktopAppearanceSettings.blurEnabled(area),
     ).border(0.5.dp, DesktopBarEdge, shape)
+}
 
 /**
- * Menu glass shares Quick Search's exact frosted material, including tint,
- * noise, blur radius and edge. Keep its separate MENUS_POPUPS blur preference:
- * disabling Quick Search's blur must not unexpectedly disable every menu.
- * DesktopMenuGlass owns only the visual surface, never menu dimensions.
+ * Menu glass shares Quick Search's exact frosted material (or Liquid Glass when enabled),
+ * keeping its separate MENUS_POPUPS blur preference.
  */
 @Composable
 internal fun Modifier.desktopMenuGlass(shape: Shape): Modifier {
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    if (shape is CornerBasedShape &&
+        liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.MENUS_POPUPS) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return desktopLiquidGlass(
+            shape = shape,
+            area = DesktopBlurArea.MENUS_POPUPS,
+            blurRadiusDp = 12f,
+            surfaceOpacity = if (DesktopTheme.isDark) 0.48f else 0.58f,
+            lensMaxDp = 32f,
+            fallbackColor = DesktopBarGlass,
+            frostedFallbackAlpha = DesktopMenuGlassStyle.TINT_ALPHA,
+            frostedBlurRadiusDp = DesktopMenuGlassStyle.BLUR_RADIUS_DP.toFloat(),
+        )
+    }
     val isDark = DesktopTheme.isDark
     val rimBrush = Brush.verticalGradient(
         0.0f to if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.70f),
@@ -10558,7 +10633,7 @@ internal fun desktopChromeDivider(): Color = DesktopDivider
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
-private fun Modifier.desktopFrosted(
+internal fun Modifier.desktopFrosted(
     opaque: Color,
     tintAlpha: Float,
     allowBlur: Boolean,

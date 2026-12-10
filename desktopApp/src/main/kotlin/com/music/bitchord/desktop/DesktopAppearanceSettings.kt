@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal enum class DesktopBlurArea(val title: String, val description: String, val preferenceKey: String) {
     SIDE_PANELS(
         "Lyrics, Queue & Details panels",
-        "The frosted right-hand panels on Home",
+        "The floating Lyrics, Queue and Details panels",
         "blur_side_panels",
     ),
     QUICK_SEARCH(
@@ -97,6 +97,7 @@ internal object DesktopAppearanceSettings {
     private val _animateLyricsWhileUnfocused = flag(KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED, false)
     private val _reduceDynamicBlur = flag(KEY_REDUCE_DYNAMIC_BLUR, false)
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
+    private val _liquidGlass = flag(KEY_LIQUID_GLASS, true)
     private val _blurPreferences = DesktopBlurArea.entries.associateWith { flag(it.preferenceKey, true) }
     private val _performanceProfile = MutableStateFlow(
         runCatching {
@@ -123,6 +124,9 @@ internal object DesktopAppearanceSettings {
 
     /** Shows player icons, text and dark menus in plain white instead of tinting them with the artwork. */
     val disableBlendEffects: StateFlow<Boolean> = _disableBlendEffects
+
+    /** Uses refractive Liquid Glass shaders for floating surfaces. */
+    val liquidGlass: StateFlow<Boolean> = _liquidGlass
 
     /** Performance profile for graphics rendering. */
     val performanceProfile: StateFlow<DesktopPerformanceProfile> = _performanceProfile
@@ -165,6 +169,8 @@ internal object DesktopAppearanceSettings {
 
     fun setDisableBlendEffects(value: Boolean) = write(KEY_DISABLE_BLEND_EFFECTS, value, _disableBlendEffects)
 
+    fun setLiquidGlass(value: Boolean) = write(KEY_LIQUID_GLASS, value, _liquidGlass)
+
     fun setPerformanceProfile(profile: DesktopPerformanceProfile) {
         DesktopPersistence().saveString(KEY_PERFORMANCE_PROFILE, profile.name)
         _performanceProfile.value = profile
@@ -195,6 +201,7 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED = "animate_lyrics_while_unfocused"
     internal const val KEY_REDUCE_DYNAMIC_BLUR = "reduce_dynamic_blur"
     internal const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
+    internal const val KEY_LIQUID_GLASS = "liquid_glass"
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
