@@ -307,7 +307,7 @@ internal fun DesktopMusicVideoSurface(id: String, fit: Boolean, onRendered: (Boo
         derivedStateOf { current.value?.takeIf { visible && it.id == id }?.size }
     }
     val report by rememberUpdatedState(onRendered)
-    val submitted = remember(id, dimensions) { mutableStateOf(false) }
+    val submitted = remember(id, dimensions) { mutableStateOf(dimensions != null) }
     if (visible) DisposableEffect(id) {
         DesktopMusicVideo.attach(id)
         onDispose {

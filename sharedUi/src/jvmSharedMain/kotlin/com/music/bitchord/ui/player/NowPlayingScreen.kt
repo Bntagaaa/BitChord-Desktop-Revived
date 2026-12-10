@@ -754,10 +754,39 @@ fun NowPlayingScreen(
     val density = LocalDensity.current
     val haptics = rememberHaptics()
 
+    val videoEnabled by PlayerPlatform.host.musicVideoEnabled.collectAsStateWithLifecycle()
+    val selectedPlayerLayout by PlayerSettings.playerLayout.collectAsStateWithLifecycle()
+    val desktopVideo = videoEnabled && song.isVideo && PlayerPlatform.host.musicVideoFullscreen != null
+    val classicDesktopVideo = desktopVideo && selectedPlayerLayout != PlayerLayout.CENTERED
+    val centeredDesktopVideo = selectedPlayerLayout == PlayerLayout.CENTERED &&
+        desktopVideo &&
+        windowWidth >= 560.dp &&
+        windowHeight >= 420.dp
+    // Whether the picture has a frame on screen; initialized from any already-live
+    // surface (e.g. mini-player video) so re-entering fullscreen never reloads or flashes.
+    var videoRendered by remember(song.videoId) {
+        mutableStateOf(PlayerPlatform.host.isMusicVideoRendered(song.videoId))
+    }
+
     // Remote tracks whose art lives inside the file resolve it here, once —
     // every surface below reads the same value rather than each triggering
     // its own extraction.
-    val remoteArt = rememberRemoteArtworkUrl(song)
+    val rawRemoteArt = rememberRemoteArtworkUrl(song)
+    // Keep the music track's square cover art across an Audio -> Video version
+    // switch so Centered video loading blurs the music cover instead of flashing
+    // the YouTube video thumbnail.
+    val coverEntryKey: Any = song.queueEntryId ?: (song.title to song.artist)
+    var musicCoverArt by remember(coverEntryKey) {
+        mutableStateOf(if (!song.isVideo) rawRemoteArt else null)
+    }
+    if (!song.isVideo && rawRemoteArt != null) {
+        musicCoverArt = rawRemoteArt
+    }
+    val remoteArt = if (centeredDesktopVideo && !videoRendered && musicCoverArt != null) {
+        musicCoverArt
+    } else {
+        rawRemoteArt
+    }
     // This is produced by the palette's existing 128 px decode and cache. It
     // samples the upper band rather than the whole sleeve because that is what
     // lies beneath the status bar when the player expands to full bleed.
@@ -808,10 +837,6 @@ fun NowPlayingScreen(
     // itself (create/join) when there isn't one.
     val openListenTogetherMembers: () -> Unit = { showListenTogetherMembers = true }
 
-    val videoEnabled by PlayerPlatform.host.musicVideoEnabled.collectAsStateWithLifecycle()
-    val selectedPlayerLayout by PlayerSettings.playerLayout.collectAsStateWithLifecycle()
-    val desktopVideo = videoEnabled && song.isVideo && PlayerPlatform.host.musicVideoFullscreen != null
-    val classicDesktopVideo = desktopVideo && selectedPlayerLayout != PlayerLayout.CENTERED
     val syncedLyricsSetting by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
     val syncedLyricsEnabled = syncedLyricsSetting && !classicDesktopVideo
     val lyricsOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
@@ -868,8 +893,6 @@ fun NowPlayingScreen(
             it.copy(url = tall, fallbackUrl = it.url, portraitUrl = null)
         } else it
     }
-    // Whether the picture has a frame on screen; the still frame shows until then.
-    var videoRendered by remember(song.videoId) { mutableStateOf(false) }
     // The picture's shape, read only at layout (see the sleeve's card rect), so
     // a new aspect re-lays the sleeve out without recomposing the player.
     val videoAspectState = PlayerPlatform.host.musicVideoAspect.collectAsStateWithLifecycle()
@@ -1685,10 +1708,6 @@ fun NowPlayingScreen(
     // queue in turn, and in landscape none of them has anything to do — the
     // sleeve never has to get out of anything's way.
     val desktopVideoFullscreen = PlayerPlatform.host.musicVideoFullscreen?.collectAsStateWithLifecycle()?.value
-    val centeredDesktopVideo = selectedPlayerLayout == PlayerLayout.CENTERED &&
-        desktopVideo &&
-        windowWidth >= 560.dp &&
-        windowHeight >= 420.dp
     val landscape = landscapePlayerAvailable(windowWidth, windowHeight) &&
         (!(videoMode && desktopVideoFullscreen == false) || centeredDesktopVideo)
     // Tablet-sized players use the full-cover blur in all three states. On a
@@ -2307,6 +2326,7 @@ fun NowPlayingScreen(
                     PlayerLayout.CENTERED -> if (desktopVideoFullscreen != null && windowWidth >= 560.dp && windowHeight >= 420.dp) {
                         CenteredMusicVideoLayout(
                             videoActive = centeredDesktopVideo,
+                            videoRendered = videoRendered,
                             pane = activePane,
                             isPlaying = isPlaying,
                             reduceMotion = reducePlayerMotion,
@@ -2322,7 +2342,6 @@ fun NowPlayingScreen(
                             artwork = landscapeArtworkSlot,
                             video = {
                                 if (centeredDesktopVideo) {
-                                    if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                     MusicVideoSurface(
                                         videoId = song.videoId,
                                         modifier = Modifier.fillMaxSize(),
@@ -2373,8 +2392,8 @@ fun NowPlayingScreen(
                     } else {
                         CenteredLandscapePlayerLayout(
                             pane = activePane,
-                            lyricsEnabled = !desktopVideo,
-                            queueButtonVisible = !desktopVideo,
+                            lyricsEnabled = !classicDesktopVideo,
+                            queueButtonVisible = !classicDesktopVideo,
                             onToggleLyrics = toggleLyrics,
                             onToggleQueue = toggleQueue,
                             onOpenOutput = openAnchoredAudioOutput,

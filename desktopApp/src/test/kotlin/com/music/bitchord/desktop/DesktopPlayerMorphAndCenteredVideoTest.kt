@@ -242,4 +242,260 @@ class DesktopPlayerMorphAndCenteredVideoTest {
             PlayerPlatform.install(DesktopPlayerHost)
         }
     }
+
+    @Test
+    fun centeredVideoWaitsForRenderedFrameBeforeMorphing() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val beta = MutableStateFlow(true)
+        val layoutFlow = MutableStateFlow(PlayerLayout.CENTERED)
+        val videoReadySignal = mutableStateOf(false)
+        val host = object : PlayerHost by DesktopPlayerHost {
+            override val musicVideoEnabled = beta
+            override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
+                override val reduceAnimation = MutableStateFlow(true)
+                override val reduceDynamicBlur = MutableStateFlow(false)
+                override val syncedLyrics = MutableStateFlow(true)
+                override val playerLayout = layoutFlow
+            }
+            override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
+            @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = null
+            @Composable override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) {
+                LaunchedEffect(videoId, videoReadySignal.value) {
+                    onRenderedChanged(videoReadySignal.value)
+                }
+                Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF1F2A36), Color(0xFF3E352F)))))
+            }
+        }
+        PlayerPlatform.install(host)
+        DesktopWindowMode.exit()
+        val mounted = mutableStateOf(true)
+        val isVideoTrack = mutableStateOf(false)
+        val song = Song("vid1", "52 Bars", "Karan Aujla", null, isVideo = true)
+
+        try {
+            setContent {
+                if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
+                    DesktopPlayerSheet(
+                        visible = true,
+                        onDismiss = {},
+                        onOpenPip = {},
+                        dragToDismiss = true,
+                        morphAnchor = Rect(260f, 720f, 1020f, 778f),
+                    ) { width, height ->
+                        NowPlayingScreen(
+                            song = song.copy(isVideo = isVideoTrack.value),
+                            isPlaying = false,
+                            isLoading = false,
+                            position = remember { PlaybackPosition().apply { report(28_000) } },
+                            durationMs = 240_000,
+                            audioVersionSwitching = false,
+                            qualityUpgraded = false,
+                            queue = listOf(song),
+                            queueIndex = 0,
+                            hasPrevious = false,
+                            hasNext = false,
+                            repeatMode = 0,
+                            shuffleEnabled = false,
+                            autoplayEnabled = false,
+                            signedIn = true,
+                            accountName = null,
+                            likeStatus = LikeStatus.INDIFFERENT,
+                            onToggleLike = {},
+                            onPlayPause = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onBlockedControl = {},
+                            onSeek = {},
+                            onSeekFraction = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleAutoplay = {},
+                            onJumpTo = {},
+                            onRemoveFromQueue = {},
+                            onMoveInQueue = { _, _ -> },
+                            onClearQueue = {},
+                            onOpenMenu = {},
+                            onOpenAlbum = {},
+                            onOpenArtist = { _, _ -> },
+                            onOpenPlaybackSource = {},
+                            onListenTogether = {},
+                            lyrics = emptyList(),
+                            lyricsSource = null,
+                            lyricsProviderStates = emptyMap(),
+                            onSelectLyricsProvider = {},
+                            lyricsUnavailable = false,
+                            lyricsOffsetOpen = false,
+                            onDismissLyricsOffset = {},
+                            windowWidth = width,
+                            windowHeight = height,
+                        )
+                    }
+                }
+            }
+
+            mainClock.advanceTimeBy(1_200)
+            onNodeWithTag("centered-landscape-columns").assertIsDisplayed()
+            val audioArtworkWidth = onNodeWithTag("landscape-artwork").fetchSemanticsNode().boundsInRoot.width
+
+            // Switch to video while first frame is not yet rendered:
+            // stays in centered artwork layout with loading indicator over blurred cover.
+            runOnIdle { isVideoTrack.value = true }
+            mainClock.advanceTimeBy(400)
+            onNodeWithTag("centered-landscape-columns").assertIsDisplayed()
+            onNodeWithTag("centered-video-loading").assertIsDisplayed()
+            onNodeWithTag("centered-video-layout").assertDoesNotExist()
+            assertEquals(
+                audioArtworkWidth,
+                onNodeWithTag("landscape-artwork").fetchSemanticsNode().boundsInRoot.width,
+                1f,
+            )
+
+            // Once video renders its first frame, loading overlay clears and morphs to full-bleed video.
+            runOnIdle { videoReadySignal.value = true }
+            mainClock.advanceTimeBy(600)
+            onNodeWithTag("centered-video-loading").assertDoesNotExist()
+            onNodeWithTag("centered-video-layout").assertIsDisplayed()
+            val root = onRoot().fetchSemanticsNode().boundsInRoot
+            val stage = onNodeWithTag("centered-video-stage").fetchSemanticsNode().boundsInRoot
+            assertEquals(root.width, stage.width, 2f)
+            assertEquals(root.height, stage.height, 2f)
+        } finally {
+            runOnIdle {
+                mounted.value = false
+                beta.value = false
+                DesktopWindowMode.exit()
+            }
+            waitForIdle()
+            PlayerPlatform.install(DesktopPlayerHost)
+        }
+    }
+
+    @Test
+    fun centeredVideoReopeningAlreadyLiveStreamSkipsLoadingOverlay() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val beta = MutableStateFlow(true)
+        val layoutFlow = MutableStateFlow(PlayerLayout.CENTERED)
+        val host = object : PlayerHost by DesktopPlayerHost {
+            override val musicVideoEnabled = beta
+            override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
+                override val reduceAnimation = MutableStateFlow(true)
+                override val reduceDynamicBlur = MutableStateFlow(false)
+                override val syncedLyrics = MutableStateFlow(true)
+                override val playerLayout = layoutFlow
+            }
+            override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
+            @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = song?.thumbnailUrl
+            override fun isMusicVideoRendered(videoId: String): Boolean = videoId == "vid-live"
+            @Composable override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) {
+                Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF1F2A36), Color(0xFF3E352F)))))
+            }
+        }
+        PlayerPlatform.install(host)
+        DesktopWindowMode.exit()
+        val mounted = mutableStateOf(true)
+        val song = Song("vid-live", "52 Bars", "Karan Aujla", null, isVideo = true)
+
+        try {
+            setContent {
+                if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
+                    DesktopPlayerSheet(
+                        visible = true,
+                        onDismiss = {},
+                        onOpenPip = {},
+                        dragToDismiss = true,
+                        morphAnchor = Rect(260f, 720f, 1020f, 778f),
+                    ) { width, height ->
+                        NowPlayingScreen(
+                            song = song,
+                            isPlaying = true,
+                            isLoading = false,
+                            position = remember { PlaybackPosition().apply { report(28_000) } },
+                            durationMs = 240_000,
+                            audioVersionSwitching = false,
+                            qualityUpgraded = false,
+                            queue = listOf(song),
+                            queueIndex = 0,
+                            hasPrevious = false,
+                            hasNext = false,
+                            repeatMode = 0,
+                            shuffleEnabled = false,
+                            autoplayEnabled = false,
+                            signedIn = true,
+                            accountName = null,
+                            likeStatus = LikeStatus.INDIFFERENT,
+                            onToggleLike = {},
+                            onPlayPause = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onBlockedControl = {},
+                            onSeek = {},
+                            onSeekFraction = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleAutoplay = {},
+                            onJumpTo = {},
+                            onRemoveFromQueue = {},
+                            onMoveInQueue = { _, _ -> },
+                            onClearQueue = {},
+                            onOpenMenu = {},
+                            onOpenAlbum = {},
+                            onOpenArtist = { _, _ -> },
+                            onOpenPlaybackSource = {},
+                            onListenTogether = {},
+                            lyrics = listOf(LyricLine(0, "Live video lyric line")),
+                            lyricsSource = LyricsSource.KUGOU,
+                            lyricsProviderStates = emptyMap(),
+                            onSelectLyricsProvider = {},
+                            lyricsUnavailable = false,
+                            lyricsOffsetOpen = false,
+                            onDismissLyricsOffset = {},
+                            windowWidth = width,
+                            windowHeight = height,
+                        )
+                    }
+                }
+            }
+
+            mainClock.advanceTimeBy(400)
+            onNodeWithTag("centered-video-loading").assertDoesNotExist()
+            onNodeWithTag("centered-video-layout").assertIsDisplayed()
+            onNodeWithTag("centered-lyric-strip").assertIsDisplayed()
+        } finally {
+            runOnIdle {
+                mounted.value = false
+                beta.value = false
+                DesktopWindowMode.exit()
+            }
+            waitForIdle()
+            PlayerPlatform.install(DesktopPlayerHost)
+        }
+    }
+
+    @Test
+    fun preferMusicOnlyConvertsPlaylistVideosButRespectsManualAndSearchVideos() {
+        val playlistVideo = Song(
+            videoId = "vid-playlist",
+            title = "Playlist Video",
+            artist = "Artist",
+            thumbnailUrl = null,
+            isVideo = true,
+            queueEntryId = "entry-1",
+            playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.BROWSE,
+        )
+        val searchVideo = playlistVideo.copy(
+            videoId = "vid-search",
+            queueEntryId = "entry-2",
+            playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.SEARCH,
+        )
+        val audioSong = playlistVideo.copy(videoId = "aud-1", isVideo = false, queueEntryId = "entry-3")
+
+        // Playlist video is auto-converted when preferMusicOnly is enabled.
+        assertTrue(shouldAutoPreferMusicAudio(playlistVideo, preferMusicOnly = true, manualVideoKeys = emptySet()))
+        // Disabled setting never auto-converts.
+        assertFalse(shouldAutoPreferMusicAudio(playlistVideo, preferMusicOnly = false, manualVideoKeys = emptySet()))
+        // Audio track never triggers conversion.
+        assertFalse(shouldAutoPreferMusicAudio(audioSong, preferMusicOnly = true, manualVideoKeys = emptySet()))
+        // Video played directly from Search is respected, not forced to audio.
+        assertFalse(shouldAutoPreferMusicAudio(searchVideo, preferMusicOnly = true, manualVideoKeys = emptySet()))
+        // Video explicitly switched to by the user is respected, not forced back to audio.
+        assertFalse(shouldAutoPreferMusicAudio(playlistVideo, preferMusicOnly = true, manualVideoKeys = setOf("entry-1")))
+    }
 }

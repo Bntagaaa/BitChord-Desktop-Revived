@@ -42,6 +42,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -300,8 +301,18 @@ private fun DesktopMiniPlayerTrack(
     ) {
         Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showArtwork) {
+                val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
                 Box(Modifier.trackArtSize(38.dp, song.isVideo).clip(RoundedCornerShape(6.dp)).testTag("mini-player-artwork")) {
                     DesktopAutoMixArtwork(song, ROW_ART_PX, Modifier.fillMaxSize())
+                    if (videoBetaEnabled && song.isVideo) {
+                        DesktopMusicVideoSurface(
+                            id = song.videoId,
+                            fit = false,
+                            onRendered = {},
+                            modifier = Modifier.fillMaxSize().testTag("mini-player-video"),
+                            showFailure = false,
+                        )
+                    }
                     if (dockHovered || focused) {
                         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
                             Icon(DesktopIcons.Navigation.OpenInFull, null, tint = Color.White, modifier = Modifier.size(17.dp))

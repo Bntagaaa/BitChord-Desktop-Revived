@@ -69,7 +69,7 @@ class DesktopLyricsSessionTest {
         } finally { job.cancelAndJoin() }
     }
 
-    @Test fun `video disable provider override and errors replace old lyrics explicitly`() = runBlocking {
+    @Test fun `video tracks fetch lyrics while disable provider override and errors replace old lyrics explicitly`() = runBlocking {
         val requests = MutableStateFlow(request().copy(song = request().song!!.copy(isVideo = true), videoBeta = true))
         val session = DesktopLyricsSession()
         val providers = mutableListOf<String?>()
@@ -80,11 +80,14 @@ class DesktopLyricsSessionTest {
             })
         }
         try {
-            await { session.state.error != null }
-            assertTrue(providers.isEmpty())
-            requests.value = requests.value.copy(videoBeta = false, only = "chosen")
             await { session.state.result != null }
-            assertEquals(listOf<String?>("chosen"), providers)
+            assertEquals(listOf<String?>(null), providers)
+            requests.value = requests.value.copy(enabled = false)
+            await { session.state.error != null }
+            assertNull(session.state.result)
+            requests.value = requests.value.copy(enabled = true, only = "chosen")
+            await { session.state.result != null }
+            assertEquals(listOf<String?>(null, "chosen"), providers)
             requests.value = requests.value.copy(only = "missing")
             await { session.state.error == "No words found" }
             assertNull(session.state.result)

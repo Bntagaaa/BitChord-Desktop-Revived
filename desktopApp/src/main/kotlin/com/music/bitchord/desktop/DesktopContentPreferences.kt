@@ -1,5 +1,7 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.model.PlaybackSourceType
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.runtime.getValue
@@ -33,10 +35,30 @@ internal object DesktopContentPreferences {
     fun updateSquareVideos(value: Boolean) { squareVideos = value; persistence.saveBoolean("content_square_video_thumbnails", value) }
 }
 
+/**
+ * Whether [song] should be automatically converted from video to catalogue audio
+ * under "Prefer music-only version".
+ *
+ * Videos that the listener explicitly chose — either by manually switching to
+ * video or by playing directly from Search — are respected instead of forced
+ * back to audio.
+ */
+internal fun shouldAutoPreferMusicAudio(
+    song: Song,
+    preferMusicOnly: Boolean,
+    manualVideoKeys: Set<Any>,
+): Boolean {
+    if (!preferMusicOnly || !song.isVideo) return false
+    if (song.localUri != null || song.localPath != null) return false
+    if (song.playbackSourceType == PlaybackSourceType.SEARCH) return false
+    val key: Any = song.queueEntryId ?: song.videoId
+    return key !in manualVideoKeys
+}
+
 internal fun DesktopSettingsRows.contentPreferenceRows() {
     val prefs = DesktopContentPreferences
     toggle("Prefer music-only version",
-        "Music videos play as their audio version; the next queue item is resolved ahead of time for smoother transitions.",
+        "Playlist and queue videos play as their audio version; manual video switches and Search videos still play as video.",
         prefs.preferMusicOnly, prefs::updatePreferMusicOnly, icon = DesktopIcons.Player.MusicVideo)
     toggle("Hide Recents", null, prefs.hideRecents, prefs::updateHideRecents, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Hide videos from Home",

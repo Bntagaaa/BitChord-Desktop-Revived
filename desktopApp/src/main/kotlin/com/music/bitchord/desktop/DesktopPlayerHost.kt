@@ -93,6 +93,8 @@ internal object DesktopPlayerHost : PlayerHost {
     override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) {
         DesktopMusicVideoSurface(videoId, fit, onRenderedChanged, modifier)
     }
+    override fun isMusicVideoRendered(videoId: String): Boolean =
+        DesktopMusicVideo.presentation.value?.id == videoId
 
     override fun cachedCanvas(song: Song): CanvasArtwork? =
         DesktopCanvasClient.cached(song)
