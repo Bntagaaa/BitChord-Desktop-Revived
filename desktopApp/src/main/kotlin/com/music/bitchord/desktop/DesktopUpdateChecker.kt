@@ -88,7 +88,7 @@ internal object DesktopUpdateChecker {
             ?: releases.maxByOrNull { DesktopUpdateVersion.parse(it.version)!! }
     }
 
-    const val REPOSITORY = "Bntagaaa/BitChord-Desktop-Revived"
+    const val REPOSITORY = "Disguised01/BitChord-Desktop-Revived"
     internal fun officialReleaseUrl(url: String): Boolean = runCatching {
         val uri = java.net.URI(url)
         uri.scheme == "https" && uri.host == "github.com" && uri.port == -1 && uri.userInfo == null &&
