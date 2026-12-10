@@ -337,10 +337,9 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
                 .mapNotNull { it.stringValue }
             params[QUALITY_KEY] = matchTier(tier, options) ?: tier
         }
-        // `auto` asks for Atmos when available and stereo otherwise. A declared addon default is
-        // authoritative, exactly as on Android, so this never overwrites one.
+        // The app's Dolby toggle replaces a missing or `stereo` default; other declared values stand.
         val atmosWanted = DesktopCodecs.supportsDolbyAtmos && DesktopAddonSettings.dolbyAtmosEnabled
-        if (atmosWanted) params.putIfAbsent(ATMOS_KEY, ATMOS_AUTO)
+        if (atmosWanted && params[ATMOS_KEY].let { it == null || it == "stereo" }) params[ATMOS_KEY] = ATMOS_AUTO
         return params
     }
 
