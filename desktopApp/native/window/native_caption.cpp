@@ -567,15 +567,10 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeCaption_nativeSetFullscreen(
 ) {
     HWND hwnd = reinterpret_cast<HWND>(static_cast<intptr_t>(hwndPtr));
     if (!IsWindow(hwnd)) return;
+    // The fullscreen resize recomputes the non-client frame after this flag changes.
     if (CaptionState* state = get_state(hwnd)) {
-        {
-            std::lock_guard<std::mutex> lock(state->mutex);
-            state->fullscreen = (fullscreen == JNI_TRUE);
-        }
-        SetWindowPos(
-            hwnd, nullptr, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
-        );
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->fullscreen = (fullscreen == JNI_TRUE);
     }
 }
 

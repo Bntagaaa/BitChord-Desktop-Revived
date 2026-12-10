@@ -16,17 +16,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import java.awt.event.HierarchyEvent
-import java.awt.event.HierarchyListener
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import java.awt.Dimension
+import java.awt.EventQueue
+import java.awt.Frame
+import java.awt.event.HierarchyEvent
+import java.awt.event.HierarchyListener
 import kotlin.math.roundToInt
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -129,22 +133,13 @@ private fun desktopMain(
     )
     val pipHost = remember { DesktopPipHost() }
     val appIcon by DesktopAppIconSettings.selected.collectAsState()
-    // Linux restores its native fullscreen state first (see below). Updating WindowState
-    // directly to Maximized would skip fullscreen=false in ComposeWindow's native setter.
-    LaunchedEffect(placement) {
-        if (DesktopPlatform.isWindows) state.placement = placement
-    }
-    // Observe externally initiated maximize/restore changes. Do not echo a stale Fullscreen
-    // observation back into our controller after a Linux exit request: on KDE/Wayland, Compose
-    // can publish Fullscreen once more while the compositor is processing the restore.
-    LaunchedEffect(state) {
-        snapshotFlow { state.placement }.collect { observed ->
-            if (shouldIgnoreStaleFullscreenObservation(
-                    DesktopPlatform.isLinux, observed, DesktopWindowMode.placement.value
-                )) {
-                return@collect
-            }
-            DesktopWindowMode.adopt(observed)
+    var mainWindow by remember { mutableStateOf<ComposeWindow?>(null) }
+    val closeWindow: () -> Unit = remember {
+        {
+            // AWT can resize an exclusive fullscreen window as part of dispose().
+            // Hide the peer before either disposing it or restoring it for the tray.
+            mainWindow?.isVisible = false
+            if (DesktopWindowVisibility.onCloseRequest()) exitApplication()
         }
     }
     LaunchedEffect(visible, state.isMinimized) {
@@ -163,7 +158,7 @@ private fun desktopMain(
     // Its Compose page state, Home scroll and native peer survive show/hide cycles.
     // The playback engine stays process-owned; no stream or UI reconstruction on restore.
     Window(
-        onCloseRequest = { if (DesktopWindowVisibility.onCloseRequest()) exitApplication() },
+        onCloseRequest = closeWindow,
         visible = visible,
         title = "BitChord",
         icon = painterResource(appIcon.resource),
@@ -175,6 +170,11 @@ private fun desktopMain(
         resizable = true,
     ) {
         val composeWindow = window
+        val linuxPlacement = remember(composeWindow) { DesktopLinuxWindowPlacement(composeWindow) }
+        DisposableEffect(composeWindow) {
+            mainWindow = composeWindow
+            onDispose { mainWindow = null }
+        }
         DisposableEffect(composeWindow) {
             DesktopStartupDiagnostics.once(DesktopStartupDiagnostics.Milestone.WINDOW_CREATED)
             if (DesktopStartupDiagnostics.isEnabled) {
@@ -191,129 +191,83 @@ private fun desktopMain(
             if (composeWindow.isShowing) startup.nativeWindowShowing()
             onDispose { composeWindow.removeHierarchyListener(listener) }
         }
-        // Remember the ordinary floating bounds across launches. A maximised, fullscreen or
-        // minimised window has no size or place of its own worth keeping, so the last floating
-        // ones are what the next launch restores — quitting while maximised still opens at the
-        // size the reader had before it.
+        fun saveFloatingBounds() {
+            val actual = if (DesktopPlatform.isLinux) linuxPlacement.placement else composeWindow.placement
+            if (actual != WindowPlacement.Floating ||
+                DesktopWindowsFullscreen.isActive(composeWindow) ||
+                composeWindow.extendedState and Frame.ICONIFIED != 0
+            ) return
+            val bounds = composeWindow.bounds
+            if (bounds.width > 0 && bounds.height > 0) {
+                DesktopMainWindowSettings.update(
+                    DesktopMainWindowBounds(bounds.x, bounds.y, bounds.width, bounds.height),
+                )
+            }
+        }
+        // Since this code applies placement directly to the peer, WindowState only observes it.
+        LaunchedEffect(composeWindow) {
+            snapshotFlow { state.placement }.collect { observed ->
+                val actual = if (DesktopPlatform.isLinux) linuxPlacement.placement else composeWindow.placement
+                if (observed == actual) DesktopWindowMode.adopt(observed)
+            }
+        }
+        LaunchedEffect(composeWindow, placement, fullScreen, visible) {
+            withContext(Dispatchers.Swing) {
+                val showing = DesktopWindowVisibility.visible.value
+                val destination = DesktopWindowMode.placement.value
+                val fullscreen = DesktopWindowMode.fullScreen.value
+                // Hiding first also covers PiP, where there is no native close event.
+                if (!showing && composeWindow.isVisible) composeWindow.isVisible = false
+                if (fullscreen && composeWindow.isShowing) saveFloatingBounds()
+                when {
+                    DesktopPlatform.isLinux -> {
+                        if (destination == WindowPlacement.Fullscreen && !composeWindow.isShowing) return@withContext
+                        linuxPlacement.apply(destination)
+                        DesktopWindowMode.adopt(linuxPlacement.placement)
+                    }
+                    DesktopPlatform.isWindows -> {
+                        if (fullscreen && !composeWindow.isShowing) return@withContext
+                        val wasFullscreen = DesktopWindowsFullscreen.isActive(composeWindow)
+                        val applied = DesktopWindowsFullscreen.apply(composeWindow, fullscreen)
+                        if (fullscreen && !applied) DesktopWindowMode.exit()
+                        if (!fullscreen && !wasFullscreen && composeWindow.placement != destination) {
+                            composeWindow.placement = destination
+                        }
+                        DesktopWindowMode.adopt(composeWindow.placement)
+                    }
+                }
+            }
+        }
         LaunchedEffect(composeWindow) {
             snapshotFlow { Triple(state.placement, state.isMinimized, state.position to state.size) }
                 .debounce(350)
-                .collect { (placement, minimized, _) ->
-                    if (placement == androidx.compose.ui.window.WindowPlacement.Floating &&
-                        !minimized && !DesktopWindowMode.fullScreen.value
-                    ) {
-                        val bounds = composeWindow.bounds
-                        if (bounds.width > 0 && bounds.height > 0) {
-                            DesktopMainWindowSettings.update(
-                                DesktopMainWindowBounds(bounds.x, bounds.y, bounds.width, bounds.height),
-                            )
-                        }
-                    }
+                .collect {
+                    if (!DesktopWindowMode.fullScreen.value &&
+                        DesktopWindowMode.placement.value == WindowPlacement.Floating
+                    ) saveFloatingBounds()
                 }
         }
-        // The debounce may not have run when the process is sent away (tray Quit, an update
-        // install); this is the last chance to record the window as the reader left it.
         DisposableEffect(composeWindow) {
             onDispose {
-                val bounds = composeWindow.bounds
-                if (state.placement == androidx.compose.ui.window.WindowPlacement.Floating &&
-                    !state.isMinimized && !DesktopWindowMode.fullScreen.value &&
-                    bounds.width > 0 && bounds.height > 0
-                ) {
-                    DesktopMainWindowSettings.update(
-                        DesktopMainWindowBounds(bounds.x, bounds.y, bounds.width, bounds.height),
-                    )
-                }
-            }
-        }
-        // ComposeWindow.placement=Maximized only sets the maximized bit; it does NOT
-        // clear the fullscreen bit (unlike placement=Floating). Going directly from
-        // Fullscreen -> Maximized therefore leaves KWin fullscreen. Always exit the
-        // graphics-device fullscreen session and pass through Floating first.
-        LaunchedEffect(composeWindow, placement) {
-            if (DesktopPlatform.isLinux) {
-                val destination = placement
-                val device = composeWindow.graphicsConfiguration.device
-                // JVM graphics-device fullscreen can still be active even if a late
-                // window-state observation describes a different placement.
-                val current = if (device.fullScreenWindow === composeWindow)
-                    androidx.compose.ui.window.WindowPlacement.Fullscreen
-                else composeWindow.placement
-                val transitions = linuxFullscreenRestorationPath(
-                    current = current, requested = destination,
-                )
-                for (step in transitions) {
-                    if (DesktopWindowMode.placement.value != destination) return@LaunchedEffect
-                    withContext(Dispatchers.Swing) {
-                        if (step != androidx.compose.ui.window.WindowPlacement.Fullscreen) {
-                            // JBR's Wayland GraphicsDevice issues requestUnsetFullScreen()
-                            // to KWin; this is the same fullscreen session Compose owns.
-                            val device = composeWindow.graphicsConfiguration.device
-                            if (device.fullScreenWindow === composeWindow) {
-                                device.fullScreenWindow = null
-                            }
-                        }
-                        composeWindow.placement = step
-                    }
-                    state.placement = step
-                    // Ensure the floating step has been dispatched to the compositor
-                    // before attempting to maximize the restored window.
-                    if (step == androidx.compose.ui.window.WindowPlacement.Floating &&
-                        destination == androidx.compose.ui.window.WindowPlacement.Maximized) {
-                        delay(100)
-                    }
-                }
-                DesktopTrackLog.log("linux window placement: requested $destination, native=${composeWindow.placement}")
+                saveFloatingBounds()
+                DesktopWindowsFullscreen.forget(composeWindow)
             }
         }
 
-        // AWT receives these keys even when a Compose child/embedded video has focus.
-        // Exit is deliberately on KEY_PRESSED (not KEY_UP), which is not guaranteed when
-        // a Wayland fullscreen transition replaces/defocuses the current surface.
+        // AWT receives these keys even when a Compose child or embedded video has focus.
+        // Handle press because a fullscreen Wayland surface can lose focus before release.
         DisposableEffect(composeWindow) {
             val focusManager = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
             val dispatcher = java.awt.KeyEventDispatcher { event ->
-                if (!DesktopPlatform.isLinux ||
-                    event.id != java.awt.event.KeyEvent.KEY_PRESSED ||
-                    (event.keyCode != java.awt.event.KeyEvent.VK_ESCAPE &&
-                        event.keyCode != java.awt.event.KeyEvent.VK_F11) ||
-                    !javax.swing.SwingUtilities.isDescendingFrom(event.component, composeWindow) ||
-                    (!DesktopWindowMode.fullScreen.value &&
-                        composeWindow.placement != androidx.compose.ui.window.WindowPlacement.Fullscreen &&
-                        state.placement != androidx.compose.ui.window.WindowPlacement.Fullscreen)
-                ) {
-                    false
-                } else {
-                    DesktopWindowMode.exit()
-                    // Emergency path must also clear the GraphicsDevice fullscreen session
-                    // before attempting to restore a maximized window.
-                    val device = composeWindow.graphicsConfiguration.device
-                    if (device.fullScreenWindow === composeWindow) {
-                        device.fullScreenWindow = null
-                    }
-                    val restore = DesktopWindowMode.placement.value
-                    composeWindow.placement = androidx.compose.ui.window.WindowPlacement.Floating
-                    if (restore != androidx.compose.ui.window.WindowPlacement.Floating) {
-                        composeWindow.placement = restore
-                    }
-                    state.placement = restore
-                    true
-                }
+                DesktopPlatform.isLinux &&
+                    event.id == java.awt.event.KeyEvent.KEY_PRESSED &&
+                    (event.keyCode == java.awt.event.KeyEvent.VK_ESCAPE ||
+                        event.keyCode == java.awt.event.KeyEvent.VK_F11) &&
+                    javax.swing.SwingUtilities.isDescendingFrom(event.component, composeWindow) &&
+                    DesktopWindowMode.exitOnEscape()
             }
             focusManager.addKeyEventDispatcher(dispatcher)
             onDispose { focusManager.removeKeyEventDispatcher(dispatcher) }
-        }
-        // Windows native borderless fullscreen preserves the Skiko window surface.
-        // Do not route through WindowPlacement.Maximized (which retains the caption).
-        LaunchedEffect(composeWindow, fullScreen) {
-            if (DesktopPlatform.isWindows) {
-                java.awt.EventQueue.invokeLater {
-                    DesktopWindowsFullscreen.apply(composeWindow, fullScreen)
-                }
-            }
-        }
-        DisposableEffect(composeWindow) {
-            onDispose { if (DesktopPlatform.isWindows) DesktopWindowsFullscreen.apply(composeWindow, false) }
         }
 
         // Neither Windows nor AppImage should treat spawning a process as a healthy restart.
@@ -382,10 +336,11 @@ private fun desktopMain(
             // Restore a minimized/hidden BitChord first, then defer the foreground request by one
             // AWT turn so the compositor sees a mapped window before toFront/requestFocus.
             state.isMinimized = false
-            composeWindow.isVisible = true
-            java.awt.EventQueue.invokeLater {
-                composeWindow.toFront()
-                composeWindow.requestFocus()
+            EventQueue.invokeLater {
+                if (DesktopWindowVisibility.visible.value && composeWindow.isShowing) {
+                    composeWindow.toFront()
+                    composeWindow.requestFocus()
+                }
             }
         }
         val openingSize = remember { state.size }
@@ -453,11 +408,11 @@ private fun desktopMain(
             windowFocused = lyricsWindowFocused,
             animateWhenUnfocused = animateLyricsWhileUnfocused,
         )
-        val windowActions = remember(state) {
+        val windowActions = remember(state, closeWindow) {
             DesktopWindowActions(
                 onMinimize = { state.isMinimized = true },
                 onToggleMaximize = { DesktopWindowMode.toggleMaximized() },
-                onClose = { if (DesktopWindowVisibility.onCloseRequest()) exitApplication() },
+                onClose = closeWindow,
             )
         }
         val captionSystemDensity = remember(systemDensity) {

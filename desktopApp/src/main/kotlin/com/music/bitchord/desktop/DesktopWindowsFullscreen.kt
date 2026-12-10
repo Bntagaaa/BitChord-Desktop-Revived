@@ -1,65 +1,100 @@
 package com.music.bitchord.desktop
 
 import com.sun.jna.Native
-import com.sun.jna.Pointer
-import com.sun.jna.win32.StdCallLibrary
+import com.sun.jna.platform.win32.User32
+import com.sun.jna.platform.win32.WinDef.HWND
+import com.sun.jna.platform.win32.WinDef.RECT
+import com.sun.jna.platform.win32.WinUser.*
 import java.awt.Frame
-import java.awt.Rectangle
 import java.awt.Window
 
-/** Switch existing HWND to borderless fullscreen without recreating its Skiko surface. */
+/** Switches the existing HWND to borderless fullscreen while retaining its native placement. */
 internal object DesktopWindowsFullscreen {
-    private interface User32Fullscreen : StdCallLibrary {
-        fun GetWindowLongW(hwnd: Pointer, index: Int): Int
-        fun SetWindowLongW(hwnd: Pointer, index: Int, value: Int): Int
-        fun SetWindowPos(hwnd: Pointer, after: Pointer?, x: Int, y: Int, w: Int, h: Int, flags: Int): Boolean
-    }
-    private val user32 by lazy {
-        if (DesktopPlatform.isWindows) runCatching { Native.load("user32", User32Fullscreen::class.java) }.getOrNull() else null
-    }
-    private data class Saved(val style: Int, val bounds: Rectangle, val extendedState: Int)
-    private var current: Window? = null
+    private data class Saved(
+        val window: Window,
+        val frameStyle: Int,
+        val bounds: RECT,
+        val placement: WINDOWPLACEMENT,
+    )
+
     private var saved: Saved? = null
-    private const val STYLE = -16
-    private const val OVERLAPPED = 0x00CF0000
-    private const val FRAMECHANGED = 0x0020
-    private const val NOZORDER = 0x0004
-    private const val NOOWNERZORDER = 0x0200
+
+    fun isActive(window: Window): Boolean = saved?.window === window
+
+    fun forget(window: Window) {
+        if (isActive(window)) saved = null
+    }
 
     fun apply(window: Window, enabled: Boolean): Boolean {
-        if (!DesktopPlatform.isWindows || window !is Frame || !window.isDisplayable) return false
-        val api = user32 ?: return false
-        val hwnd = runCatching { Native.getWindowPointer(window) }.getOrNull() ?: return false
+        if (isActive(window) == enabled) return true
+        if (window !is Frame || !window.isDisplayable) return false
         return runCatching {
+            val api = User32.INSTANCE
+            val hwnd = HWND(Native.getWindowPointer(window))
             if (enabled) {
-                if (current === window && saved != null) return true
-                if (saved != null) return false
-                val style = api.GetWindowLongW(hwnd, STYLE)
-                val old = Saved(style, window.bounds, window.extendedState)
-                val monitor = window.graphicsConfiguration.bounds
-                window.extendedState = Frame.NORMAL
-                api.SetWindowLongW(hwnd, STYLE, style and OVERLAPPED.inv())
-                if (!api.SetWindowPos(hwnd, null, monitor.x, monitor.y, monitor.width, monitor.height,
-                        FRAMECHANGED or NOZORDER or NOOWNERZORDER)) {
-                    api.SetWindowLongW(hwnd, STYLE, style)
-                    window.bounds = old.bounds
-                    window.extendedState = old.extendedState
-                    return false
-                }
-                saved = old
-                current = window
-                DesktopWindowsNativeCaption.setFullscreen(true)
-            } else if (current === window) {
-                val old = saved ?: return false
-                DesktopWindowsNativeCaption.setFullscreen(false)
-                api.SetWindowLongW(hwnd, STYLE, old.style)
-                api.SetWindowPos(hwnd, null, old.bounds.x, old.bounds.y, old.bounds.width, old.bounds.height,
-                    FRAMECHANGED or NOZORDER or NOOWNERZORDER)
-                window.extendedState = old.extendedState
+                enter(api, hwnd, window)
+            } else {
+                val previous = checkNotNull(saved)
+                restore(api, hwnd, previous)
                 saved = null
-                current = null
             }
-            true
-        }.onFailure { DesktopTrackLog.log("native fullscreen: ${it.message}") }.getOrDefault(false)
+        }.onFailure { DesktopTrackLog.log("native fullscreen: ${it.message}") }.isSuccess
+    }
+
+    private fun enter(api: User32, hwnd: HWND, window: Frame) {
+        val monitor = MONITORINFO()
+        check(api.GetMonitorInfo(api.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), monitor).booleanValue())
+        val bounds = RECT()
+        check(api.GetWindowRect(hwnd, bounds))
+        val placement = WINDOWPLACEMENT()
+        check(api.GetWindowPlacement(hwnd, placement).booleanValue())
+        val style = api.GetWindowLong(hwnd, GWL_STYLE)
+        val previous = Saved(window, style and WS_OVERLAPPEDWINDOW, bounds, placement)
+
+        // Keep the maximize bit and use physical Win32 coordinates for both rectangles.
+        // Update hit testing before the single frame resize calculates client insets.
+        DesktopWindowsNativeCaption.setFullscreen(true)
+        api.SetWindowLong(hwnd, GWL_STYLE, style and WS_OVERLAPPEDWINDOW.inv())
+        if (!setFrame(api, hwnd, monitor.rcMonitor)) {
+            restore(api, hwnd, previous)
+            error("could not size the fullscreen window")
+        }
+        saved = previous
+    }
+
+    private fun restore(api: User32, hwnd: HWND, previous: Saved) {
+        val style = api.GetWindowLong(hwnd, GWL_STYLE)
+        DesktopWindowsNativeCaption.setFullscreen(false)
+        // Preserve live visibility and minimized state instead of restoring an old style wholesale.
+        api.SetWindowLong(hwnd, GWL_STYLE, style or previous.frameStyle)
+        val minimized = style and WS_MINIMIZE != 0
+        val wasMaximized = previous.placement.showCmd == SW_SHOWMAXIMIZED
+        if (wasMaximized || minimized) {
+            // The native normal rectangle is in workspace coordinates. Restore it along with
+            // the maximize state so the next unmaximize returns to the original floating bounds.
+            val show = previous.placement.showCmd
+            try {
+                previous.placement.showCmd = when {
+                    style and WS_VISIBLE == 0 -> SW_HIDE
+                    minimized -> SW_SHOWMINNOACTIVE
+                    else -> show
+                }
+                if (minimized && wasMaximized) {
+                    previous.placement.flags = previous.placement.flags or WINDOWPLACEMENT.WPF_RESTORETOMAXIMIZED
+                }
+                check(api.SetWindowPlacement(hwnd, previous.placement).booleanValue())
+            } finally {
+                previous.placement.showCmd = show
+            }
+        }
+        check(setFrame(api, hwnd, previous.bounds, minimized))
+    }
+
+    private fun setFrame(api: User32, hwnd: HWND, rect: RECT, minimized: Boolean = false): Boolean {
+        val flags = SWP_FRAMECHANGED or SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_NOACTIVATE
+        return api.SetWindowPos(
+            hwnd, null, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+            if (minimized) flags or SWP_NOMOVE or SWP_NOSIZE else flags,
+        )
     }
 }
