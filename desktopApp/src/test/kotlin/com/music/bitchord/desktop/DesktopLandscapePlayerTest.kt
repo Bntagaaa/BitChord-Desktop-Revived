@@ -21,6 +21,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.LastPlayerScreen
+import com.music.bitchord.data.settings.PlayerLayout
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.player.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +57,7 @@ class DesktopLandscapePlayerTest {
         val host = object : PlayerHost by DesktopPlayerHost {
             override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
                 override val lastPlayerScreen = lastScreen
+                override val playerLayout = MutableStateFlow(PlayerLayout.CLASSIC)
                 override val reduceAnimation = MutableStateFlow(false)
                 override val reduceDynamicBlur = MutableStateFlow(reduceBlur)
                 override val animatedCanvas = MutableStateFlow(false)
