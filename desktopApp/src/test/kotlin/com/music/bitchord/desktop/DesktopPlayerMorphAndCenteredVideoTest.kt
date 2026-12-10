@@ -368,4 +368,104 @@ class DesktopPlayerMorphAndCenteredVideoTest {
             PlayerPlatform.install(DesktopPlayerHost)
         }
     }
+
+    @Test
+    fun centeredVideoReopeningAlreadyLiveStreamSkipsLoadingOverlay() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val beta = MutableStateFlow(true)
+        val layoutFlow = MutableStateFlow(PlayerLayout.CENTERED)
+        val host = object : PlayerHost by DesktopPlayerHost {
+            override val musicVideoEnabled = beta
+            override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
+                override val reduceAnimation = MutableStateFlow(true)
+                override val reduceDynamicBlur = MutableStateFlow(false)
+                override val syncedLyrics = MutableStateFlow(true)
+                override val playerLayout = layoutFlow
+            }
+            override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
+            @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = song?.thumbnailUrl
+            override fun isMusicVideoRendered(videoId: String): Boolean = videoId == "vid-live"
+            @Composable override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) {
+                Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF1F2A36), Color(0xFF3E352F)))))
+            }
+        }
+        PlayerPlatform.install(host)
+        DesktopWindowMode.exit()
+        val mounted = mutableStateOf(true)
+        val song = Song("vid-live", "52 Bars", "Karan Aujla", null, isVideo = true)
+
+        try {
+            setContent {
+                if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
+                    DesktopPlayerSheet(
+                        visible = true,
+                        onDismiss = {},
+                        onOpenPip = {},
+                        dragToDismiss = true,
+                        morphAnchor = Rect(260f, 720f, 1020f, 778f),
+                    ) { width, height ->
+                        NowPlayingScreen(
+                            song = song,
+                            isPlaying = true,
+                            isLoading = false,
+                            position = remember { PlaybackPosition().apply { report(28_000) } },
+                            durationMs = 240_000,
+                            audioVersionSwitching = false,
+                            qualityUpgraded = false,
+                            queue = listOf(song),
+                            queueIndex = 0,
+                            hasPrevious = false,
+                            hasNext = false,
+                            repeatMode = 0,
+                            shuffleEnabled = false,
+                            autoplayEnabled = false,
+                            signedIn = true,
+                            accountName = null,
+                            likeStatus = LikeStatus.INDIFFERENT,
+                            onToggleLike = {},
+                            onPlayPause = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onBlockedControl = {},
+                            onSeek = {},
+                            onSeekFraction = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleAutoplay = {},
+                            onJumpTo = {},
+                            onRemoveFromQueue = {},
+                            onMoveInQueue = { _, _ -> },
+                            onClearQueue = {},
+                            onOpenMenu = {},
+                            onOpenAlbum = {},
+                            onOpenArtist = { _, _ -> },
+                            onOpenPlaybackSource = {},
+                            onListenTogether = {},
+                            lyrics = listOf(LyricLine(0, "Live video lyric line")),
+                            lyricsSource = LyricsSource.KUGOU,
+                            lyricsProviderStates = emptyMap(),
+                            onSelectLyricsProvider = {},
+                            lyricsUnavailable = false,
+                            lyricsOffsetOpen = false,
+                            onDismissLyricsOffset = {},
+                            windowWidth = width,
+                            windowHeight = height,
+                        )
+                    }
+                }
+            }
+
+            mainClock.advanceTimeBy(400)
+            onNodeWithTag("centered-video-loading").assertDoesNotExist()
+            onNodeWithTag("centered-video-layout").assertIsDisplayed()
+            onNodeWithTag("centered-lyric-strip").assertIsDisplayed()
+        } finally {
+            runOnIdle {
+                mounted.value = false
+                beta.value = false
+                DesktopWindowMode.exit()
+            }
+            waitForIdle()
+            PlayerPlatform.install(DesktopPlayerHost)
+        }
+    }
 }

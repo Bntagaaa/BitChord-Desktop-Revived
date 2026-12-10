@@ -58,7 +58,7 @@ internal class DesktopLyricsSession {
             val song = request.song
             state = DesktopLyricsSnapshot(trackId = song?.videoId)
             if (song == null) return@collectLatest
-            if (!request.enabled || (song.isVideo && request.videoBeta)) {
+            if (!request.enabled) {
                 state = state.copy(error = "Synced lyrics are switched off")
                 return@collectLatest
             }

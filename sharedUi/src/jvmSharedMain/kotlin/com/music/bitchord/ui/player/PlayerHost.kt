@@ -74,6 +74,9 @@ interface PlayerHost {
     @Composable
     fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) = Unit
 
+    /** True when [videoId] already has a live rendered frame (e.g. kept alive in the mini player). */
+    fun isMusicVideoRendered(videoId: String): Boolean = false
+
     /** The playing music video's width over its height. */
     val musicVideoAspect: StateFlow<Float> get() = DefaultVideoAspect
 
