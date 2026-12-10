@@ -700,13 +700,14 @@ internal object DesktopAddonSource {
      * container and carries its only claim in words like `Hi-Res FLAC (DASH)`.
      */
     private fun formatOf(answer: DesktopAddonStream, url: String, tier: String): DesktopStreamFormat {
-        val codec = answer.statedCodec?.takeIf { it in AUDIO_CODECS }
+        // Checked first: an Atmos answer typed audio/mp4 would otherwise be read as plain "mp4".
+        val atmos = answer.isDolbyAtmos && answer.statedCodec !in setOf("flac", "alac") &&
+            answer.statedContainer != "flac"
+        val codec = if (atmos) "eac3-joc" else answer.statedCodec?.takeIf { it in AUDIO_CODECS }
             ?: answer.statedContainer?.takeIf { it in SELF_DESCRIBING_CONTAINERS }
             ?: answer.mimeType?.substringAfterLast('/')?.substringBefore(';')?.trim()
                 ?.lowercase(Locale.ROOT)?.takeIf { it in AUDIO_CODECS }
-            ?: if (answer.isDolbyAtmos) {
-                "eac3-joc"
-            } else if (DesktopModuleSource.qualityTier(answer.qualityText) == DesktopModuleSource.LOSSLESS) {
+            ?: if (DesktopModuleSource.qualityTier(answer.qualityText) == DesktopModuleSource.LOSSLESS) {
                 "flac"
             } else {
                 url.substringBefore('?').substringAfterLast('.')
