@@ -56,4 +56,25 @@ class DesktopSmallSettingsTest {
         }
     }
 
+    @Test
+    fun `jiosaavn defaults to disabled while youtube stays enabled`() {
+        val node = java.util.prefs.Preferences.userRoot().node("com.music.bitchord.desktop.test.jiosaavn.${java.util.UUID.randomUUID()}")
+        try {
+            val persistence = DesktopPersistence(node)
+            assertFalse(persistence.sourceEnabled("jiosaavn"))
+            val configs = persistence.sourceConfigs()
+            val jio = configs.firstOrNull { it.kind == DesktopSourceKind.JIOSAAVN }
+            val yt = configs.firstOrNull { it.kind == DesktopSourceKind.YOUTUBE }
+            assertEquals(false, jio?.enabled)
+            assertEquals(true, yt?.enabled)
+        } finally {
+            node.removeNode()
+        }
+    }
+
+    @Test
+    fun `music video playback is always enabled`() {
+        assertTrue(DesktopVideoBeta.enabled.value)
+    }
+
 }

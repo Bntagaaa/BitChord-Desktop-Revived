@@ -126,7 +126,7 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
 
     fun saveFloat(key: String, value: Float) = preferences.putFloat(key, value)
 
-    fun sourceEnabled(sourceId: String): Boolean = boolean("source_${sourceId}_enabled", true)
+    fun sourceEnabled(sourceId: String): Boolean = boolean("source_${sourceId}_enabled", sourceId != "jiosaavn")
 
     fun saveSourceEnabled(sourceId: String, enabled: Boolean) =
         saveBoolean("source_${sourceId}_enabled", enabled)

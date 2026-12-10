@@ -4,9 +4,9 @@ import com.music.bitchord.data.settings.PlayerLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Restore the persisted expanded player layout, defaulting to [PlayerLayout.CLASSIC]. */
+/** Restore the persisted expanded player layout, defaulting to [PlayerLayout.CENTERED]. */
 internal fun restoreDesktopPlayerLayout(stored: String): PlayerLayout =
-    PlayerLayout.entries.firstOrNull { it.name == stored } ?: PlayerLayout.CLASSIC
+    PlayerLayout.entries.firstOrNull { it.name == stored } ?: PlayerLayout.CENTERED
 
 /** Persist the expanded player layout selection for desktop. */
 internal object DesktopPlayerLayoutSettings {
