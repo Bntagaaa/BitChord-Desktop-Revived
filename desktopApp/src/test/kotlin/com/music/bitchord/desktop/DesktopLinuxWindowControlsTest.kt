@@ -329,4 +329,19 @@ class DesktopLinuxWindowControlsTest {
             "Expected Toggle fullscreen (${fullscreenBounds.right}) clear of trailing caption button (${minimizeCaptionBounds.left})",
         )
     }
+
+    @Test
+    fun `persists system title bar preference with integrated title bar as default`() {
+        val previous = DesktopAppearanceSettings.useSystemTitleBar.value
+        try {
+            assertFalse(previous)
+            DesktopAppearanceSettings.setUseSystemTitleBar(true)
+            assertTrue(DesktopAppearanceSettings.useSystemTitleBar.value)
+            assertTrue(DesktopPersistence().boolean(DesktopAppearanceSettings.KEY_USE_SYSTEM_TITLE_BAR, false))
+            DesktopAppearanceSettings.setUseSystemTitleBar(false)
+            assertFalse(DesktopAppearanceSettings.useSystemTitleBar.value)
+        } finally {
+            DesktopAppearanceSettings.setUseSystemTitleBar(previous)
+        }
+    }
 }
