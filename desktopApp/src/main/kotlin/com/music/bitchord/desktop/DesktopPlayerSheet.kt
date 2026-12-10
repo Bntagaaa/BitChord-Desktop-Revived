@@ -143,12 +143,18 @@ internal fun DesktopPlayerSheet(
 
         val fullscreen by DesktopWindowMode.fullScreen.collectAsState()
         val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
+        val linuxImmersive = LocalDesktopLinuxImmersive.current
         val captionInsetEnd = DesktopWindowsCaptionMetrics.captionInsetEnd(
             isWindows = DesktopPlatform.isWindows,
             isFullscreen = fullscreen,
             uiScalePercent = uiScalePercent,
-        )
-        val topEndChromeInset = 14.dp + captionInsetEnd + (if (onOpenPip != null) 34.dp + 8.dp else 0.dp) + 34.dp + 8.dp
+        ) + linuxImmersive.trailingInset
+        val captionInsetStart = linuxImmersive.leadingInset
+        val topEndChromeInset = (if (linuxImmersive.active && linuxImmersive.trailingInset > 0.dp) {
+            captionInsetEnd
+        } else {
+            14.dp + captionInsetEnd
+        }) + (if (onOpenPip != null) 34.dp + 8.dp else 0.dp) + 34.dp + 8.dp
         val chromeAlpha by animateFloatAsState(
             targetValue = if (chromeVisible) 1f else 0f,
             animationSpec = tween(if (chromeVisible) 180 else 280),
@@ -163,12 +169,29 @@ internal fun DesktopPlayerSheet(
                 LocalPlayerSheetChromeVisibility provides { show -> chromeVisible = show },
             ) { content(windowWidth, windowHeight) }
             if (chromeAlpha > 0.01f) {
+                val startPad = if (linuxImmersive.active && captionInsetStart > 0.dp) {
+                    captionInsetStart
+                } else {
+                    14.dp + captionInsetStart
+                }
+                val endPad = if (linuxImmersive.active && linuxImmersive.trailingInset > 0.dp) {
+                    captionInsetEnd
+                } else {
+                    14.dp + captionInsetEnd
+                }
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(14.dp)
+                        .then(
+                            if (linuxImmersive.active) {
+                                Modifier.padding(start = startPad).height(linuxImmersive.titleBarHeight)
+                            } else {
+                                Modifier.padding(start = startPad, top = 14.dp, bottom = 14.dp, end = 14.dp)
+                            },
+                        )
                         .graphicsLayer { alpha = chromeAlpha }
                         .registerTitleBarInteractive("player_sheet_dismiss"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     val dismissInteraction = remember { MutableInteractionSource() }
                     val dismissHovered by dismissInteraction.collectIsHoveredAsState()
@@ -195,10 +218,17 @@ internal fun DesktopPlayerSheet(
                 Row(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 14.dp, bottom = 8.dp, start = 8.dp, end = 14.dp + captionInsetEnd)
+                        .then(
+                            if (linuxImmersive.active) {
+                                Modifier.padding(start = 8.dp, end = endPad).height(linuxImmersive.titleBarHeight)
+                            } else {
+                                Modifier.padding(top = 14.dp, bottom = 8.dp, start = 8.dp, end = endPad)
+                            },
+                        )
                         .graphicsLayer { alpha = chromeAlpha }
                         .registerTitleBarInteractive("player_sheet_actions"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onOpenPip != null) DesktopPipLauncher(onOpenPip, tint = Color.White, iconSize = 18.dp, glass = true)
                     val fsInteraction = remember { MutableInteractionSource() }
@@ -224,11 +254,14 @@ internal fun DesktopPlayerSheet(
                     }
                 }
             }
+            // The handle the landscape player draws at its top edge, made to do
+            // on a click what it promises for a drag.
             if (dragToDismiss) Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth(HANDLE_HIT_WIDTH_FRACTION)
                     .height(HANDLE_HIT_HEIGHT)
+                    .registerTitleBarInteractive("player_sheet_handle")
                     .plainClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

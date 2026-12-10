@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -187,14 +188,19 @@ internal fun DesktopSpotifyLibraryPage(
 ) {
     var showImport by remember { mutableStateOf(false) }
     val integratedTitleBar = LocalDesktopIntegratedTitleBar.current
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(
-                start = DESKTOP_PAGE_GUTTER,
-                end = DESKTOP_PAGE_GUTTER,
-                top = if (integratedTitleBar) 0.dp else 16.dp,
-                bottom = if (integratedTitleBar) 12.dp else 16.dp,
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (linuxHeaderActive) Modifier.heightIn(min = linuxImmersive.titleBarHeight) else Modifier)
+                .padding(
+                    start = DESKTOP_PAGE_GUTTER + if (linuxHeaderActive) linuxImmersive.contentLeadingInset else 0.dp,
+                    end = DESKTOP_PAGE_GUTTER + if (linuxHeaderActive) linuxImmersive.pageTrailingInset else 0.dp,
+                    top = if (integratedTitleBar || linuxHeaderActive) 0.dp else 16.dp,
+                    bottom = if (integratedTitleBar) 12.dp else if (linuxHeaderActive) 8.dp else 16.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -202,17 +208,22 @@ internal fun DesktopSpotifyLibraryPage(
                 painter = painterResource(SharedUiRes.drawable.spotify_logo),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(28.dp),
             )
             Text("Spotify", style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { showImport = true }) { Text("Import playlist") }
-            TextButton(onClick = onManageAccount) {
-                Text("Account & integrations")
-            }
-            if (connected) {
-                TextButton(onClick = onRetry, enabled = !loading) {
-                    Text(if (loading) "Refreshing..." else "Refresh")
+            Row(
+                modifier = Modifier.registerTitleBarInteractive("spotify_header_actions"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { showImport = true }) { Text("Import playlist") }
+                TextButton(onClick = onManageAccount) {
+                    Text("Account & integrations")
+                }
+                if (connected) {
+                    TextButton(onClick = onRetry, enabled = !loading) {
+                        Text(if (loading) "Refreshing..." else "Refresh")
+                    }
                 }
             }
         }
