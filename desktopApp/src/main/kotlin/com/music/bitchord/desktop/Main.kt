@@ -163,9 +163,8 @@ private fun desktopMain(
         title = "BitChord",
         icon = painterResource(appIcon.resource),
         state = state,
-        // The peer must be opaque and decorated from creation. Windows owns the entire
-        // non-client frame: caption, drag, resize, system menu and Snap.
-        undecorated = false,
+        // Linux uses client-side immersive decorations; Windows owns its non-client frame via DWM.
+        undecorated = DesktopPlatform.isLinux,
         transparent = false,
         resizable = true,
     ) {
@@ -423,6 +422,7 @@ private fun desktopMain(
         CompositionLocalProvider(
             LocalDensity provides uiDensity,
             LocalDesktopSystemDensity provides captionSystemDensity,
+            LocalDesktopNativeWindow provides composeWindow,
             LocalLyricAnimationAllowed provides lyricsAnimationAllowed,
             LocalDesktopWindowActions provides windowActions,
         ) {
