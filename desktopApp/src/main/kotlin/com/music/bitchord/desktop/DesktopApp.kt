@@ -6703,15 +6703,20 @@ private fun DesktopSidebar(
     } else {
         DesktopTheme.palette.sidebarSurface
     }
-    // Docked Apple Music macOS sidebar with Liquid Glass blur.
+    // Docked Apple Music macOS sidebar with Liquid Glass blur, or transparent for OS shell blur extensions.
     val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val transparentSidebarPref by DesktopAppearanceSettings.transparentSidebar.collectAsState()
+    val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val transparentSidebar = transparentSidebarPref && !(DesktopPlatform.isLinux && useSystemTitleBar)
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
-    val useLiquidGlass = liquidGlassEnabled &&
+    val useLiquidGlass = !transparentSidebar &&
+        liquidGlassEnabled &&
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
-    val sidebarSurface = if (useLiquidGlass) {
-        Modifier.desktopLiquidGlass(
+    val sidebarSurface = when {
+        transparentSidebar -> Modifier.background(Color.Transparent)
+        useLiquidGlass -> Modifier.desktopLiquidGlass(
             shape = RectangleShape,
             area = DesktopBlurArea.APP_CHROME,
             blurRadiusDp = 18f,
@@ -6721,8 +6726,7 @@ private fun DesktopSidebar(
             shadow = null,
             fallbackColor = sidebarColor,
         )
-    } else {
-        Modifier.background(sidebarColor)
+        else -> Modifier.background(sidebarColor)
     }
     Box(
         Modifier
@@ -7495,13 +7499,16 @@ internal fun DesktopFrame(
 ) {
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
+    val transparentSidebarPref by DesktopAppearanceSettings.transparentSidebar.collectAsState()
     val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val transparentSidebar = transparentSidebarPref && !(DesktopPlatform.isLinux && useSystemTitleBar)
+    val transparentSidebarState = rememberUpdatedState(transparentSidebar)
     val appBackdrop = rememberLayerBackdrop {
-        drawRect(containerColor)
+        if (!transparentSidebarState.value) drawRect(containerColor)
         drawContent()
     }
     val menuBackdrop = rememberLayerBackdrop {
-        drawRect(containerColor)
+        if (!transparentSidebarState.value) drawRect(containerColor)
         drawContent()
     }
     menuPortal.onClosed = onMenuClosed
@@ -7646,7 +7653,7 @@ internal fun DesktopFrame(
         Box(
             modifier
                 .fillMaxSize()
-                .background(containerColor)
+                .background(if (transparentSidebar) Color.Transparent else containerColor)
                 .then(linuxDragModifier)
                 .desktopMenuPointer(menuPortal),
         ) {
@@ -7701,6 +7708,13 @@ internal fun DesktopFrame(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
+                                        .then(
+                                            if (transparentSidebar) {
+                                                Modifier.padding(start = activeSidebarWidth).background(containerColor)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
                                         .hazeSource(haze),
                                 ) { backdrop(false) }
                                 Column(
