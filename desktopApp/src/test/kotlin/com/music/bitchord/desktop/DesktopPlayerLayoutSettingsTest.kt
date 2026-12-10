@@ -6,8 +6,8 @@ import kotlin.test.assertEquals
 
 class DesktopPlayerLayoutSettingsTest {
     @Test
-    fun `defaults to classic layout when no setting exists`() {
-        assertEquals(PlayerLayout.CLASSIC, restoreDesktopPlayerLayout(""))
+    fun `defaults to centered layout when no setting exists`() {
+        assertEquals(PlayerLayout.CENTERED, restoreDesktopPlayerLayout(""))
     }
 
     @Test
@@ -18,8 +18,8 @@ class DesktopPlayerLayoutSettingsTest {
     }
 
     @Test
-    fun `corrupt values fall back to classic`() {
-        assertEquals(PlayerLayout.CLASSIC, restoreDesktopPlayerLayout("UNKNOWN"))
+    fun `corrupt values fall back to centered`() {
+        assertEquals(PlayerLayout.CENTERED, restoreDesktopPlayerLayout("UNKNOWN"))
     }
 
     @Test

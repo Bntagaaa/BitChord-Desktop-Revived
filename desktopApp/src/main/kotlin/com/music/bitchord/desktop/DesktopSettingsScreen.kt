@@ -305,7 +305,6 @@ internal fun DesktopSettingsScreen(
     sections.section(PLAYBACK) {
         val output by DesktopAudioDevices.selected.collectAsState()
         val eqOn by DesktopEqualizerSettings.enabled.collectAsState()
-        val videoBeta by DesktopVideoBeta.enabled.collectAsState()
         row(OUTPUT_PRECISION.title, "Playing at $outputSummary", "PCM float bit-perfect lossless $outputSummary", icon = true) {
             DesktopSettingsControl(OUTPUT_PRECISION.title, "Playing at $outputSummary", icon = DesktopIcons.Audio.GraphicEq) {
                 DesktopSettingsSegmentedControl(
@@ -412,13 +411,6 @@ internal fun DesktopSettingsScreen(
                 onClick = { onOpenPage(EQUALIZER) },
             )
         }
-        toggle(
-            "Music video playback (Beta)",
-            "Experimental video player and audio/video switching. Off uses the classic audio player; video thumbnails stay widescreen.",
-            videoBeta,
-            DesktopVideoBeta::setEnabled,
-            icon = DesktopIcons.Player.MusicVideo,
-        )
         toggle(
             DesktopStrings["autoplay", "Autoplay"],
             DesktopStrings["d_keep_the_music_going_with_similar_songs", "Keep the music going with similar songs"],
