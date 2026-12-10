@@ -54,6 +54,20 @@ object DesktopScrobbling {
     private var scrobbleJob: Job? = null
     private var lastFmScrobbled = false
 
+    /**
+     * The track ListenBrainz currently considers playing, and when it started.
+     *
+     * This is deliberately separate from [activeSongId]: the engine publishes the
+     * incoming track before the outgoing one ends, so the state flow is already
+     * on the next song by the time a finished listen is submitted. Android keeps
+     * the same pair in PlaybackService and books the *previous* song on a handoff.
+     */
+    private var listenBrainzSong: Song? = null
+    private var listenBrainzStartMs = 0L
+    private var listenBrainzDurationMs = 0L
+
+    private const val MIN_LISTEN_TIMESTAMP = 1_033_430_400L
+
     /** Whether this build can sign in at all — no key, no login. */
     val canSignInToLastFm: Boolean
         get() = apiKey != null && apiSecret != null
@@ -104,14 +118,49 @@ object DesktopScrobbling {
     }
 
     suspend fun updateNowPlaying(song: Song): Result<Unit> = runCatching {
+        val durationMs = rememberListen(song)
         if (lastFmConfigured) updateLastFm(song)
-        if (listenBrainzConfigured) submitListenBrainz(song, "playing_now", 0L, song.durationMillis(), 0L)
+        if (listenBrainzConfigured) {
+            submitListenBrainz(song, "playing_now", 0L, 0L, durationMs)
+        }
     }
 
     suspend fun scrobble(song: Song): Result<Unit> = runCatching {
-        val timestamp = System.currentTimeMillis() / 1_000L
-        if (lastFmConfigured) submitLastFm(song, timestamp)
-        if (listenBrainzConfigured) submitListenBrainz(song, "single", activeStartedAtMs, song.durationMillis(), timestamp)
+        val startedAt = synchronized(this) {
+            if (listenBrainzSong?.sameListen(song) == true) listenBrainzStartMs
+            else activeStartedAtMs.takeIf { activeSongId == song.videoId } ?: System.currentTimeMillis()
+        }
+        val endMs = System.currentTimeMillis()
+        if (lastFmConfigured) submitLastFm(song, endMs / 1_000L)
+        if (listenBrainzConfigured) submitListenBrainz(song, "single", startedAt, endMs, song.durationMillis())
+    }
+
+    /**
+     * Books the track that just finished when the engine hands over to the next
+     * one. The engine has already published the incoming song, so neither the
+     * selected song nor the playback-state start can be used here.
+     */
+    fun onTrackHandoff() {
+        val pending = synchronized(this) {
+            val song = listenBrainzSong ?: return
+            val startedAt = listenBrainzStartMs
+            val durationMs = listenBrainzDurationMs.takeIf { it > 0L } ?: song.durationMillis()
+            listenBrainzSong = null
+            listenBrainzStartMs = 0L
+            listenBrainzDurationMs = 0L
+            Triple(song, startedAt, durationMs)
+        }
+        if (!listenBrainzConfigured) return
+        val endMs = System.currentTimeMillis()
+        scope.launch {
+            try {
+                submitListenBrainz(pending.first, "single", pending.second, endMs, pending.third)
+            } catch (_: CancellationException) {
+                throw CancellationException()
+            } catch (_: Exception) {
+                // A failed submit is not allowed to take the playback scope down.
+            }
+        }
     }
 
     /**
@@ -120,9 +169,14 @@ object DesktopScrobbling {
      */
     @Synchronized
     fun onVersionSwapped(fromVideoId: String, toVideoId: String) {
-        if (activeSongId != fromVideoId) return
-        pauseTimerLocked()
-        activeSongId = toVideoId
+        if (activeSongId == fromVideoId) {
+            pauseTimerLocked()
+            activeSongId = toVideoId
+        }
+        val tracked = listenBrainzSong
+        if (tracked?.videoId == fromVideoId) {
+            listenBrainzSong = tracked.copy(videoId = toVideoId)
+        }
     }
 
     /** Mirrors Android's thresholded scrobble timer and pause/resume semantics. */
@@ -171,27 +225,58 @@ object DesktopScrobbling {
         }
     }
 
-    /** Sends ListenBrainz's finished listen and avoids duplicate Last.fm sends. */
+    /** Sends the finished listen for a track that actually reached its end. */
     fun onPlaybackEnded(song: Song) {
         val startedAt = synchronized(this) {
             scrobbleJob?.cancel()
             timerStartedAtMs = 0L
-            activeStartedAtMs.takeIf { activeSongId == song.videoId } ?: System.currentTimeMillis()
+            val tracked = listenBrainzSong
+            val trackedStart = if (tracked?.sameListen(song) == true) listenBrainzStartMs else null
+            listenBrainzSong = null
+            listenBrainzStartMs = 0L
+            listenBrainzDurationMs = 0L
+            trackedStart ?: activeStartedAtMs.takeIf { activeSongId == song.videoId } ?: System.currentTimeMillis()
         }
+        val endMs = System.currentTimeMillis()
+        val durationMs = song.durationMillis()
         scope.launch {
             try {
                 val minDurationMs = DesktopScrobbleSettings.minDuration.value * 1_000L
-                if (!lastFmScrobbled && lastFmConfigured && song.durationMillis() > minDurationMs) {
+                if (!lastFmScrobbled && lastFmConfigured && durationMs > minDurationMs) {
                     submitLastFm(song, startedAt / 1_000L)
                 }
                 if (listenBrainzConfigured) {
-                    submitListenBrainz(song, "single", startedAt, song.durationMillis(), System.currentTimeMillis() / 1_000L)
+                    submitListenBrainz(song, "single", startedAt, endMs, durationMs)
                 }
             } catch (_: CancellationException) {
                 throw CancellationException()
             }
         }
     }
+
+    @Synchronized
+    private fun rememberListen(song: Song): Long {
+        if (listenBrainzSong?.sameListen(song) != true || listenBrainzStartMs == 0L) {
+            listenBrainzSong = song
+            listenBrainzStartMs = System.currentTimeMillis()
+            listenBrainzDurationMs = song.durationMillis()
+        } else if (listenBrainzDurationMs <= 0L) {
+            listenBrainzDurationMs = song.durationMillis()
+        }
+        return listenBrainzDurationMs
+    }
+
+    /**
+     * The same queue entry can change its video id on a video/audio version
+     * swap; the same video id can also appear twice in one queue. Entry id is
+     * the listen's identity, video id the fallback.
+     */
+    private fun Song.sameListen(other: Song): Boolean =
+        if (queueEntryId != null && other.queueEntryId != null) {
+            queueEntryId == other.queueEntryId
+        } else {
+            videoId == other.videoId
+        }
 
     @Synchronized
     private fun pauseTimerLocked() {
@@ -254,45 +339,54 @@ object DesktopScrobbling {
         return body
     }
 
+    internal fun listenBrainzPayload(
+        song: Song,
+        listenType: String,
+        startMs: Long,
+        endMs: Long,
+        durationMs: Long,
+        artist: String,
+    ) = buildJsonObject {
+        val isPlayingNow = listenType == "playing_now"
+        val listenedAt = (startMs / 1_000L).takeIf { it >= MIN_LISTEN_TIMESTAMP }
+            ?: (System.currentTimeMillis() / 1_000L)
+        put("listen_type", listenType)
+        putJsonArray("payload") {
+            add(
+                buildJsonObject {
+                    if (!isPlayingNow) put("listened_at", listenedAt)
+                    putJsonObject("track_metadata") {
+                        put("artist_name", artist)
+                        put("track_name", song.title)
+                        song.albumName?.let { put("release_name", it) }
+                        putJsonObject("additional_info") {
+                            put("submission_client", "BitChord")
+                            if (isPlayingNow) {
+                                put("position_ms", 0L)
+                                if (durationMs > 0) put("duration_ms", durationMs)
+                            } else {
+                                put("start_ms", startMs)
+                                put("end_ms", endMs)
+                                if (durationMs > 0) put("duration_ms", durationMs)
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+
     private suspend fun submitListenBrainz(
         song: Song,
         listenType: String,
         startMs: Long,
+        endMs: Long,
         durationMs: Long,
-        timestamp: Long,
     ) {
-        val isPlayingNow = listenType == "playing_now"
         val response = client.post(LISTENBRAINZ_ENDPOINT) {
             header("Authorization", "Token ${listenBrainzToken()!!}")
             contentType(ContentType.Application.Json)
-            setBody(
-                buildJsonObject {
-                    put("listen_type", listenType)
-                    putJsonArray("payload") {
-                        add(
-                            buildJsonObject {
-                                if (!isPlayingNow) put("listened_at", timestamp)
-                                putJsonObject("track_metadata") {
-                                    put("artist_name", song.artist.forListenBrainz())
-                                    put("track_name", song.title)
-                                    song.albumName?.let { put("release_name", it) }
-                                    putJsonObject("additional_info") {
-                                        put("submission_client", "BitChord")
-                                        if (isPlayingNow) {
-                                            put("position_ms", 0L)
-                                            if (durationMs > 0) put("duration_ms", durationMs)
-                                        } else {
-                                            put("start_ms", startMs)
-                                            put("end_ms", durationMs)
-                                            if (durationMs > 0) put("duration_ms", durationMs)
-                                        }
-                                    }
-                                }
-                            },
-                        )
-                    }
-                },
-            )
+            setBody(listenBrainzPayload(song, listenType, startMs, endMs, durationMs, song.artist.forListenBrainz()))
         }
         check(response.status.value in 200..299) { "ListenBrainz returned HTTP ${response.status.value}" }
     }
