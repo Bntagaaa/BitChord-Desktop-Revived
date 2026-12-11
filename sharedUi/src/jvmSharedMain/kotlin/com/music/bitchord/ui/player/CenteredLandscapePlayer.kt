@@ -129,6 +129,7 @@ internal fun CenteredLandscapePlayerLayout(
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
     onOpenOutput: (Rect?) -> Unit = {},
+    audioOutputOpen: Boolean = false,
     background: @Composable (Modifier) -> Unit,
     artwork: @Composable (Modifier) -> Unit,
     header: @Composable (compact: Boolean, active: Boolean) -> Unit,
@@ -156,6 +157,7 @@ internal fun CenteredLandscapePlayerLayout(
             onToggleLyrics = onToggleLyrics,
             onToggleQueue = onToggleQueue,
             onOpenOutput = onOpenOutput,
+            audioOutputOpen = audioOutputOpen,
             artwork = artwork,
             header = { active -> header(compact, active) },
             lyricStrip = lyricStrip,
@@ -193,6 +195,7 @@ internal fun CenteredLandscapePlayerColumns(
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
     onOpenOutput: (Rect?) -> Unit = {},
+    audioOutputOpen: Boolean = false,
     artwork: @Composable (Modifier) -> Unit,
     header: @Composable (active: Boolean) -> Unit,
     lyricStrip: (@Composable () -> Unit)?,
@@ -241,7 +244,7 @@ internal fun CenteredLandscapePlayerColumns(
             Box(Modifier.testTag("centered-bottom-left")) {
                 if (lyricsEnabled) {
                     BottomGlyph(
-                        icon = BitChordIcons.LyricsQuote,
+                        icon = if (desktopGlass && pane == PlayerPane.Lyrics) BitChordIcons.LyricsQuoteFilled else BitChordIcons.LyricsQuote,
                         contentDescription = stringResource(
                             if (pane == PlayerPane.Lyrics) Res.string.close_lyrics else Res.string.open_lyrics,
                         ),
@@ -262,7 +265,7 @@ internal fun CenteredLandscapePlayerColumns(
             ) {
                 if (queueButtonVisible) {
                     BottomGlyph(
-                        icon = BitChordIcons.Queue,
+                        icon = if (desktopGlass && pane == PlayerPane.Queue) BitChordIcons.QueueFilled else BitChordIcons.Queue,
                         contentDescription = stringResource(Res.string.up_next),
                         onClick = onToggleQueue,
                         highlighted = pane == PlayerPane.Queue,
@@ -271,7 +274,7 @@ internal fun CenteredLandscapePlayerColumns(
                         glass = desktopGlass,
                     )
                 }
-                AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass)
+                AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass, outputOpen = audioOutputOpen)
                 if (volume != null) {
                     val muted = volumeLevel() <= 0f
                     BottomGlyph(
