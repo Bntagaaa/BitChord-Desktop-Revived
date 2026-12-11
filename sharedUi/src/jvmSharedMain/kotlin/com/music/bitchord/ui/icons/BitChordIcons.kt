@@ -862,6 +862,50 @@ object BitChordIcons {
         }.build()
     }
 
+
+    // Active fullscreen player glyphs, derived from the supplied filled SVGs.
+    val QueueFilled: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "bc_queue_filled", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f,
+        ).addPath(
+            pathData = PathParser().parsePathString("M1.5 5.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0ZM10 3.75H20.75a1.75 1.75 0 0 1 0 3.5H10a1.75 1.75 0 0 1 0-3.5ZM1.5 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0ZM10 10.25H20.75a1.75 1.75 0 0 1 0 3.5H10a1.75 1.75 0 0 1 0-3.5ZM1.5 18.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0ZM10 16.75H20.75a1.75 1.75 0 0 1 0 3.5H10a1.75 1.75 0 0 1 0-3.5Z").toNodes(),
+            fill = stroke,
+        ).build()
+    }
+
+    val LyricsQuoteFilled: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "bc_lyrics_quote_filled", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f,
+        ).addPath(
+            pathData = PathParser().parsePathString("M6 2.5H18Q22 2.5 22 6.5V15Q22 19 18 19H10.33L6.6 21.8Q5 23 5 21V18.87Q2 18 2 15V6.5Q2 2.5 6 2.5ZM7.4 7.5h3.2v3.4Q10.6 13.3 7.8 13.9v-1.6Q9.1 11.9 9.1 10.9H7.4ZM13.4 7.5h3.2v3.4Q16.6 13.3 13.8 13.9v-1.6Q15.1 11.9 15.1 10.9H13.4Z").toNodes(),
+            pathFillType = PathFillType.EvenOdd,
+            fill = stroke,
+        ).build()
+    }
+
+    val AirPlayFilled: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "bc_airplay_filled", defaultWidth = 24.dp,
+            defaultHeight = (24f * AIRPLAY_HEIGHT / AIRPLAY_WIDTH).dp,
+            viewportWidth = AIRPLAY_WIDTH, viewportHeight = AIRPLAY_HEIGHT,
+        ).apply {
+            group(translationX = AIRPLAY_INSET, translationY = AIRPLAY_INSET) {
+                // The SVG's mask and ring strokes are flattened to vector geometry.
+                addPath(
+                    pathData = PathParser().parsePathString("M 12.802734 -0.59960938 C 5.4141457 -0.59960938 -0.59960938 5.4638986 -0.59960938 12.8125 C -0.59960938 16.631142 1.0242983 20.083423 3.6074219 22.511719 L 5.2890625 20.607422 C 3.2393465 18.632503 1.9375 15.85998 1.9375 12.8125 C 1.9375 6.8840872 6.8544257 1.9570314 12.802734 1.9570312 C 18.761402 1.9570314 23.667969 6.8834642 23.667969 12.8125 C 23.667969 15.870394 22.356175 18.653424 20.296875 20.619141 L 21.978516 22.521484 C 24.574891 20.093208 26.205078 16.635562 26.205078 12.8125 C 26.205078 5.4644507 20.20066 -0.59960936 12.802734 -0.59960938 z M 12.802734 3.0722656 C 7.4357968 3.0722656 3.0722656 7.4760252 3.0722656 12.8125 C 3.0722656 15.533478 4.2084851 17.990721 6.0449219 19.751953 L 7.7402344 17.835938 C 6.4374607 16.556459 5.6191406 14.776538 5.6191406 12.8125 C 5.6191406 8.8849659 8.8656329 5.6289062 12.802734 5.6289062 C 16.750458 5.6289062 19.986328 8.8840424 19.986328 12.8125 C 19.986328 14.791215 19.167068 16.585578 17.853516 17.855469 L 19.548828 19.773438 C 21.386493 18.012332 22.542969 15.546396 22.542969 12.8125 C 22.542969 7.4752419 18.169738 3.0722656 12.802734 3.0722656 z M 12.802734 6.7441406 C 9.4663806 6.7441406 6.734375 9.4861112 6.734375 12.8125 C 6.734375 14.441078 7.4191641 15.920015 8.4960938 16.980469 L 10.191406 15.0625 C 9.6380663 14.479359 9.2910156 13.678406 9.2910156 12.8125 C 9.2910156 10.898565 10.890545 9.2910156 12.802734 9.2910156 C 14.714924 9.2910156 16.324219 10.900312 16.324219 12.8125 C 16.324219 13.686438 15.968449 14.495954 15.400391 15.080078 L 17.09375 16.998047 C 18.188808 15.935597 18.871094 14.446446 18.871094 12.8125 C 18.871094 9.4874107 16.14784 6.7441406 12.802734 6.7441406 z").toNodes(),
+                    fill = stroke,
+                )
+                addPath(
+                    pathData = PathParser().parsePathString("M5.07812 25.2148L20.4883 25.2148C21.0059 25.2148 21.2012 24.668 20.8789 24.2969L13.2715 15.6934C13.0176 15.4004 12.5586 15.4004 12.3047 15.6934L4.69727 24.2969C4.36523 24.6777 4.57031 25.2148 5.07812 25.2148Z").toNodes(),
+                    fill = stroke, stroke = stroke, strokeLineWidth = 2f,
+                    strokeLineJoin = StrokeJoin.Round,
+                )
+            }
+        }.build()
+    }
+
     private const val AIRPLAY_RING_STROKE = 0.6f
     private const val AIRPLAY_TRIANGLE_STROKE = 1.6f
     private const val AIRPLAY_INSET = AIRPLAY_TRIANGLE_STROKE / 2f
