@@ -673,11 +673,7 @@ fun CompactTrackRow(
                 Text(
                     text = title,
                     style = if (desktop) {
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            lineHeight = 17.sp,
-                        )
+                        desktopCompactTrackTitleStyle()
                     } else {
                         MaterialTheme.typography.titleMedium
                     },
@@ -721,7 +717,14 @@ fun CompactTrackRow(
     }
 }
 
-/** The subtle separator used between compact Home and desktop playlist tracks. */
+@Composable
+fun desktopCompactTrackTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
+    fontSize = 13.5.sp,
+    fontWeight = FontWeight.Normal,
+    lineHeight = 17.sp,
+)
+
+/** The subtle separator used between compact track rows. */
 @Composable
 fun CompactTrackDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
