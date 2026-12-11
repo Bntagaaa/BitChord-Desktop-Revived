@@ -1,0 +1,10 @@
+<!-- BitChord Symbols 27: cloud.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="2390"
+    android:viewportHeight="2390">
+    <group android:translateX="0" android:translateY="403.5">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M490 1583H1792C2129 1583 2390 1328 2390 1002C2390 673 2123 425 1760 425C1627 161 1383 0 1086 0C698 0 370 301 335 700C135 757 0 925 0 1138C0 1384 179 1583 490 1583ZM488 1422C283 1422 161 1311 161 1143C161 999 253 895 415 852C471 838 492 812 496 754C520 415 774 161 1086 161C1327 161 1513 295 1625 525C1649 574 1678 591 1739 591C2052 591 2228 780 2228 1006C2228 1239 2042 1422 1803 1422Z" />
+    </group>
+</vector>

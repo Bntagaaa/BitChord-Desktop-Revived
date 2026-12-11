@@ -21,6 +21,7 @@ import com.music.bitchord.ui.screens.desktopTopScrollFade
 internal enum class DesktopSettingsPage(private val key: String, private val fallback: String) {
     MAIN("settings", "Settings"),
     INTEGRATIONS("account_integrations", "Account & integrations"),
+    DISCORD_INTEGRATION("discord", "Discord"),
     LISTEN_TOGETHER("listen_together", "Listen Together"),
     CONNECT("cross_control_settings", "Cross Control Settings"),
     SOURCES("d_music_sources", "Music sources"),

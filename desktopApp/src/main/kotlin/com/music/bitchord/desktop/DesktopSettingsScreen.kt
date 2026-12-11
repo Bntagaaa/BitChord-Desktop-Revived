@@ -210,9 +210,9 @@ internal fun DesktopSettingsScreen(
     if (searching) {
         sections.section(INTEGRATIONS) {
             navigationRow("YouTube Music", "Manage YouTube accounts, sign in or switch accounts") { onOpenPage(INTEGRATIONS) }
-            navigationRow("Spotify", "Connect, switch or disconnect your Spotify account") { onOpenPage(INTEGRATIONS) }
+            navigationRow("Spotify", "Connect, switch or disconnect your Spotify account") { onOpenPage(SPOTIFY_CANVAS) }
             navigationRow("Discord Rich Presence", "Show what I am playing, lead with the song, customize the card, status, activity, name, buttons and token") {
-                onOpenPage(INTEGRATIONS)
+                onOpenPage(DISCORD_INTEGRATION)
             }
             navigationRow("Last.fm", "Connect, disconnect, scrobble tracks, primary artist, now playing, and scrobble timing") { onOpenPage(INTEGRATIONS) }
             navigationRow("ListenBrainz", "Connect with a token, disconnect and scrobble the primary artist") { onOpenPage(INTEGRATIONS) }
