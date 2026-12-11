@@ -255,9 +255,7 @@ internal class DesktopTrackAnalyzer(
             }
             return
         }
-        Thread.currentThread().priority =
-            if (performance().yieldsToPlayback || Runtime.getRuntime().availableProcessors() <= 4)
-                Thread.MIN_PRIORITY else Thread.NORM_PRIORITY
+        Thread.currentThread().priority = Thread.MIN_PRIORITY
         failed.remove(trackId)
         val timings = DesktopAnalysisTimings()
         val analysis = runCatching {

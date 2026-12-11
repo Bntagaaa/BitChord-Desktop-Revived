@@ -147,12 +147,14 @@ internal fun DesktopMiniPlayer(
     audioOutputOpen: Boolean = false,
     morphProgress: () -> Float = { 0f },
     onBoundsChanged: ((Rect) -> Unit)? = null,
+    hiddenBehindPlayer: Boolean = false,
+    progressProvider: (() -> Float)? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val dockInteraction = remember { MutableInteractionSource() }
     val dockHovered by dockInteraction.collectIsHoveredAsState()
     val foreground = DesktopForeground
-    val dockSurface = if (DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.FLOATING_PLAYER)) {
+    val dockSurface = if (!hiddenBehindPlayer && DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.FLOATING_PLAYER)) {
         Modifier.desktopBarGlass(shape, DesktopBlurArea.FLOATING_PLAYER)
     } else {
         Modifier
@@ -258,8 +260,16 @@ internal fun DesktopMiniPlayer(
                 if (song == null) {
                     Spacer(Modifier.weight(1f))
                 } else {
-                    DesktopMiniPlayerTrack(song, progress, showArtwork, dockHovered, onExpand,
-                        Modifier.weight(1f))
+                    DesktopMiniPlayerTrack(
+                        song = song,
+                        progress = progress,
+                        progressProvider = progressProvider,
+                        showArtwork = showArtwork,
+                        hiddenBehindPlayer = hiddenBehindPlayer,
+                        dockHovered = dockHovered,
+                        onExpand = onExpand,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 DesktopMiniPlayerTools(
@@ -284,7 +294,9 @@ internal fun DesktopMiniPlayer(
 private fun DesktopMiniPlayerTrack(
     song: Song,
     progress: Float,
+    progressProvider: (() -> Float)?,
     showArtwork: Boolean,
+    hiddenBehindPlayer: Boolean,
     dockHovered: Boolean,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
@@ -304,13 +316,14 @@ private fun DesktopMiniPlayerTrack(
                 val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
                 Box(Modifier.trackArtSize(38.dp, song.isVideo).clip(RoundedCornerShape(6.dp)).testTag("mini-player-artwork")) {
                     DesktopAutoMixArtwork(song, ROW_ART_PX, Modifier.fillMaxSize())
-                    if (videoBetaEnabled && song.isVideo) {
+                    if (videoBetaEnabled && song.isVideo && !hiddenBehindPlayer) {
                         DesktopMusicVideoSurface(
                             id = song.videoId,
                             fit = false,
                             onRendered = {},
                             modifier = Modifier.fillMaxSize().testTag("mini-player-video"),
                             showFailure = false,
+                            compact = true,
                         )
                     }
                     if (dockHovered || focused) {
@@ -332,12 +345,14 @@ private fun DesktopMiniPlayerTrack(
         }
         // The baseline mini-player progress is read-only; keep seeking in the expanded player.
         Canvas(Modifier.fillMaxWidth().height(2.dp).testTag("mini-player-progress").semantics {
-            progressBarRangeInfo = ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f)
+            val fraction = (progressProvider?.invoke() ?: progress).coerceIn(0f, 1f)
+            progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
         }) {
+            val fraction = (progressProvider?.invoke() ?: progress).coerceIn(0f, 1f)
             val radius = CornerRadius(size.height / 2)
             drawRoundRect(foreground.copy(alpha = 0.13f), cornerRadius = radius)
             drawRoundRect(foreground.copy(alpha = 0.78f),
-                size = Size(size.width * progress.coerceIn(0f, 1f), size.height), cornerRadius = radius)
+                size = Size(size.width * fraction, size.height), cornerRadius = radius)
         }
     }
 }

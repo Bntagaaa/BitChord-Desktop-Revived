@@ -1379,8 +1379,9 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
             MeshGradientBackground(
                 palette = palette,
                 trackKey = trackKey,
-                continuous = true,
+                continuous = hovered,
                 blurRadius = 24.dp,
+                paused = !hovered,
             )
             Icon(
                 imageVector = icon,
@@ -1435,8 +1436,9 @@ internal fun ShelfCard(
                         MeshGradientBackground(
                             palette = palette,
                             trackKey = "local:downloads",
-                            continuous = true,
+                            continuous = cardHovered,
                             blurRadius = 24.dp,
+                            paused = !cardHovered,
                         )
                         Icon(
                             imageVector = BitChordIcons.Download,

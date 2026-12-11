@@ -29,7 +29,8 @@ internal fun DesktopBackgroundPlaybackHost(
     service: DesktopPlaybackService,
     pipHost: DesktopPipHost,
 ) {
-    val playback by service.engine.state.collectAsState()
+    val playbackPresentation = remember(service.engine) { service.engine.state.presentationStates() }
+    val playback by playbackPresentation.collectAsState(initial = service.engine.state.value)
     val trayEnabled by DesktopWindowVisibility.trayEnabled.collectAsState()
     val icon by DesktopAppIconSettings.selected.collectAsState()
     val shuffle by service.shuffleState

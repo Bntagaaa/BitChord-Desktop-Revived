@@ -38,6 +38,7 @@ import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.ui.LocalPullToRefreshEnabled
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.HomeScreen
+import com.music.bitchord.ui.screens.LocalArtworkScrolling
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopSmoothScrollEnabled
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
@@ -331,6 +332,8 @@ import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.ui.icons.BitChordIcons
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -4212,6 +4215,13 @@ internal fun BitChordDesktopApp(
             var floatingMiniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
             val playerMorphProgress = remember { mutableFloatStateOf(0f) }
             val selectedPlayerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
+            val hasSelectedSong = selectedSong != null
+            val playerOccludesBackgroundState = remember(oldTopPlayerEnabled, hasSelectedSong) {
+                derivedStateOf {
+                    overlays.nowPlaying && hasSelectedSong &&
+                        (oldTopPlayerEnabled || playerMorphProgress.floatValue >= 0.999f)
+                }
+            }
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -4489,12 +4499,22 @@ internal fun BitChordDesktopApp(
                 },
                 topBar = { _ ->
                     if (oldTopPlayerEnabled) {
+                        val pastRestartThreshold by remember(playerPosition) {
+                            derivedStateOf { playerPosition.positionMs > BACK_RESTARTS_AFTER_MS }
+                        }
+                        val progressProvider = remember(playerPosition, playback.durationMs) {
+                            {
+                                val duration = playback.durationMs
+                                if (duration > 0L) (playerPosition.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+                            }
+                        }
                         DesktopTopBar(
                             song = selectedSong ?: liveQueue.current,
                             isPlaying = playback.isPlaying,
                             isLoading = playbackBuffering,
-                            previousEnabled = liveQueue.hasPrevious || playerPosition.positionMs > BACK_RESTARTS_AFTER_MS,
-                            progress = if (playback.durationMs > 0L) playerPosition.positionMs.toFloat() / playback.durationMs.toFloat() else 0f,
+                            previousEnabled = liveQueue.hasPrevious || pastRestartThreshold,
+                            progress = 0f,
+                            progressProvider = progressProvider,
                             volume = playback.volume,
                             shuffle = shuffle,
                             repeatMode = repeatMode,
@@ -4536,6 +4556,15 @@ internal fun BitChordDesktopApp(
                     val current = selectedSong ?: liveQueue.current
                     val muted by playbackEngine.muted.collectAsState()
                     val pipOpen by pipController.open.collectAsState()
+                    val pastRestartThreshold by remember(playerPosition) {
+                        derivedStateOf { playerPosition.positionMs > BACK_RESTARTS_AFTER_MS }
+                    }
+                    val progressProvider = remember(playerPosition, playback.durationMs) {
+                        {
+                            val duration = playback.durationMs
+                            if (duration > 0L) (playerPosition.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+                        }
+                    }
                     DesktopBottomChrome(
                         compact = compact,
                         destination = destination,
@@ -4544,8 +4573,9 @@ internal fun BitChordDesktopApp(
                         song = current,
                         isPlaying = playback.isPlaying,
                         isLoading = playbackBuffering,
-                        previousEnabled = liveQueue.hasPrevious || playerPosition.positionMs > BACK_RESTARTS_AFTER_MS,
-                        progress = if (playback.durationMs > 0L) playerPosition.positionMs.toFloat() / playback.durationMs.toFloat() else 0f,
+                        previousEnabled = liveQueue.hasPrevious || pastRestartThreshold,
+                        progress = 0f,
+                        progressProvider = progressProvider,
                         volume = volume,
                         muted = muted,
                         onToggleMute = playbackEngine::toggleMute,
@@ -4553,6 +4583,7 @@ internal fun BitChordDesktopApp(
                         audioOutputOpen = overlays.audioOutputAnchor != null,
                         morphProgress = { if (!oldTopPlayerEnabled) playerMorphProgress.floatValue else 0f },
                         onMiniPlayerBoundsChanged = { floatingMiniPlayerBounds = it },
+                        hiddenBehindPlayer = playerOccludesBackgroundState.value,
                         shuffle = shuffle,
                         repeatMode = repeatMode,
                         sidePanel = overlays.sidePanel,
@@ -5202,9 +5233,14 @@ internal fun BitChordDesktopApp(
                 // Desktop pages start at the same top edge as Library. Only preserve space for the
                 // floating player/navigation bar at the bottom in compact windows.
                 val sharedPagePadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())
+                val outerScrolling = LocalArtworkScrolling.current
+                val occludedScrolling = remember(outerScrolling, playerOccludesBackgroundState) {
+                    { outerScrolling() || playerOccludesBackgroundState.value }
+                }
                 CompositionLocalProvider(
                     LocalPullToRefreshEnabled provides false,
                     LocalShelfRowChrome provides DesktopShelfRowChrome,
+                    LocalArtworkScrolling provides occludedScrolling,
                 ) {
                 DesktopPointerMenuHost<DesktopPageSongMenuTarget>(
                     menu = { target, onDismiss ->
@@ -6098,6 +6134,7 @@ internal fun DesktopTopBar(
     onOpenDetails: () -> Unit,
     /** Which panel the column beside the page is showing, lit on its button. */
     sidePanel: DesktopSidePanel?,
+    progressProvider: (() -> Float)? = null,
 ) {
     // The same beat clock the player's scrubber runs, so this line and the player breathe
     // together through an Automix blend.
@@ -6105,6 +6142,7 @@ internal fun DesktopTopBar(
     val reduceAnimation by DesktopPlayerSettings.reduceAnimation.collectAsState()
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
     val currentProgress by rememberUpdatedState(progress)
+    val currentProgressProvider by rememberUpdatedState(progressProvider)
 
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
     val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
@@ -6262,7 +6300,7 @@ internal fun DesktopTopBar(
                                             .fillMaxWidth()
                                             .height(2.dp)
                                             .drawBehind {
-                                                val base = currentProgress.coerceIn(0f, 1f)
+                                                val base = (currentProgressProvider?.invoke() ?: currentProgress).coerceIn(0f, 1f)
                                                 val fraction = base + (1f - base) * mixPulse.cover
                                                 drawRect(
                                                     color = DesktopForeground.copy(alpha = mixPulse.alpha(0.48f)),
@@ -6370,7 +6408,7 @@ internal fun DesktopTopBar(
                                         .fillMaxWidth()
                                         .height(2.dp)
                                         .drawBehind {
-                                            val base = currentProgress.coerceIn(0f, 1f)
+                                            val base = (currentProgressProvider?.invoke() ?: currentProgress).coerceIn(0f, 1f)
                                             val fraction = base + (1f - base) * mixPulse.cover
                                             drawRect(
                                                 color = DesktopForeground.copy(alpha = mixPulse.alpha(0.48f)),
@@ -7023,6 +7061,8 @@ private fun DesktopBottomChrome(
     liked: Boolean,
     onToggleLike: (() -> Unit)?,
     songMenu: (@Composable (DesktopMiniPlayerMenuActions) -> Unit)?,
+    hiddenBehindPlayer: Boolean = false,
+    progressProvider: (() -> Float)? = null,
 ) {
     Column(
         Modifier
@@ -7045,6 +7085,8 @@ private fun DesktopBottomChrome(
                 audioOutputOpen = audioOutputOpen,
                 morphProgress = morphProgress,
                 onBoundsChanged = onMiniPlayerBoundsChanged,
+                hiddenBehindPlayer = hiddenBehindPlayer,
+                progressProvider = progressProvider,
                 shuffle = shuffle,
                 repeatMode = repeatMode,
                 sidePanel = sidePanel,
@@ -7297,7 +7339,8 @@ internal fun DesktopFrame(
             DesktopWindowsNativeCaption.setTitleBarHeight(heightPx)
         }
     }
-    hitTestRegistry.overlayBlocked = menuPortal.entry.value != null
+    val menuOpen = menuPortal.entry.value != null
+    hitTestRegistry.overlayBlocked = menuOpen
     val hasIntegratedTitleBarSpacer = !oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop
     CompositionLocalProvider(
         LocalDesktopHaze provides haze,
@@ -7308,8 +7351,8 @@ internal fun DesktopFrame(
         Box(modifier.fillMaxSize().background(containerColor).desktopMenuPointer(menuPortal)) {
             // Preserve blur for the floating player; the sidebar itself remains opaque.
             Box(Modifier.fillMaxSize().hazeSource(haze)) { backdrop(false) }
-            // Capture the visible page and expanded player, excluding the menu itself.
-            Column(Modifier.fillMaxSize().hazeSource(menuHaze)) {
+            // Capture the visible page and expanded player only while a menu is open.
+            Column(Modifier.fillMaxSize().then(if (menuOpen) Modifier.hazeSource(menuHaze) else Modifier)) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val narrow = DesktopSidebarWidthPolicy.shouldUseRail(maxWidth.value)
@@ -7803,6 +7846,7 @@ internal fun computeArtistHeroControlsLiftDp(
  * (with feathered letterbox/inset framing for ultra-wide or square-only clips), or a
  * centered circular portrait over an adaptive dark wash when no motion clip exists.
  */
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 private fun DesktopArtistBanner(
     fallbackUrl: String?,
@@ -7911,8 +7955,9 @@ private fun DesktopArtistBanner(
                                         blendMode = BlendMode.DstIn,
                                     )
                                 },
+                            isPlaying = !LocalArtworkScrolling.current(),
                             fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
-                            maxEdge = 1440,
+                            maxEdge = 960,
                             contentScale = ContentScale.Fit,
                             publishBackdrop = false,
                             onVideoSize = { videoSize = it },
@@ -7921,8 +7966,9 @@ private fun DesktopArtistBanner(
                         DesktopContinuedArtistMotionView(
                             url = url,
                             modifier = Modifier.matchParentSize(),
+                            isPlaying = !LocalArtworkScrolling.current(),
                             fallbackUrl = appleArt?.squareVideoUrl?.takeIf { it != url },
-                            maxEdge = 1440,
+                            maxEdge = 960,
                             contentScale = ContentScale.Crop,
                             publishBackdrop = false,
                             onVideoSize = { videoSize = it },
@@ -7932,20 +7978,24 @@ private fun DesktopArtistBanner(
             }
 
             // Live Apple-style bottom blur over the playing video frames (only behind the lower
-            // ~30% where the logo & controls sit, keeping the upper motion crisp and wide).
+            // ~35% where the logo & controls sit, keeping the upper motion crisp and wide).
             if (!reducedBlur && !letterboxFeather) {
                 Box(
                     Modifier
-                        .matchParentSize()
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.35f)
                         .hazeEffect(state = heroHaze) {
                             blurEnabled = true
                             backgroundColor = background
                             blurRadius = 32.dp
+                            inputScale = HazeInputScale.FixedVisual(0.25f)
+                            noiseFactor = 0f
                             tints = listOf(HazeTint(background.copy(alpha = 0.22f)))
                             mask = Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                0.68f to Color.Transparent,
-                                0.86f to Color.White.copy(alpha = 0.72f),
+                                0.09f to Color.Transparent,
+                                0.60f to Color.White.copy(alpha = 0.72f),
                                 1f to Color.White,
                             )
                         },
@@ -9712,7 +9762,7 @@ private fun DesktopCollectionSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
-    val rowFill by animateColorAsState(
+    val rowFill = animateColorAsState(
         targetValue = when {
             rowHovered -> DesktopForeground.copy(alpha = 0.08f)
             striped -> DesktopForeground.copy(alpha = 0.04f)
@@ -9726,8 +9776,11 @@ private fun DesktopCollectionSongRow(
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(8.dp))
-            .background(rowFill)
-            .desktopNoHoverClickable { onClick(song) }
+            .drawBehind {
+                val c = rowFill.value
+                if (c.alpha > 0.001f) drawRect(c)
+            }
+            .desktopNoHoverClickable(hoverHighlight = false) { onClick(song) }
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -9923,6 +9976,7 @@ internal fun Modifier.desktopWindowGlass(
 @Composable
 internal fun desktopChromeDivider(): Color = DesktopDivider
 
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 private fun Modifier.desktopFrosted(
     opaque: Color,
@@ -9942,10 +9996,11 @@ private fun Modifier.desktopFrosted(
         blurEnabled = true
         backgroundColor = DesktopTheme.palette.chromeSurface
         this.blurRadius = blurRadius
+        inputScale = HazeInputScale.FixedVisual(0.33f)
         // Dark enough that white text on the pane always wins, translucent enough that the
         // colour of what is behind it still comes through.
         tints = listOf(HazeTint(DesktopTheme.palette.chromeSurface.copy(alpha = tintAlpha)))
-        noiseFactor = 0.04f
+        noiseFactor = 0f
         // Assigned either way: the scope belongs to the node and outlives the draw, so a pane that
         // stops dissolving — the leading stretch of the top bar, when the window grows back out of
         // compact — would otherwise keep the mask it was given in the other layout.
