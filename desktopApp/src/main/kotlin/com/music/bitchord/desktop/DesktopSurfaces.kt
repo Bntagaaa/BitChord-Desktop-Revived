@@ -296,7 +296,7 @@ internal fun Modifier.desktopSearchGlass(
             inputScale = HazeInputScale.FixedVisual(samplingScale)
             tints = listOf(HazeTint(fill.copy(alpha = 0.82f)))
             fallbackTint = HazeTint(fill)
-            noiseFactor = 0.02f
+            noiseFactor = 0f
         }
     }
     return clip(shape).then(surface).border(0.5.dp, DesktopBarEdge, shape)

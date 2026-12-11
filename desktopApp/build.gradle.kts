@@ -570,7 +570,7 @@ val windowsPortableAssemble by tasks.registering {
                 appendLine("set \"HERE=%~dp0\"")
                 appendLine("set \"RUNNER=java\"")
                 appendLine("if defined JAVA_HOME set \"RUNNER=%JAVA_HOME%\\bin\\java\"")
-                append("\"%RUNNER%\" -Xms32m -Xmx512m -XX:MaxDirectMemorySize=128m -XX:ReservedCodeCacheSize=128m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC -XX:ParallelGCThreads=4 -XX:ConcGCThreads=2 -XX:+ExplicitGCInvokesConcurrent -XX:+UseStringDeduplication -XX:G1PeriodicGCInterval=10000 -XX:G1PeriodicGCSystemLoadThreshold=0 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:SoftRefLRUPolicyMSPerMB=50 -XX:-ShrinkHeapInSteps -Dorg.bytedeco.javacpp.maxphysicalbytes=0 -Dorg.bytedeco.javacpp.maxbytes=256M -Dskiko.gpu.resourceCacheLimit=96M -Djavax.accessibility.assistive_technologies= -Dbitchord.version=$version -Dbitchord.distribution=portable")
+                append("\"%RUNNER%\" -Xms64m -Xmx768m -XX:MaxDirectMemorySize=128m -XX:ReservedCodeCacheSize=128m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC -XX:ParallelGCThreads=4 -XX:ConcGCThreads=2 -XX:+ExplicitGCInvokesConcurrent -XX:+UseStringDeduplication -XX:G1PeriodicGCInterval=60000 -XX:G1PeriodicGCSystemLoadThreshold=0.35 -XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=50 -XX:SoftRefLRUPolicyMSPerMB=50 -Dorg.bytedeco.javacpp.maxphysicalbytes=0 -Dorg.bytedeco.javacpp.maxbytes=256M -Dskiko.gpu.resourceCacheLimit=192M -Djavax.accessibility.assistive_technologies= -Dbitchord.version=$version -Dbitchord.distribution=portable")
                 if (moduleIndex.isNotBlank()) append(" -Dbitchord.module.index=$moduleIndex")
                 if (lastfmKey.isNotBlank() && lastfmSharedSecret.isNotBlank()) {
                     append(" -Dbitchord.lastfm.key=$lastfmKey -Dbitchord.lastfm.secret=$lastfmSharedSecret")
@@ -644,7 +644,7 @@ val composeMainClass = "com.music.bitchord.desktop.MainKt"
 compose.desktop {
     application {
         mainClass = composeMainClass
-        jvmArgs("-Xms32m", "-Xmx512m")
+        jvmArgs("-Xms64m", "-Xmx768m")
         jvmArgs(
             "-XX:MaxDirectMemorySize=128m",
             "-XX:ReservedCodeCacheSize=128m",
@@ -654,12 +654,11 @@ compose.desktop {
             "-XX:ConcGCThreads=2",
             "-XX:+ExplicitGCInvokesConcurrent",
             "-XX:+UseStringDeduplication",
-            "-XX:G1PeriodicGCInterval=10000",
-            "-XX:G1PeriodicGCSystemLoadThreshold=0",
-            "-XX:MinHeapFreeRatio=10",
-            "-XX:MaxHeapFreeRatio=20",
+            "-XX:G1PeriodicGCInterval=60000",
+            "-XX:G1PeriodicGCSystemLoadThreshold=0.35",
+            "-XX:MinHeapFreeRatio=20",
+            "-XX:MaxHeapFreeRatio=50",
             "-XX:SoftRefLRUPolicyMSPerMB=50",
-            "-XX:-ShrinkHeapInSteps",
             // JavaCPP defaults maxPhysicalBytes to 2x -Xmx (1 GiB) and checks the entire OS
             // process Working Set/RSS (JVM + Skia/GPU driver + WebKit + ONNX + FFmpeg). On
             // 16-32 GiB machines, Windows leaves idle pages in the Working Set until JavaCPP
@@ -668,9 +667,9 @@ compose.desktop {
             // allocations via maxbytes.
             "-Dorg.bytedeco.javacpp.maxphysicalbytes=0",
             "-Dorg.bytedeco.javacpp.maxbytes=256M",
-            // Cap Skia's GPU texture/surface cache (default 256 MiB) so discrete GPUs and
-            // HiDPI displays do not mirror hundreds of MiB into the process Working Set.
-            "-Dskiko.gpu.resourceCacheLimit=96M",
+            // Cap Skia's GPU texture/surface cache so discrete GPUs and HiDPI displays
+            // have enough room for Haze + video frames without evicting textures every frame.
+            "-Dskiko.gpu.resourceCacheLimit=192M",
         )
         // An explicit empty value stops AWT reading ~/.accessibility.properties. The bundled runtime has no
         // jdk.accessibility, so a file naming AccessBridge crashes the Swing timer thread at startup.

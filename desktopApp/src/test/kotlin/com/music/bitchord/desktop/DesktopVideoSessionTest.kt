@@ -302,4 +302,58 @@ class DesktopVideoSessionTest {
             scope.cancel()
         }
     }
+
+    @Test fun compactSurfaceUsesLowerResolutionAndUpgradesSeamlesslyToFullSurface() = runBlocking {
+        val clock = MutableStateFlow(state("video"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val requestedHeights = CopyOnWriteArrayList<Int>()
+        val requestedEdges = CopyOnWriteArrayList<Int>()
+        val decoders = CopyOnWriteArrayList<Decoder>()
+        val session = DesktopVideoSession(
+            scope,
+            clock,
+            { 1f },
+            { id, height ->
+                requestedHeights.add(height)
+                stream(id, height)
+            },
+            {
+                val base = Decoder().also(decoders::add)
+                object : DesktopVideoDecoder by base {
+                    override fun setOutputMaxEdge(maxEdge: Int) {
+                        requestedEdges.add(maxEdge)
+                    }
+                }
+            },
+        )
+        try {
+            session.attach("video", compact = true)
+            await { session.presentation.value != null }
+            assertEquals(listOf(360), requestedHeights.toList())
+            assertEquals(listOf(240), requestedEdges.toList())
+
+            // Fullscreen surface attaches: upgrades immediately to 1080/8192 without clearing presentation.
+            session.attach("video", compact = false)
+            await { decoders.size == 2 && requestedEdges.size == 2 }
+            assertNotNull(session.presentation.value)
+            assertEquals(listOf(360, 1080), requestedHeights.toList())
+            assertEquals(listOf(240, 8192), requestedEdges.toList())
+
+            // Quick detach + reattach of full surface within handoff keeps full decoder without downgrading.
+            session.detach("video", compact = false)
+            delay(40)
+            session.attach("video", compact = false)
+            delay(400)
+            assertEquals(2, decoders.size)
+
+            // Detaching the full surface while compact remains downgrades after SURFACE_HANDOFF_MS.
+            session.detach("video", compact = false)
+            await { decoders.size == 3 && requestedEdges.size == 3 }
+            assertEquals(listOf(360, 1080, 360), requestedHeights.toList())
+            assertEquals(listOf(240, 8192, 240), requestedEdges.toList())
+        } finally {
+            session.close()
+            scope.cancel()
+        }
+    }
 }

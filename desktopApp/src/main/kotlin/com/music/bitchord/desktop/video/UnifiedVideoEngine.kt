@@ -63,10 +63,18 @@ internal object UnifiedVideoEngine {
     fun musicDecoder(owner: Job?): DesktopVideoDecoder {
         return object : DesktopVideoDecoder {
             private var decoder: VideoDecoder? = null
+            @Volatile private var requestedMaxEdge = 8192
             override val frameTimeMs get() = decoder?.frameTimeMs ?: 0
+            override fun setOutputMaxEdge(maxEdge: Int) {
+                requestedMaxEdge = maxEdge.coerceIn(64, 8192)
+            }
             override fun open(stream: InnerTubeXResolver.VideoStream) {
                 val reportedEdge = maxOf(stream.width, stream.height)
-                val maxEdge = if (stream.width > 0 && stream.height > 0) reportedEdge.coerceAtMost(8192) else 8192
+                val maxEdge = if (stream.width > 0 && stream.height > 0) {
+                    minOf(reportedEdge, requestedMaxEdge).coerceAtMost(8192)
+                } else {
+                    requestedMaxEdge
+                }
                 val next = backend.decoder(maxEdge, loop = false, owner = owner)
                 decoder = next
                 next.open(stream.url, stream.headers).getOrThrow()

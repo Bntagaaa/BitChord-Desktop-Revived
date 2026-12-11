@@ -2177,6 +2177,7 @@ internal fun LyricsPanel(
                 animationSpec = if (reduceAnimation) snap() else tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "lyricBlur",
             )
+            val quantizedBlur = ((blur.value * 4f).roundToInt() / 4f).dp
             val lineAlpha by animateFloatAsState(
                 targetValue = when {
                     !isSynced -> 0.95f
@@ -2229,7 +2230,10 @@ internal fun LyricsPanel(
                 ) {
                 Box(
                     modifier = Modifier
-                        .blur(blur, BlurredEdgeTreatment.Unbounded)
+                        .then(
+                            if (quantizedBlur >= 0.25.dp) Modifier.blur(quantizedBlur, BlurredEdgeTreatment.Unbounded)
+                            else Modifier,
+                        )
                         .clip(RoundedCornerShape(10.dp))
                         // A gap is nothing to pick, so it only ever seeks — and
                         // not even that while a pick is open, where a stray tap
@@ -2388,7 +2392,10 @@ internal fun LyricsPanel(
                         }
                         translationY = staggerOffset + (1f - cascadeEase) * 20.dp.toPx()
                     }
-                    .blur(blur, BlurredEdgeTreatment.Unbounded)
+                    .then(
+                        if (quantizedBlur >= 0.25.dp) Modifier.blur(quantizedBlur, BlurredEdgeTreatment.Unbounded)
+                        else Modifier,
+                    )
                     .clip(RoundedCornerShape(10.dp))
                     // The chosen lines are marked on the row itself rather
                     // than with a mark beside it: a lane down the side would

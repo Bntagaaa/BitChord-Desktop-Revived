@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
@@ -49,6 +51,7 @@ internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS }
  * Apple Music's right-hand sidebar: the lyrics or the queue in a column beside the page, while the
  * player itself stays closed. Home extends beneath the glass; other pages reserve a solid column.
  */
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 internal fun DesktopSidePanelColumn(
     panel: DesktopSidePanel?,
@@ -75,6 +78,8 @@ internal fun DesktopSidePanelColumn(
             Modifier.hazeEffect(state = requireNotNull(haze)) {
                 blurEnabled = true
                 blurRadius = 40.dp
+                inputScale = HazeInputScale.FixedVisual(0.25f)
+                noiseFactor = 0f
                 backgroundColor = panelFill
                 tints = listOf(HazeTint(panelFill.copy(alpha = 0.73f)))
             }

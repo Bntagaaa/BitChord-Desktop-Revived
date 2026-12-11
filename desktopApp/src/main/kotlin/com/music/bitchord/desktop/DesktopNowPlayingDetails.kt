@@ -465,7 +465,10 @@ private fun LyricsPreviewCard(
                                     scaleY = lineScale
                                     transformOrigin = TransformOrigin(0f, 0.5f)
                                 }
-                                .blur(lineBlur, BlurredEdgeTreatment.Unbounded)
+                                .then(
+                                    if (lineBlur >= 0.25.dp) Modifier.blur(lineBlur, BlurredEdgeTreatment.Unbounded)
+                                    else Modifier,
+                                )
                                 .padding(bottom = 7.dp),
                         )
                     }

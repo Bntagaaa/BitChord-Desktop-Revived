@@ -660,6 +660,7 @@ private fun String?.whenArtworkReady(): String? = if (LocalArtworkImages.current
 
 /** One full breath of the stations' motion. Slow on purpose: it is a cover, not a spinner. */
 private const val STATION_PERIOD_MS = 9_000
+private const val MIN_LOOP_FRAME_MS = 33L
 
 /**
  * A 0→1 loop of [periodMs], held wherever it is while [LocalArtworkMotion] is
@@ -683,6 +684,7 @@ private fun loopPhase(periodMs: Int): State<Float> {
                 snapshotFlow { scrolling() }.first { !it }
                 last = Long.MIN_VALUE
             }
+            if (last != Long.MIN_VALUE) delay(MIN_LOOP_FRAME_MS)
             withFrameNanos { now ->
                 if (last == Long.MIN_VALUE) {
                     last = now

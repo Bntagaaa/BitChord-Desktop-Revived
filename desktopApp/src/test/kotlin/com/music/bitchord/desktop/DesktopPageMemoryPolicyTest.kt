@@ -39,6 +39,11 @@ class DesktopPageMemoryPolicyTest {
         DesktopPageMemoryPolicy.trimNativeHeapOnly(DesktopPageMemoryPolicy.WINDOWS_WORKING_SET_TRIM_THRESHOLD_BYTES)
     }
 
+    @Test fun windowsWorkingSetIsOnlyTrimmedWhenWindowIsHidden() {
+        kotlin.test.assertFalse(DesktopPageMemoryPolicy.shouldTrimWindowsWorkingSet(windowHidden = false))
+        kotlin.test.assertTrue(DesktopPageMemoryPolicy.shouldTrimWindowsWorkingSet(windowHidden = true))
+    }
+
     @Test fun trimIdleModulesDoesNotInitializeRuntimeWhenUnused() {
         DesktopModuleSource.trimIdle()
     }

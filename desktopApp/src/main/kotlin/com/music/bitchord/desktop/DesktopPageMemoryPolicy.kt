@@ -31,12 +31,14 @@ internal object DesktopPageMemoryPolicy {
 
     const val WINDOWS_WORKING_SET_TRIM_THRESHOLD_BYTES = 700L * 1_024L * 1_024L
 
+    internal fun shouldTrimWindowsWorkingSet(windowHidden: Boolean): Boolean = windowHidden
+
     fun trimProcessMemory() {
         DesktopArtworkCache.clear()
         DesktopImageLoader.trimMemory()
         // Rely on G1PeriodicGCInterval for incremental heap reclamation instead of forcing
         // a Stop-The-World System.gc() that can cause audio/video stutter.
-        trimNativeMemory(trimWorkingSet = true)
+        trimNativeMemory(trimWorkingSet = shouldTrimWindowsWorkingSet(windowHidden = true))
     }
 
     /**
@@ -46,7 +48,7 @@ internal object DesktopPageMemoryPolicy {
     fun trimNativeHeapOnly(rssBytes: Long = 0L) {
         DesktopPoTokenWebView.trimIfIdle(IDLE_POTOKEN_TRIM_MS)
         DesktopTrackAnalyzer.trimIdleSessions(IDLE_ONNX_TRIM_MS)
-        trimNativeMemory(trimWorkingSet = rssBytes >= WINDOWS_WORKING_SET_TRIM_THRESHOLD_BYTES)
+        trimNativeMemory(trimWorkingSet = shouldTrimWindowsWorkingSet(windowHidden = false))
     }
 
     private fun trimNativeMemory(trimWorkingSet: Boolean) {

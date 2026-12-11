@@ -21,7 +21,7 @@ import okio.Path.Companion.toOkioPath
  * that re-visiting screens does not require network re-fetches.
  */
 internal object DesktopImageLoader {
-    const val MAX_MEMORY_CACHE_BYTES = 12L * 1024 * 1024 // 12 MiB
+    const val MAX_MEMORY_CACHE_BYTES = 24L * 1024 * 1024 // 24 MiB
     const val MAX_DISK_CACHE_BYTES = 64L * 1024 * 1024    // 64 MiB
 
     fun install() {

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.*
 /** The view never owns this decoder; only the currently playing video and quality do. */
 internal interface DesktopVideoDecoder {
     val frameTimeMs: Long
+    fun setOutputMaxEdge(maxEdge: Int) {}
     fun open(stream: InnerTubeXResolver.VideoStream)
     fun seekTo(millis: Long): Boolean
     fun nextFrame(accept: (Long) -> Boolean = { true }): VideoFrame?
@@ -41,11 +42,14 @@ internal class DesktopVideoSession(
     private val resolve: suspend (String, Int) -> InnerTubeXResolver.VideoStream?,
     private val decoderFactory: (Job?) -> DesktopVideoDecoder,
     private val onError: (Exception) -> Unit = {},
-    enabled: StateFlow<Boolean> = MutableStateFlow(true),
+    private val enabled: StateFlow<Boolean> = MutableStateFlow(true),
 ) : AutoCloseable {
     private val users = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val fullUsers = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val liveSurfaces = MutableStateFlow<Set<String>>(emptySet())
+    private val compactOnly = MutableStateFlow<Set<String>>(emptySet())
     private val pendingRelease = mutableMapOf<String, Job>()
+    private val compactPending = mutableMapOf<String, Job>()
     private var closed = false
     private val retries = MutableStateFlow(0)
     val held = MutableStateFlow<Int?>(null)
@@ -62,17 +66,39 @@ internal class DesktopVideoSession(
     private val drawSignal = Channel<Unit>(Channel.CONFLATED)
     val failed = MutableStateFlow(false)
 
-    @Synchronized fun attach(id: String) {
+    private data class SessionRequest(val id: String?, val held: Int?, val retry: Int, val compact: Boolean)
+
+    @Synchronized fun attach(id: String, compact: Boolean = false) {
         if (closed) return
         pendingRelease.remove(id)?.cancel()
+        compactPending.remove(id)?.cancel()
         users.value = users.value + (id to ((users.value[id] ?: 0) + 1))
+        if (!compact) {
+            fullUsers.value = fullUsers.value + (id to ((fullUsers.value[id] ?: 0) + 1))
+            compactOnly.value = compactOnly.value - id
+        } else if ((fullUsers.value[id] ?: 0) == 0) {
+            compactOnly.value = compactOnly.value + id
+        }
         liveSurfaces.value = liveSurfaces.value + id
     }
 
-    @Synchronized fun detach(id: String) {
+    @Synchronized fun detach(id: String, compact: Boolean = false) {
         val count = (users.value[id] ?: return) - 1
         users.value = if (count > 0) users.value + (id to count) else users.value - id
+        if (!compact) {
+            val fullCount = ((fullUsers.value[id] ?: 0) - 1).coerceAtLeast(0)
+            fullUsers.value = if (fullCount > 0) fullUsers.value + (id to fullCount) else fullUsers.value - id
+            if (fullCount == 0 && count > 0) {
+                val downgrade = scope.launch(start = CoroutineStart.LAZY) {
+                    delay(SURFACE_HANDOFF_MS)
+                    applyCompactDowngrade(id, currentCoroutineContext().job)
+                }
+                compactPending[id] = downgrade
+                downgrade.start()
+            }
+        }
         if (count == 0) {
+            compactPending.remove(id)?.cancel()
             val release = scope.launch(start = CoroutineStart.LAZY) {
                 delay(SURFACE_HANDOFF_MS)
                 expireSurface(id, currentCoroutineContext().job)
@@ -82,9 +108,20 @@ internal class DesktopVideoSession(
         }
     }
 
+    @Synchronized private fun applyCompactDowngrade(id: String, downgrade: Job) {
+        if (compactPending[id] !== downgrade) return
+        compactPending.remove(id)
+        if ((fullUsers.value[id] ?: 0) == 0 && (users.value[id] ?: 0) > 0) {
+            compactOnly.value = compactOnly.value + id
+        }
+    }
+
     @Synchronized private fun expireSurface(id: String, release: Job) {
         if (pendingRelease[id] !== release) return
         pendingRelease.remove(id)
+        compactPending.remove(id)?.cancel()
+        fullUsers.value = fullUsers.value - id
+        compactOnly.value = compactOnly.value - id
         liveSurfaces.value = liveSurfaces.value - id
         if (latestFrame.value?.first == id) clearFrame()
     }
@@ -153,9 +190,15 @@ internal class DesktopVideoSession(
         }.distinctUntilChanged()
         val visibleMedia = media.combine(liveSurfaces) { id, active -> id?.takeIf { it in active } }
             .distinctUntilChanged()
-        combine(visibleMedia, held, retries) { id, height, retry -> Triple(id, height, retry) }
-            .collectLatest { (id, height, _) ->
-                clearFrame()
+        val activeCompact = visibleMedia.combine(compactOnly) { id, compactSet ->
+            id != null && id in compactSet
+        }.distinctUntilChanged()
+        combine(visibleMedia, held, retries, activeCompact) { id, height, retry, isCompact ->
+            SessionRequest(id, height, retry, isCompact)
+        }
+            .distinctUntilChanged()
+            .collectLatest { (id, height, _, isCompact) ->
+                if (id == null || latestFrame.value?.first != id) clearFrame()
                 failed.value = false
                 quality.value = MusicVideoQualityUi(held = height)
                 if (id == null) return@collectLatest
@@ -163,9 +206,11 @@ internal class DesktopVideoSession(
                 setActive(session = true, decoder = false)
                 var decoderToClose: DesktopVideoDecoder? = null
                 try {
-                    val stream = resolve(id, height ?: 1080) ?: error("No playable video stream")
+                    val targetHeight = if (isCompact) minOf(height ?: 1080, COMPACT_MAX_HEIGHT) else (height ?: 1080)
+                    val stream = resolve(id, targetHeight) ?: error("No playable video stream")
                     ensureActive()
                     val decoder = decoderFactory(worker).also { decoderToClose = it }
+                    decoder.setOutputMaxEdge(if (isCompact) COMPACT_OUTPUT_MAX_EDGE else FULL_OUTPUT_MAX_EDGE)
                     decoder.open(stream)
                     setActive(session = true, decoder = true)
                     ensureActive()
@@ -173,6 +218,7 @@ internal class DesktopVideoSession(
                     quality.value = MusicVideoQualityUi(stream.heights, height, stream.height)
                     var lastSeek = -1
                     var lastTargetMs: Long? = null
+                    var nextCompactPtsMs = 0L
                     var producedFrame = false
                     while (currentCoroutineContext().isActive) {
                         val audio = clock.value
@@ -201,11 +247,12 @@ internal class DesktopVideoSession(
                         if (lastSeek != audio.seeks || jumped) {
                             check(decoder.seekTo(target)) { "Video seek failed" }
                             lastSeek = audio.seeks
+                            nextCompactPtsMs = 0L
                         }
                         val context = currentCoroutineContext()
                         val next = decoder.nextFrame { pts ->
                             context.ensureActive()
-                            pts + 100 >= target
+                            pts + 100 >= target && (!isCompact || pts >= nextCompactPtsMs)
                         }
                         if (next == null) {
                             check(producedFrame) { "Video has no decodable frames" }
@@ -221,6 +268,9 @@ internal class DesktopVideoSession(
                             if (latest.song?.videoId != id || latest.seeks != audio.seeks ||
                                 (audio.isPlaying && !latest.isPlaying) || latest.awaitingAudio || users.value[id] == null) continue
                             submitted = publish(id, next, worker, audio.seeks)
+                            if (submitted && isCompact) {
+                                nextCompactPtsMs = decoder.frameTimeMs + COMPACT_MIN_FRAME_INTERVAL_MS
+                            }
                             producedFrame = producedFrame || submitted
                         } finally {
                             if (!submitted) next.close()
@@ -232,7 +282,15 @@ internal class DesktopVideoSession(
                     failed.value = true
                     onError(error)
                 } finally {
-                    clearFrame()
+                    val audioNow = clock.value
+                    val endedNow = !audioNow.isPlaying && audioNow.durationMs > 0 && audioNow.positionMs >= audioNow.durationMs
+                    val keepingSameTrack = !closed &&
+                        id in liveSurfaces.value &&
+                        audioNow.song?.let { it.videoId == id && it.isVideo } == true &&
+                        !endedNow &&
+                        enabled.value &&
+                        !failed.value
+                    if (!keepingSameTrack) clearFrame()
                     try { decoderToClose?.close() } finally { setActive(session = false, decoder = false) }
                 }
             }
@@ -243,7 +301,11 @@ internal class DesktopVideoSession(
         closed = true
         pendingRelease.values.forEach { it.cancel() }
         pendingRelease.clear()
+        compactPending.values.forEach { it.cancel() }
+        compactPending.clear()
         liveSurfaces.value = emptySet()
+        compactOnly.value = emptySet()
+        fullUsers.value = emptyMap()
         users.value = emptyMap()
         job.cancel()
     }
@@ -251,6 +313,10 @@ internal class DesktopVideoSession(
     private companion object {
         const val SURFACE_HANDOFF_MS = 350L
         const val VSYNC_LEAD_MS = 8L
+        const val COMPACT_MAX_HEIGHT = 360
+        const val COMPACT_OUTPUT_MAX_EDGE = 240
+        const val FULL_OUTPUT_MAX_EDGE = 8192
+        const val COMPACT_MIN_FRAME_INTERVAL_MS = 50L
     }
 }
 
@@ -287,8 +353,8 @@ internal object DesktopMusicVideo {
     val presentation get() = session.presentation
     val failed get() = session.failed
     fun withFrame(id: String, draw: (VideoFrame) -> Unit) = session.withFrame(id, draw)
-    fun attach(id: String) = session.attach(id)
-    fun detach(id: String) = session.detach(id)
+    fun attach(id: String, compact: Boolean = false) = session.attach(id, compact)
+    fun detach(id: String, compact: Boolean = false) = session.detach(id, compact)
     fun retry() = session.retry()
     fun stop() { clock.value = DesktopPlaybackState() }
 }
@@ -299,7 +365,14 @@ internal fun videoClockPosition(state: DesktopPlaybackState, speed: Float, now: 
 }
 
 @Composable
-internal fun DesktopMusicVideoSurface(id: String, fit: Boolean, onRendered: (Boolean) -> Unit, modifier: Modifier, showFailure: Boolean = true) {
+internal fun DesktopMusicVideoSurface(
+    id: String,
+    fit: Boolean,
+    onRendered: (Boolean) -> Unit,
+    modifier: Modifier,
+    showFailure: Boolean = true,
+    compact: Boolean = false,
+) {
     val current = DesktopMusicVideo.presentation.collectAsState()
     val failed by DesktopMusicVideo.failed.collectAsState()
     val visible = LocalDesktopPresentationVisible.current
@@ -308,10 +381,10 @@ internal fun DesktopMusicVideoSurface(id: String, fit: Boolean, onRendered: (Boo
     }
     val report by rememberUpdatedState(onRendered)
     val submitted = remember(id, dimensions) { mutableStateOf(dimensions != null) }
-    if (visible) DisposableEffect(id) {
-        DesktopMusicVideo.attach(id)
+    if (visible) DisposableEffect(id, compact) {
+        DesktopMusicVideo.attach(id, compact = compact)
         onDispose {
-            DesktopMusicVideo.detach(id)
+            DesktopMusicVideo.detach(id, compact = compact)
             report(false)
         }
     }
