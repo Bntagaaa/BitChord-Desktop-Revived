@@ -1,15 +1,24 @@
 package com.music.bitchord.desktop
 
 import com.sun.jna.Native
+import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
 import com.sun.jna.platform.win32.WinDef.RECT
 import com.sun.jna.platform.win32.WinUser.*
+import com.sun.jna.win32.StdCallLibrary
 import java.awt.Frame
 import java.awt.Window
 
 /** Switches the existing HWND to borderless fullscreen while retaining its native placement. */
 internal object DesktopWindowsFullscreen {
+    private interface DpiUser32 : StdCallLibrary {
+        fun SetThreadDpiAwarenessContext(context: Pointer): Pointer?
+    }
+
+    private val dpiUser32 by lazy { Native.load("user32", DpiUser32::class.java) }
+    private val perMonitorAware = Pointer.createConstant(-3L) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE
+
     private data class Saved(
         val window: Window,
         val frameStyle: Int,
@@ -31,12 +40,20 @@ internal object DesktopWindowsFullscreen {
         return runCatching {
             val api = User32.INSTANCE
             val hwnd = HWND(Native.getWindowPointer(window))
-            if (enabled) {
-                enter(api, hwnd, window)
-            } else {
-                val previous = checkNotNull(saved)
-                restore(api, hwnd, previous)
-                saved = null
+            // User32 can virtualize coordinates for the calling thread. Read and write
+            // physical pixels on both transitions, including when restoring a saved placement.
+            val previousContext = checkNotNull(dpiUser32.SetThreadDpiAwarenessContext(perMonitorAware)) {
+                "could not enter a per-monitor DPI context"
+            }
+            try {
+                if (enabled) {
+                    enter(api, hwnd, window)
+                } else {
+                    restore(api, hwnd, checkNotNull(saved))
+                    saved = null
+                }
+            } finally {
+                dpiUser32.SetThreadDpiAwarenessContext(previousContext)
             }
         }.onFailure { DesktopTrackLog.log("native fullscreen: ${it.message}") }.isSuccess
     }
