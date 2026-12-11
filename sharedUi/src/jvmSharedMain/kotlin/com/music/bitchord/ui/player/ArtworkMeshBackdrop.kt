@@ -17,8 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -147,6 +150,24 @@ fun rememberFullArtworkBlurImage(
  */
 private const val FULL_BLUR_CROSSFADE_MS = 500
 
+private val DesktopBackdropColorFilter by lazy {
+    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.20f) })
+}
+
+private fun DrawScope.drawDesktopBackdropDepthVignette() {
+    drawRect(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0f to Color.Transparent,
+                0.60f to Color.Black.copy(alpha = 0.10f),
+                1f to Color.Black.copy(alpha = 0.28f),
+            ),
+            center = Offset(size.width * 0.5f, size.height * 0.38f),
+            radius = maxOf(size.width, size.height) * 0.78f,
+        ),
+    )
+}
+
 private fun ImageBitmap.meanLuminance(): Float {
     val pixels = argbPixels()
     if (pixels.isEmpty()) return 0.3f
@@ -171,6 +192,8 @@ fun FullArtworkBlurBackdrop(
     image: ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
+    val desktop = PlayerPlatform.host.mobileTextChrome
+    val colorFilter = if (desktop) DesktopBackdropColorFilter else null
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     var shown by remember { mutableStateOf(image) }
@@ -216,6 +239,7 @@ fun FullArtworkBlurBackdrop(
                 painter = painter,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     scaleX = 1.08f
                     scaleY = 1.08f
@@ -228,6 +252,7 @@ fun FullArtworkBlurBackdrop(
                 painter = painter,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     scaleX = 1.08f
                     scaleY = 1.08f
@@ -239,9 +264,9 @@ fun FullArtworkBlurBackdrop(
         // Luminance-adaptive legibility scrim: preserves deep, rich color on dark sleeves
         // while keeping bright/high-key artwork from washing out white text or blended lyrics.
         Canvas(Modifier.fillMaxSize()) {
-            val topAlpha = 0.16f + 0.18f * lumaFactor
-            val midAlpha = 0.28f + 0.18f * lumaFactor
-            val botAlpha = 0.40f + 0.18f * lumaFactor
+            val topAlpha = if (desktop) 0.28f + 0.20f * lumaFactor else 0.16f + 0.18f * lumaFactor
+            val midAlpha = if (desktop) 0.42f + 0.20f * lumaFactor else 0.28f + 0.18f * lumaFactor
+            val botAlpha = if (desktop) 0.56f + 0.18f * lumaFactor else 0.40f + 0.18f * lumaFactor
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = topAlpha),
@@ -249,6 +274,9 @@ fun FullArtworkBlurBackdrop(
                     1f to Color.Black.copy(alpha = botAlpha),
                 ),
             )
+            if (desktop) {
+                drawDesktopBackdropDepthVignette()
+            }
         }
     }
 }
@@ -406,6 +434,8 @@ fun ArtworkMeshBackdrop(
      */
     flat: Boolean = false,
 ) {
+    val desktop = PlayerPlatform.host.mobileTextChrome
+    val colorFilter = if (desktop) DesktopBackdropColorFilter else null
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     // RenderEffect only; below API 31 `blur` is a no-op. It is not missed here —
@@ -460,10 +490,10 @@ fun ArtworkMeshBackdrop(
             .then(if (canBlur) Modifier.blur(blurRadius) else Modifier),
     ) {
         val seamY = seam.toPx().coerceIn(0f, size.height)
-        shown?.let { drawMesh(it, seamY, alpha = 1f, flat = flat) }
+        shown?.let { drawMesh(it, seamY, alpha = 1f, flat = flat, colorFilter = colorFilter) }
         // Read here rather than in composition: an Animatable read inside a
         // draw lambda invalidates the drawing and leaves composition out of it.
-        incoming?.let { drawMesh(it, seamY, alpha = fade.value, flat = flat) }
+        incoming?.let { drawMesh(it, seamY, alpha = fade.value, flat = flat, colorFilter = colorFilter) }
 
         if (flat) {
             // Starts above the seam, behind the part of the artwork that is
@@ -479,14 +509,25 @@ fun ArtworkMeshBackdrop(
         // more. The old backdrop needed a heavier one because it lightened
         // every colour it drew to a fixed band; these are the sleeve's own,
         // and a sleeve that ends dark should leave a dark screen.
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Black.copy(alpha = 0.32f),
-                    Color.Black.copy(alpha = 0.52f),
+        if (desktop) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.42f),
+                    0.50f to Color.Black.copy(alpha = 0.54f),
+                    1f to Color.Black.copy(alpha = 0.68f),
                 ),
-            ),
-        )
+            )
+            drawDesktopBackdropDepthVignette()
+        } else {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.32f),
+                        Color.Black.copy(alpha = 0.52f),
+                    ),
+                ),
+            )
+        }
     }
 }
 
@@ -495,7 +536,13 @@ fun ArtworkMeshBackdrop(
  * first row held from there up. Two draws of one small texture, both stretched
  * by the sampler.
  */
-private fun DrawScope.drawMesh(mesh: ArtworkMesh, seamY: Float, alpha: Float, flat: Boolean) {
+private fun DrawScope.drawMesh(
+    mesh: ArtworkMesh,
+    seamY: Float,
+    alpha: Float,
+    flat: Boolean,
+    colorFilter: ColorFilter? = null,
+) {
     if (alpha <= 0.001f) return
     val image = mesh.image
     val width = size.width.roundToInt()
@@ -505,7 +552,7 @@ private fun DrawScope.drawMesh(mesh: ArtworkMesh, seamY: Float, alpha: Float, fl
         // nothing is stretched down it. The edge row itself only shows behind
         // and just under the sleeve, where it lets each column's colour carry
         // on from the art, then gives way to that one colour.
-        drawRect(color = mesh.edge, alpha = alpha)
+        drawRect(color = mesh.edge, alpha = alpha, colorFilter = colorFilter)
         val band = (seamY + size.height * FLAT_BLEND_BELOW_SEAM).coerceAtMost(size.height)
         drawImage(
             image = image,
@@ -514,6 +561,7 @@ private fun DrawScope.drawMesh(mesh: ArtworkMesh, seamY: Float, alpha: Float, fl
             dstOffset = IntOffset.Zero,
             dstSize = IntSize(width, band.roundToInt()),
             alpha = alpha,
+            colorFilter = colorFilter,
             filterQuality = FilterQuality.Low,
         )
         val from = (seamY * FLAT_DARKEN_START).coerceAtMost(band)
@@ -535,6 +583,7 @@ private fun DrawScope.drawMesh(mesh: ArtworkMesh, seamY: Float, alpha: Float, fl
             dstOffset = IntOffset.Zero,
             dstSize = IntSize(width, seamY.roundToInt()),
             alpha = alpha,
+            colorFilter = colorFilter,
             filterQuality = FilterQuality.Low,
         )
     }
@@ -547,6 +596,7 @@ private fun DrawScope.drawMesh(mesh: ArtworkMesh, seamY: Float, alpha: Float, fl
         dstOffset = IntOffset(0, seamY.roundToInt()),
         dstSize = IntSize(width, (size.height - seamY).roundToInt()),
         alpha = alpha,
+        colorFilter = colorFilter,
         filterQuality = FilterQuality.Low,
     )
 }

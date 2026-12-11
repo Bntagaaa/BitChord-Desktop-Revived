@@ -394,8 +394,15 @@ internal fun landscapeArtistTextStyle(
     mobilePortrait: TextStyle,
     compactLandscape: TextStyle,
     desktopPlayer: Boolean,
-): TextStyle = (if (desktopPlayer) mobilePortrait else compactLandscape)
-    .copy(fontWeight = FontWeight.W500)
+): TextStyle = if (desktopPlayer) {
+    compactLandscape.copy(
+        fontSize = 15.sp,
+        fontWeight = FontWeight.W400,
+        letterSpacing = 0.1.sp,
+    )
+} else {
+    compactLandscape.copy(fontWeight = FontWeight.W500)
+}
 
 @Composable
 internal fun LandscapeCredits(
@@ -433,12 +440,21 @@ private fun LandscapeCreditsText(
     marqueeEnabled: Boolean,
     marqueePaused: Boolean,
 ) {
+    val desktop = PlayerPlatform.host.mobileTextChrome
     Column {
         var titleOverflowing by remember(song.videoId) { mutableStateOf(false) }
-        val artistColor = playerSecondaryColor(0.55f)
+        val artistColor = playerSecondaryColor(if (desktop) 0.50f else 0.55f)
         MarqueeText(
             text = song.title,
-            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 0.3.sp),
+            style = if (desktop) {
+                MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.W600,
+                    letterSpacing = 0.sp,
+                )
+            } else {
+                MaterialTheme.typography.titleLarge.copy(letterSpacing = 0.3.sp)
+            },
             color = Color.White,
             enabled = marqueeEnabled,
             paused = marqueePaused,
@@ -446,7 +462,7 @@ private fun LandscapeCreditsText(
             trailing = if (song.isExplicit == true) ({ ExplicitBadge(artistColor) }) else null,
             modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(if (desktop) 2.dp else 4.dp))
         ArtistCreditsMarquee(
             text = song.artist,
             credits = remember(song.artist, song.artists, song.artistId) {
@@ -455,13 +471,16 @@ private fun LandscapeCreditsText(
             style = landscapeArtistTextStyle(
                 mobilePortrait = MaterialTheme.typography.titleLarge,
                 compactLandscape = MaterialTheme.typography.titleMedium,
-                desktopPlayer = PlayerPlatform.host.mobileTextChrome,
-            ).copy(letterSpacing = 0.25.sp),
+                desktopPlayer = desktop,
+            ).let { if (desktop) it else it.copy(letterSpacing = 0.25.sp) },
             color = artistColor,
             enabled = marqueeEnabled,
             paused = marqueePaused,
             startDelayMillis = if (titleOverflowing) MARQUEE_ARTIST_STAGGER_MS else 0L,
             onOpenArtist = onOpenArtist,
+            albumName = if (desktop) song.albumName?.takeIf { it.isNotBlank() } else null,
+            albumId = song.albumId,
+            onOpenAlbum = onOpenAlbum,
         )
     }
 }

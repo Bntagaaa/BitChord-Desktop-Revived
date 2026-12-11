@@ -236,6 +236,7 @@ internal fun CenteredLandscapePlayerColumns(
         val maxArtPx = CENTERED_MAX_ART_SIZE.roundToPx()
         val minControlsWidthPx = CENTERED_MIN_CONTROLS_WIDTH.roundToPx()
 
+        val desktopGlass = PlayerPlatform.host.mobileTextChrome
         val bottomLeft = subcompose(CenteredSlot.BottomLeft) {
             Box(Modifier.testTag("centered-bottom-left")) {
                 if (lyricsEnabled) {
@@ -247,6 +248,7 @@ internal fun CenteredLandscapePlayerColumns(
                         onClick = onToggleLyrics,
                         highlighted = pane == PlayerPane.Lyrics,
                         vibrant = true,
+                        glass = desktopGlass,
                     )
                 }
             }
@@ -266,9 +268,10 @@ internal fun CenteredLandscapePlayerColumns(
                         highlighted = pane == PlayerPane.Queue,
                         haptic = if (pane == PlayerPane.Queue) Haptic.Tap else Haptic.Expand,
                         vibrant = true,
+                        glass = desktopGlass,
                     )
                 }
-                AirPlayOutputButton(onOutput = onOpenOutput)
+                AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass)
                 if (volume != null) {
                     val muted = volumeLevel() <= 0f
                     BottomGlyph(
@@ -277,6 +280,7 @@ internal fun CenteredLandscapePlayerColumns(
                         onClick = { volumeOpen = !volumeOpen },
                         highlighted = volumeOpen,
                         vibrant = true,
+                        glass = desktopGlass,
                     )
                 }
             }

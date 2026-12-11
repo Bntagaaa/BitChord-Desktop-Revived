@@ -360,6 +360,7 @@ internal fun CenteredMusicVideoLayout(
                 }
             }.firstOrNull()?.measure(Constraints.fixed(width, height))
 
+            val desktopGlass = PlayerPlatform.host.mobileTextChrome
             val bottomLeft = subcompose(CenteredVideoSlot.BottomLeft) {
                 Box(
                     Modifier
@@ -374,6 +375,7 @@ internal fun CenteredMusicVideoLayout(
                         onClick = onToggleLyrics,
                         highlighted = pane == PlayerPane.Lyrics,
                         vibrant = true,
+                        glass = desktopGlass,
                     )
                 }
             }.single().measure(Constraints(maxWidth = width / 2, maxHeight = height))
@@ -386,7 +388,7 @@ internal fun CenteredMusicVideoLayout(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AirPlayOutputButton(onOutput = onOpenOutput)
+                    AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass)
                     if (volume != null) {
                         val muted = volumeLevel() <= 0f
                         BottomGlyph(
@@ -395,6 +397,7 @@ internal fun CenteredMusicVideoLayout(
                             onClick = { volumeOpen = !volumeOpen },
                             highlighted = volumeOpen,
                             vibrant = true,
+                            glass = desktopGlass,
                         )
                     }
                     BottomGlyph(
@@ -404,6 +407,7 @@ internal fun CenteredMusicVideoLayout(
                         highlighted = pane == PlayerPane.Queue,
                         haptic = if (pane == PlayerPane.Queue) Haptic.Tap else Haptic.Expand,
                         vibrant = true,
+                        glass = desktopGlass,
                     )
                 }
             }.single().measure(Constraints(maxWidth = width / 2, maxHeight = height))
