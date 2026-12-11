@@ -716,13 +716,19 @@ fun CompactTrackRow(
             }
         }
         if (showDivider) {
-            HorizontalDivider(
-                modifier = if (desktop) Modifier.padding(start = artSize + 10.dp) else Modifier,
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-            )
+            CompactTrackDivider(if (desktop) Modifier.padding(start = artSize + 10.dp) else Modifier)
         }
     }
+}
+
+/** The subtle separator used between compact Home and desktop playlist tracks. */
+@Composable
+fun CompactTrackDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier,
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+    )
 }
 
 /**
