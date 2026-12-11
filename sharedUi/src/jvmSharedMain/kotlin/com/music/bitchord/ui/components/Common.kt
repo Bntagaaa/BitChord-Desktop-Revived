@@ -137,6 +137,9 @@ val DESKTOP_SHELF_SPACING = 20.dp
 /** Desktop vertical spacing below each Home/Explore shelf. */
 val DESKTOP_SECTION_BOTTOM_PADDING = 36.dp
 
+val DESKTOP_SECTION_HEADER_TOP_PADDING = 6.dp
+val DESKTOP_SECTION_HEADER_BOTTOM_PADDING = 14.dp
+
 /** Artwork hover treatment shared by song rows and square music cards. */
 enum class ArtworkHoverMode {
     DARKEN_ONLY,
