@@ -7,6 +7,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
@@ -44,6 +48,7 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.graphics.toImageBitmap
 import com.music.bitchord.ui.player.FullArtworkBlurBackdrop
+import com.music.bitchord.ui.player.playerGlassCircle
 import com.music.bitchord.ui.player.rememberFloatingLyricsClock
 import com.music.bitchord.ui.player.rememberFullArtworkBlurImage
 import kotlinx.coroutines.Dispatchers
@@ -294,11 +299,37 @@ internal fun DesktopPipLauncher(
     enabled: Boolean = true,
     tint: Color = DesktopSecondary,
     iconSize: Dp = 18.dp,
+    glass: Boolean = false,
 ) {
     TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text("Picture in picture") } }, state = rememberTooltipState(), focusable = false) {
-        DesktopToolbarButton(onClick, enabled, size = 32.dp) {
-            Icon(DesktopIcons.Window.PictureInPicture, "Picture in picture", tint = tint, modifier = Modifier.size(iconSize))
+        if (glass) {
+            val interactionSource = remember { MutableInteractionSource() }
+            val hovered by interactionSource.collectIsHoveredAsState()
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .playerGlassCircle(hovered = hovered)
+                    .hoverable(interactionSource, enabled = enabled)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        onClick = onClick,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    DesktopIcons.Window.PictureInPicture,
+                    "Picture in picture",
+                    tint = tint.copy(alpha = if (hovered) 0.98f else 0.90f),
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        } else {
+            DesktopToolbarButton(onClick, enabled, size = 32.dp) {
+                Icon(DesktopIcons.Window.PictureInPicture, "Picture in picture", tint = tint, modifier = Modifier.size(iconSize))
+            }
         }
     }
 }

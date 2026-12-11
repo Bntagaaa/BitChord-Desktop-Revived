@@ -13,7 +13,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.player.LocalCenteredLyrics
 import com.music.bitchord.ui.player.LocalPlayerSheetChromeVisibility
 import com.music.bitchord.ui.player.LocalPlayerSheetTopEndInset
+import com.music.bitchord.ui.player.playerGlassCircle
 import kotlinx.coroutines.launch
 
 /** Interpolated smooth sheet curves for the floating-player open/close transition. */
@@ -143,7 +147,7 @@ internal fun DesktopPlayerSheet(
             isFullscreen = fullscreen,
             uiScalePercent = uiScalePercent,
         )
-        val topEndChromeInset = 8.dp + captionInsetEnd + (if (onOpenPip != null) 32.dp else 0.dp) + 32.dp + 8.dp
+        val topEndChromeInset = 14.dp + captionInsetEnd + (if (onOpenPip != null) 34.dp + 8.dp else 0.dp) + 34.dp + 8.dp
         val chromeAlpha by animateFloatAsState(
             targetValue = if (chromeVisible) 1f else 0f,
             animationSpec = tween(if (chromeVisible) 180 else 280),
@@ -161,33 +165,60 @@ internal fun DesktopPlayerSheet(
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp)
+                        .padding(14.dp)
                         .graphicsLayer { alpha = chromeAlpha }
                         .registerTitleBarInteractive("player_sheet_dismiss"),
                 ) {
-                    DesktopToolbarButton(onClick = onDismiss, size = 32.dp) {
+                    val dismissInteraction = remember { MutableInteractionSource() }
+                    val dismissHovered by dismissInteraction.collectIsHoveredAsState()
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .playerGlassCircle(hovered = dismissHovered)
+                            .hoverable(dismissInteraction)
+                            .clickable(
+                                interactionSource = dismissInteraction,
+                                indication = null,
+                                onClick = onDismiss,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             DesktopIcons.Window.ExpandMore,
                             "Minimize player",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            tint = Color.White.copy(alpha = if (dismissHovered) 0.98f else 0.90f),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
                 Row(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, bottom = 8.dp, start = 8.dp, end = 8.dp + captionInsetEnd)
+                        .padding(top = 14.dp, bottom = 8.dp, start = 8.dp, end = 14.dp + captionInsetEnd)
                         .graphicsLayer { alpha = chromeAlpha }
                         .registerTitleBarInteractive("player_sheet_actions"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (onOpenPip != null) DesktopPipLauncher(onOpenPip, tint = Color.White)
-                    DesktopToolbarButton(onClick = { DesktopWindowMode.toggle() }, size = 32.dp) {
+                    if (onOpenPip != null) DesktopPipLauncher(onOpenPip, tint = Color.White, iconSize = 18.dp, glass = true)
+                    val fsInteraction = remember { MutableInteractionSource() }
+                    val fsHovered by fsInteraction.collectIsHoveredAsState()
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .playerGlassCircle(hovered = fsHovered)
+                            .hoverable(fsInteraction)
+                            .clickable(
+                                interactionSource = fsInteraction,
+                                indication = null,
+                                onClick = { DesktopWindowMode.toggle() },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             if (fullscreen) DesktopIcons.Window.ExitFullscreen else DesktopIcons.Window.Fullscreen,
                             "Toggle fullscreen",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            tint = Color.White.copy(alpha = if (fsHovered) 0.98f else 0.90f),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }

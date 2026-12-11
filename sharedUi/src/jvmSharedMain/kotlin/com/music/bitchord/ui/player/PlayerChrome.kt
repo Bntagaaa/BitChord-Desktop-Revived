@@ -1,11 +1,19 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -161,3 +169,38 @@ internal fun Modifier.vibrantDiscChrome(enabled: Boolean): Modifier =
             drawLayer(dodge)
         }
     }
+
+/**
+ * Uniform circular frosted-glass container for desktop player utility buttons
+ * (top sheet actions, star/more actions, and bottom corner glyphs).
+ */
+@Composable
+fun Modifier.playerGlassCircle(
+    hovered: Boolean = false,
+    active: Boolean = false,
+): Modifier {
+    val hoverT by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 140),
+        label = "playerGlassHover",
+    )
+    val activeT by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "playerGlassActive",
+    )
+    val fillBrush = Brush.verticalGradient(
+        0.0f to Color.White.copy(alpha = 0.13f + 0.07f * hoverT + 0.11f * activeT),
+        1.0f to Color.White.copy(alpha = 0.06f + 0.05f * hoverT + 0.08f * activeT),
+    )
+    val rimBrush = Brush.verticalGradient(
+        0.0f to Color.White.copy(alpha = 0.26f + 0.08f * hoverT + 0.12f * activeT),
+        0.5f to Color.White.copy(alpha = 0.12f + 0.06f * hoverT + 0.08f * activeT),
+        1.0f to Color.White.copy(alpha = 0.18f + 0.06f * hoverT + 0.08f * activeT),
+    )
+    return this
+        .clip(CircleShape)
+        .background(Color.Black.copy(alpha = 0.16f - 0.04f * activeT))
+        .background(fillBrush)
+        .border(1.dp, rimBrush, CircleShape)
+}

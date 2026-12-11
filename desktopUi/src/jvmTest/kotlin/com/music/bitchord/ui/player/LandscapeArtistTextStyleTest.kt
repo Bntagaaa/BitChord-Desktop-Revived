@@ -22,12 +22,12 @@ class LandscapeArtistTextStyleTest {
     )
 
     @Test
-    fun `desktop artist uses mobile portrait size and regular mapped cut`() {
+    fun `desktop artist uses slimmer 15sp regular cut`() {
         val style = landscapeArtistTextStyle(portrait, landscape, desktopPlayer = true)
-        assertEquals(20.sp, style.fontSize)
-        assertEquals(FontWeight.W500, style.fontWeight)
-        assertEquals(portrait.fontFamily, style.fontFamily)
-        assertEquals(portrait.letterSpacing, style.letterSpacing)
+        assertEquals(15.sp, style.fontSize)
+        assertEquals(FontWeight.W400, style.fontWeight)
+        assertEquals(landscape.fontFamily, style.fontFamily)
+        assertEquals(0.1.sp, style.letterSpacing)
     }
 
     @Test

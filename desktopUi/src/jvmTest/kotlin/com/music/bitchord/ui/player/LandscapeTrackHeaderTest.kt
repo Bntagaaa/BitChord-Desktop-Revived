@@ -24,13 +24,16 @@ import kotlin.test.assertTrue
  * PlayerHost interaction is unexpected and should fail rather than silently
  * making the test behave differently from the real player.
  */
-private fun withLandscapeTestHost(block: () -> Unit) {
+private fun withLandscapeTestHost(
+    mobileTextChrome: Boolean = false,
+    block: () -> Unit,
+) {
     val host = Proxy.newProxyInstance(
         PlayerHost::class.java.classLoader,
         arrayOf(PlayerHost::class.java),
     ) { _, method, _ ->
         when (method.name) {
-            "getMobileTextChrome" -> false
+            "getMobileTextChrome" -> mobileTextChrome
             else -> error("Unexpected PlayerHost access in landscape test: ${method.name}")
         }
     } as PlayerHost
@@ -115,5 +118,42 @@ class LandscapeTrackHeaderTest {
             runOnIdle { local.value = true }
             onNodeWithContentDescription("Like").assertExists()
             onNodeWithContentDescription("More").assertExists()
+        } }
+
+    @Test fun desktopShowsArtistAndClickableAlbumName() =
+        withLandscapeTestHost(mobileTextChrome = true) { runDesktopComposeUiTest(width = 720, height = 240) {
+            var openedAlbum: String? = null
+            var openedArtist: Pair<String?, String>? = null
+            setContent {
+                MaterialTheme {
+                    Column(Modifier.width(640.dp)) {
+                        LandscapeTrackHeader(
+                            compact = false,
+                            song = Song(
+                                videoId = "song-1",
+                                title = "Tsunami",
+                                artist = "NIKI",
+                                thumbnailUrl = null,
+                                artistId = "artist-1",
+                                albumId = "album-1",
+                                albumName = "Buzz",
+                            ),
+                            caption = null,
+                            onOpenCaption = {},
+                            onOpenAlbum = { openedAlbum = it },
+                            onOpenArtist = { id, name -> openedArtist = id to name },
+                            active = true,
+                            reduceMotion = true,
+                            actions = {},
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithText("NIKI").assertExists().performClick()
+            assertEquals("artist-1" to "NIKI", openedArtist)
+            onNodeWithText(" • ").assertExists()
+            onNodeWithText("Buzz").assertExists().performClick()
+            assertEquals("album-1", openedAlbum)
         } }
 }
