@@ -20,6 +20,10 @@ import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.desktopVideoCardWidth
+import com.music.bitchord.ui.components.LocalShelfCollectionPlayback
+import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.shelfCollectionPlay
+import com.music.bitchord.ui.components.contextClick
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -610,6 +614,7 @@ internal fun BitChordDesktopApp(
     var topPicksCacheFresh by remember { mutableStateOf(false) }
     var showMoodGrid by remember { mutableStateOf(false) }
     var stationJob by remember { mutableStateOf<Job?>(null) }
+    var shelfPlaybackJob by remember { mutableStateOf<Job?>(null) }
     var homeState by remember { mutableStateOf<UiState<List<HomeShelf>>>(UiState.Loading) }
     // The home feed is paged: `FEmusic_home` answers with a couple of shelves and a token, and
     // everything else arrives by following it.
@@ -2647,6 +2652,25 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    fun playShelfCollection(item: ShelfItem) {
+        val id = item.browseId ?: return
+        val fallback = BrowseItem(id, item.title, item.subtitle, item.thumbnailUrl, browseTypeOf(id))
+        val previousQueue = liveQueue
+        shelfPlaybackJob?.cancel()
+        shelfPlaybackJob = scope.launch {
+            val collection = openedCollection?.takeIf { it.browseId == id && !it.loading }
+                ?: DesktopSearchClient.browse(id, fallback).getOrNull()
+                ?: DesktopPlaylistDownloads.recordOf(id)?.toCollection()
+            // A queued action that finished resolving after another play must not take over.
+            if (liveQueue != previousQueue) return@launch
+            if (collection == null || collection.songs.isEmpty()) {
+                DesktopPlayerHost.showMessage("Could not play ${item.title}")
+            } else {
+                playSpotifyOrYoutubeSongs(collection.songs, source = collectionSource(collection))
+            }
+        }
+    }
+
     fun openMenu(song: Song) = pageMenu(song)
 
     /** What the phone records for a search hit: the thing picked, not the words typed to find it. */
@@ -4202,6 +4226,7 @@ internal fun BitChordDesktopApp(
             LocalContentColor provides DesktopForeground,
             LocalNowPlaying provides selectedSong,
             LocalDesktopCompactHeadings provides true,
+            LocalShelfCollectionPlayback provides ::playShelfCollection,
             LocalDesktopSmoothScrollEnabled provides !DesktopAppearanceSettings.reduceAnimation.value,
             LocalDesktopShortcutTextFocus provides { shortcutEditorFocused = it },
             LocalDesktopShortcutModalVisible provides {
@@ -7712,7 +7737,7 @@ private fun DesktopArtistPage(
                                 shelves.forEach { shelf ->
                                     item(key = "artist-shelf-${shelf.title}") {
                                         Box(Modifier.padding(top = 18.dp)) {
-                                            DesktopShelf(shelf, onItemClick = onShelfItemClick)
+                                            DesktopShelf(shelf, onItemClick = onShelfItemClick, onOpenMenu = onOpenMenu)
                                         }
                                     }
                                 }
@@ -10038,6 +10063,7 @@ private fun DesktopShelf(
     shelf: HomeShelf,
     onItemClick: (ShelfItem, String?) -> Unit,
     gutter: Dp = DesktopPageGutter,
+    onOpenMenu: ((Song) -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
         SectionTitle(shelf.title, shelf.subtitle, gutter)
@@ -10047,7 +10073,10 @@ private fun DesktopShelf(
             DesktopScrollableRow(gutter = gutter, spacing = DESKTOP_SHELF_SPACING) {
                 items(shelf.items, key = { it.videoId ?: it.browseId ?: it.title }) { item ->
                     val cardWidth = if (item.isVideo && !DesktopContentPreferences.squareVideos) videoWidth else squareWidth
-                    DesktopShelfCard(item, cardWidth = cardWidth) { onItemClick(it, shelf.title) }
+                    val more = onOpenMenu?.takeIf { item.videoId != null }?.let { menu ->
+                        { menu(item.toSong()) }
+                    }
+                    DesktopShelfCard(item, cardWidth = cardWidth, onMore = more) { onItemClick(it, shelf.title) }
                 }
             }
         }
@@ -10188,36 +10217,25 @@ internal fun BoxScope.DesktopShelfArrow(
 internal fun DesktopShelfCard(
     item: ShelfItem,
     cardWidth: Dp? = null,
+    onMore: (() -> Unit)? = null,
     onClick: (ShelfItem) -> Unit,
 ) {
     val width = cardWidth ?: if (item.isVideo && !DesktopContentPreferences.squareVideos) 252.dp else 184.dp
     val shape = RoundedCornerShape(10.dp)
-    val artworkHoverInteraction = remember { MutableInteractionSource() }
-    val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
-    Column(
-        Modifier
-            .width(width)
-            .hoverable(artworkHoverInteraction)
-            .clickable(
-                interactionSource = artworkHoverInteraction,
-                indication = null,
-                onClick = { onClick(item) },
-            ),
-    ) {
-        Box(
-            Modifier
-                .width(width).aspectRatio(if (item.isVideo && !DesktopContentPreferences.squareVideos) 16f / 9f else 1f)
+    val open = { onClick(item) }
+    Column(Modifier.width(width).desktopNoHoverClickable(hoverHighlight = false, onClick = open).contextClick(onMore)) {
+        ShelfArtwork(
+            modifier = Modifier.width(width)
+                .aspectRatio(if (item.isVideo && !DesktopContentPreferences.squareVideos) 16f / 9f else 1f)
                 .testTag("shelf-art-${item.videoId ?: item.browseId}")
-                .clip(shape)
-                .background(DesktopGlass)
+                .background(DesktopGlass, shape)
                 .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape),
+            shape = shape,
+            onPlay = shelfCollectionPlay(item, open),
+            onMore = onMore,
+            onOpen = open.takeIf { item.browseId != null },
         ) {
-            DesktopArtwork(
-                item.thumbnailUrl,
-                Modifier.fillMaxSize(),
-                hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                hovered = artworkHovered,
-            )
+            DesktopArtwork(item.thumbnailUrl, Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(8.dp))
         Text(

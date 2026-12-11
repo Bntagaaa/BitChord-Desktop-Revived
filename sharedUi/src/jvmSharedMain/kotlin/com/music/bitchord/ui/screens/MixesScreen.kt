@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,6 +38,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.RetryableAsyncImage
+import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.shelfCollectionPlay
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.KeyedMix
@@ -234,15 +237,13 @@ private fun StationTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(TILE_CORNER)
-    Box(
-        modifier = modifier
-            .aspectRatio(1f)
-            .clip(shape)
-            .thumbnailBorder(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
-            .contextClick(onLongPress),
-    ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val tileModifier = modifier.aspectRatio(1f)
+        .thumbnailBorder(shape)
+        .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+        .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverShape = shape, hoverHighlight = !desktop)
+        .contextClick(onLongPress)
+    val artwork: @Composable BoxScope.() -> Unit = {
         RetryableAsyncImage(
             url = item.thumbnailUrl.artworkAt(TILE_BLUR_ART_PX),
             fallbackUrl = item.thumbnailUrl,
@@ -295,6 +296,11 @@ private fun StationTile(
             )
         }
     }
+    if (desktop) {
+        ShelfArtwork(tileModifier, shape, shelfCollectionPlay(item, onClick), onLongPress, onClick, artwork)
+    } else {
+        Box(tileModifier.clip(shape), content = artwork)
+    }
 }
 
 /**
@@ -345,24 +351,30 @@ private fun FeatureCard(
 ) {
     val palette = rememberArtworkPalette(item.thumbnailUrl, artPx = HEADER_ART_PX)
     val shape = RoundedCornerShape(FEATURE_CORNER)
+    val desktop = LocalDesktopCompactHeadings.current
     Column(
         modifier = modifier
             .clip(shape)
             .thumbnailBorder(shape)
             .background(palette.wash)
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = !desktop)
             .contextClick(onLongPress),
     ) {
-        RetryableAsyncImage(
-            url = item.thumbnailUrl.artworkAt(HEADER_ART_PX),
-            fallbackUrl = item.thumbnailUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
+        val artwork: @Composable BoxScope.() -> Unit = {
+            RetryableAsyncImage(
+                url = item.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                fallbackUrl = item.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        }
+        val coverModifier = Modifier.fillMaxWidth().aspectRatio(1f)
+        if (desktop) {
+            ShelfArtwork(coverModifier, shape, shelfCollectionPlay(item, onClick), onLongPress, onClick, artwork)
+        } else {
+            Box(coverModifier, content = artwork)
+        }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
                 text = item.title,

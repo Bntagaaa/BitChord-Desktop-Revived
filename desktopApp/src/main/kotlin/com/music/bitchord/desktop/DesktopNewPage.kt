@@ -3,9 +3,7 @@ package com.music.bitchord.desktop
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,8 +42,9 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
-import com.music.bitchord.ui.components.ArtworkHover
-import com.music.bitchord.ui.components.ArtworkHoverMode
+import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.shelfCollectionPlay
+import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
@@ -267,24 +265,24 @@ private fun NewAlbumShelf(
                     items = shelf.items,
                     key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
                 ) { item ->
-                    val hoverInteraction = remember { MutableInteractionSource() }
-                    val hovered by hoverInteraction.collectIsHoveredAsState()
+                    val open = { onItemClick(item, shelf.title) }
+                    val more = onItemLongPress?.takeIf { item.videoId != null }?.let { callback -> { callback(item) } }
                     Column(
-                        modifier = Modifier
-                            .width(cardWidth)
-                            .hoverable(hoverInteraction)
+                        modifier = Modifier.width(cardWidth)
                             .combinedClickable(
-                                interactionSource = hoverInteraction,
+                                interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { onItemClick(item, shelf.title) },
-                                onLongClick = { onItemLongPress?.invoke(item) },
-                            ),
+                                onClick = open,
+                                onLongClick = more,
+                            )
+                            .contextClick(more),
                     ) {
-                        ArtworkHover(
+                        ShelfArtwork(
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                             shape = RoundedCornerShape(10.dp),
-                            mode = ArtworkHoverMode.DARKEN_ONLY,
-                            hovered = hovered,
+                            onPlay = shelfCollectionPlay(item, open),
+                            onMore = more,
+                            onOpen = open.takeIf { item.browseId != null },
                         ) {
                             AsyncImage(
                                 model = item.thumbnailUrl,
@@ -392,24 +390,24 @@ private fun NewVideoShelf(
                     items = shelf.items,
                     key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
                 ) { item ->
-                    val hoverInteraction = remember { MutableInteractionSource() }
-                    val hovered by hoverInteraction.collectIsHoveredAsState()
+                    val open = { onItemClick(item, shelf.title) }
+                    val more = onItemLongPress?.takeIf { item.videoId != null }?.let { callback -> { callback(item) } }
                     Column(
-                        modifier = Modifier
-                            .width(cardWidth)
-                            .hoverable(hoverInteraction)
+                        modifier = Modifier.width(cardWidth)
                             .combinedClickable(
-                                interactionSource = hoverInteraction,
+                                interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { onItemClick(item, shelf.title) },
-                                onLongClick = { onItemLongPress?.invoke(item) },
-                            ),
+                                onClick = open,
+                                onLongClick = more,
+                            )
+                            .contextClick(more),
                     ) {
-                        ArtworkHover(
+                        ShelfArtwork(
                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                             shape = RoundedCornerShape(10.dp),
-                            mode = ArtworkHoverMode.DARKEN_ONLY,
-                            hovered = hovered,
+                            onPlay = shelfCollectionPlay(item, open),
+                            onMore = more,
+                            onOpen = open.takeIf { item.browseId != null },
                         ) {
                             AsyncImage(
                                 model = item.thumbnailUrl,

@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,6 +63,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
+import com.music.bitchord.ui.components.ShelfArtwork
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -1599,25 +1601,26 @@ private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, 
     val desktop = LocalDesktopCompactHeadings.current
     val shape = RoundedCornerShape(if (desktop) 10.dp else 12.dp)
     val title = stringResource(mood.titleRes())
-    Column(modifier.clickable { onClick(mood, title) }) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .thumbnailBorder(shape),
-        ) {
-            MoodArt(mood, mood.style(), Modifier.fillMaxSize(), square = true)
-            Icon(
-                painter = painterResource(Res.drawable.ic_logo),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 8.dp)
-                    .height(11.dp)
-                    .aspectRatio(730f / 484f),
-            )
+    val open = { onClick(mood, title) }
+    val artwork: @Composable BoxScope.() -> Unit = {
+        MoodArt(mood, mood.style(), Modifier.fillMaxSize(), square = true)
+        Icon(
+            painter = painterResource(Res.drawable.ic_logo),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 8.dp, end = 8.dp)
+                .height(11.dp)
+                .aspectRatio(730f / 484f),
+        )
+    }
+    Column(modifier.clickable(indication = null, interactionSource = null, onClick = open)) {
+        val cover = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(shape)
+        if (desktop) {
+            ShelfArtwork(cover, shape, open, content = artwork)
+        } else {
+            Box(cover.clip(shape), content = artwork)
         }
         Spacer(Modifier.height(if (desktop) 8.dp else 10.dp))
         Text(
