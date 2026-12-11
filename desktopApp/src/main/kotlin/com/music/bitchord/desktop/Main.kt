@@ -146,13 +146,10 @@ private fun desktopMain(
         if (DesktopWindowVisibility.onCloseRequest()) exitApplication()
     }
     val closeWindow: () -> Unit = {
-        val openPipOnClose = DesktopWindowVisibility.keepRunningWhenClosed &&
-            DesktopPipSettings.state.value.onClose && pipHost.session != null
-        if (!openPipOnClose || !pipHost.controller.show(onFailed = {
-                if (DesktopWindowVisibility.keepRunningWhenClosed) finishClose()
-            })) {
-            finishClose()
-        }
+        DesktopWindowVisibility.closeWithOptionalPip(
+            pipHost.controller.takeIf { pipHost.session != null },
+            ::finishClose,
+        )
     }
     LaunchedEffect(visible, state.isMinimized) {
         if (!visible || state.isMinimized) {

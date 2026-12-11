@@ -68,6 +68,16 @@ internal object DesktopWindowVisibility {
         _raiseRequest.value = _raiseRequest.value + 1L
     }
 
+    fun closeWithOptionalPip(controller: DesktopPipController?, finishClose: () -> Unit) {
+        if (controller != null && keepRunningWhenClosed && DesktopPipSettings.state.value.onClose) {
+            val opening = controller.show(onFailed = {
+                if (keepRunningWhenClosed) finishClose()
+            })
+            if (opening) return
+        }
+        finishClose()
+    }
+
     /**
      * Handles the window's close request.
      * @return true when the caller should end the application.

@@ -271,7 +271,6 @@ class DesktopPipNativeTest {
         val artwork=DesktopPipUiTest.fixtureArtwork()
         val before=DesktopPipSettings.state.value
         val oldTray=DesktopWindowVisibility.keepRunningWhenClosed
-        val oldClose=DesktopWindowVisibility.onClosedToTray
         var hidden=0; var restored=0; var failure:Throwable?=null
         val controller=DesktopPipController({true},{hidden++},{restored++},{true})
         val model=DesktopPipState(Song("native","Keep the music close","BitChord · Floating session",artwork.toURI().toString()),
@@ -308,10 +307,16 @@ class DesktopPipNativeTest {
                         controller.restore()
                         await("restore disposes floating peer") { peers().isEmpty() }
                         assertEquals(1,restored)
-                        DesktopWindowVisibility.keepRunningWhenClosed=true
-                        DesktopWindowVisibility.onClosedToTray={controller.show()}
-                        assertFalse(DesktopWindowVisibility.onCloseRequest())
-                        await("close-to-tray opens floating player") { peers().size==1 && peers()[0].isShowing }
+                        DesktopWindowVisibility.keepRunningWhenClosed = true
+                        DesktopPipSettings.update { it.copy(onClose = true) }
+                        val previousHides = hidden
+                        var closedToTray = false
+                        DesktopWindowVisibility.closeWithOptionalPip(controller) { closedToTray = true }
+                        assertEquals(previousHides, hidden, "Close waits for the new PiP window")
+                        await("close hands off to the floating player") {
+                            peers().singleOrNull()?.isShowing == true && hidden == previousHides + 1
+                        }
+                        assertFalse(closedToTray)
                         peers().single().dispatchEvent(WindowEvent(peers().single(),WindowEvent.WINDOW_CLOSING))
                         await("native close") { peers().isEmpty() && !controller.open.value }
                         controller.show()
@@ -326,7 +331,6 @@ class DesktopPipNativeTest {
             failure?.let { throw it }
         } finally {
             DesktopWindowVisibility.keepRunningWhenClosed=oldTray
-            DesktopWindowVisibility.onClosedToTray=oldClose
             DesktopWindowVisibility.show()
             DesktopPipSettings.update { before };DesktopPipSettings.flush()
             artwork.delete()
