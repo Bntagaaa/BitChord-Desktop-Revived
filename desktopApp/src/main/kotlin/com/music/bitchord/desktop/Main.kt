@@ -131,15 +131,27 @@ private fun desktopMain(
         width = openingBounds.width.dp,
         height = openingBounds.height.dp,
     )
-    val pipHost = remember { DesktopPipHost() }
     val appIcon by DesktopAppIconSettings.selected.collectAsState()
     var mainWindow by remember { mutableStateOf<ComposeWindow?>(null) }
-    val closeWindow: () -> Unit = remember {
-        {
-            // AWT can resize an exclusive fullscreen window as part of dispose().
-            // Hide the peer before either disposing it or restoring it for the tray.
-            mainWindow?.isVisible = false
-            if (DesktopWindowVisibility.onCloseRequest()) exitApplication()
+    // AWT can resize an exclusive fullscreen window while restoring or disposing it.
+    fun hideMainPeer() { mainWindow?.isVisible = false }
+    val pipHost = remember {
+        DesktopPipHost(DesktopPipController(hideMain = {
+            hideMainPeer()
+            DesktopWindowVisibility.hideForPip()
+        }))
+    }
+    fun finishClose() {
+        hideMainPeer()
+        if (DesktopWindowVisibility.onCloseRequest()) exitApplication()
+    }
+    val closeWindow: () -> Unit = {
+        val openPipOnClose = DesktopWindowVisibility.keepRunningWhenClosed &&
+            DesktopPipSettings.state.value.onClose && pipHost.session != null
+        if (!openPipOnClose || !pipHost.controller.show(onFailed = {
+                if (DesktopWindowVisibility.keepRunningWhenClosed) finishClose()
+            })) {
+            finishClose()
         }
     }
     LaunchedEffect(visible, state.isMinimized) {

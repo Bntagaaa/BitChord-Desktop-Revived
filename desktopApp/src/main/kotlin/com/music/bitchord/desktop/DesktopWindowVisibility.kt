@@ -42,8 +42,7 @@ internal object DesktopWindowVisibility {
     @Volatile
     var keepRunningWhenClosed: Boolean = false
 
-    /** Registered by the app, removed on disposal; failure preserves normal close-to-tray. */
-    @Volatile var onClosedToTray: () -> Unit = {}
+    /** Registered by the app and removed on disposal. */
     @Volatile var onMainShown: () -> Unit = {}
 
     fun hideForPip() = hide()
@@ -76,7 +75,6 @@ internal object DesktopWindowVisibility {
     fun onCloseRequest(): Boolean {
         if (!keepRunningWhenClosed) return true
         hide()
-        runCatching { onClosedToTray() }.onFailure { DesktopTrackLog.log("PiP activation failed; remaining in tray") }
         DesktopTrackLog.log("window closed to the tray; playback continues")
         return false
     }

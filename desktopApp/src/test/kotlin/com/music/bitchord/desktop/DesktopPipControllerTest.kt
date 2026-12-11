@@ -35,6 +35,32 @@ class DesktopPipControllerTest {
         controller.show(); controller.failed(); controller.windowReady()
         assertFalse(controller.open.value); assertFalse(hidden)
     }
+    @Test fun `PiP handoff hides the main window before dismissing the expanded player`() {
+        val events = mutableListOf<String>()
+        val controller = DesktopPipController({ true }, { events.add("hide") }, {}, { true })
+        controller.show(onReady = { events.add("dismiss") }, onFailed = { events.add("fallback") })
+        val original = controller.raise.value
+        controller.show()
+        controller.windowReady(original)
+        assertTrue(events.isEmpty())
+        controller.windowReady()
+        controller.windowReady()
+        assertEquals(listOf("hide", "dismiss"), events)
+    }
+
+    @Test fun `failed handoff runs the fallback once without hiding or dismissing the main window`() {
+        val events = mutableListOf<String>()
+        val controller = DesktopPipController({ true }, { events.add("hide") }, {}, { true })
+        controller.show(onReady = { events.add("dismiss") }, onFailed = { events.add("fallback") })
+        controller.failed()
+        controller.failed()
+        assertEquals(listOf("fallback"), events)
+        controller.show(onFailed = { events.add("canceled") })
+        controller.mainShown()
+        controller.failed()
+        assertEquals(listOf("fallback"), events)
+    }
+
     @Test fun `native close main raise and app disposal leave no retained open request`() {
         val controller = DesktopPipController({ true }, {}, {}, { true })
         repeat(100) { controller.show(); controller.windowReady(); controller.mainShown(); assertFalse(controller.open.value) }

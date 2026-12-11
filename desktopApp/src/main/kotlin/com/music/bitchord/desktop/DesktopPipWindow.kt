@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -18,8 +19,10 @@ import java.awt.event.WindowEvent
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
 import java.beans.PropertyChangeListener
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.painterResource
 
 @OptIn(FlowPreview::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -75,6 +78,7 @@ internal fun DesktopPipWindow(
                 }
             }) {
             val native = window
+            val firstDraw = remember(native) { CompletableDeferred<Unit>() }
             val systemDensity = LocalDensity.current
             // PiP keeps its own compact layout and does not inherit the main window's zoom.
             val pipDensity = remember(systemDensity, x11WindowScale) {
@@ -114,20 +118,22 @@ internal fun DesktopPipWindow(
                 updatePipMinimumSize(native, pipDensity.density)
             }
             LaunchedEffect(native, raise) {
-                repeat(6) {
-                    withFrameNanos { }
-                    if (native.isShowing) {
-                        // Insets are final only once the native frame is mapped.
-                        updatePipMinimumSize(native, currentDensity)
-                        controller.windowReady(raise)
-                        return@LaunchedEffect
-                    }
-                }
-                controller.failed(raise)
-            }
-            LaunchedEffect(raise) {
                 state.isMinimized = false
-                EventQueue.invokeLater { native.toFront(); native.requestFocus() }
+                val showing = withTimeoutOrNull(3_000L) {
+                    firstDraw.await()
+                    // Native visibility can precede the first Compose draw.
+                    do { withFrameNanos { } } while (!native.isShowing)
+                    true
+                } ?: false
+                if (showing) {
+                    // Insets are final only once the native frame is mapped.
+                    updatePipMinimumSize(native, currentDensity)
+                    native.toFront()
+                    native.requestFocus()
+                    controller.windowReady(raise)
+                } else {
+                    controller.failed(raise)
+                }
             }
             LaunchedEffect(state, native) {
                 snapshotFlow { state.position to state.size }.debounce(350).collect {
@@ -141,13 +147,19 @@ internal fun DesktopPipWindow(
             CompositionLocalProvider(LocalDensity provides pipDensity) {
                 MaterialTheme(colorScheme = desktopColorScheme(), typography = desktopTypography()) {
                     // Remove the image/lyric composition while iconified. Playback remains owned by app.
-                    if (!state.isMinimized) DesktopPipUi(presentation, position, preferences, reduceBlur, reduceAnimation,
-                        onRestore = controller::restore, onClose = { controller.close(raise) },
-                        onPin = { DesktopPipSettings.update { it.copy(pinned = !it.pinned) } },
-                        onLyrics = { DesktopPipSettings.update { it.copy(lyrics = !it.lyrics) } },
-                        onPlayPause = onPlayPause, onPrevious = onPrevious, onNext = onNext, onSeek = onSeek,
-                        pinSupported = pinSupported)
-                    else Box(Modifier.fillMaxSize())
+                    if (!state.isMinimized) {
+                        Box(Modifier.fillMaxSize().drawWithContent {
+                            drawContent()
+                            if (!firstDraw.isCompleted && size.width > 0 && size.height > 0) firstDraw.complete(Unit)
+                        }) {
+                            DesktopPipUi(presentation, position, preferences, reduceBlur, reduceAnimation,
+                                onRestore = controller::restore, onClose = { controller.close(raise) },
+                                onPin = { DesktopPipSettings.update { it.copy(pinned = !it.pinned) } },
+                                onLyrics = { DesktopPipSettings.update { it.copy(lyrics = !it.lyrics) } },
+                                onPlayPause = onPlayPause, onPrevious = onPrevious, onNext = onNext, onSeek = onSeek,
+                                pinSupported = pinSupported)
+                        }
+                    } else Box(Modifier.fillMaxSize())
                 }
             }
         }
