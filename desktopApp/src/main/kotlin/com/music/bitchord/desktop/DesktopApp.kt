@@ -5362,7 +5362,7 @@ internal fun BitChordDesktopApp(
                                                     }
                                                     DesktopPlayerHost.showMessage("Spotify disconnected. YouTube Music playback is unchanged.")
                                                 },
-                                            ),
+                                            )
                                             DesktopSettingsPage.INTEGRATIONS -> DesktopIntegrationsPage(
                                                 bottomScrollInset = contentPadding.calculateBottomPadding(),
                                                 youtubeSignedIn = youtubeSignedIn,
