@@ -114,7 +114,12 @@ fun ExploreScreen(
                     }
                 }
                 when (state) {
-                    UiState.Loading -> item { ExploreSkeletonRows(columns, gutter, spacing) }
+                    UiState.Loading -> item {
+                        ExploreSkeletonRows(
+                            columns, gutter, spacing,
+                            useDesktopCards = compactHeadings && !useOldCards,
+                        )
+                    }
                     is UiState.Error -> item {
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                     }
@@ -128,7 +133,7 @@ fun ExploreScreen(
                                             MaterialTheme.typography.titleLarge.copy(
                                                 fontSize = 18.sp,
                                                 fontWeight = FontWeight.W800,
-                                                letterSpacing = 0.25.sp,
+                                                letterSpacing = 0.5.sp,
                                             )
                                         } else {
                                             MaterialTheme.typography.titleMedium
@@ -298,9 +303,8 @@ private fun moodColor(title: String): Color = when ((title.hashCode() and Int.MA
 }
 
 /**
- * A solid stripe down the left and the category's cover filling the rest,
- * redrawn as a duotone of the stripe's colour so every card reads as one
- * tinted sleeve rather than a photo pasted onto a swatch.
+ * Desktop uses full-bleed tinted artwork with a bottom-leading label.
+ * Mobile retains the original split-stripe treatment.
  */
 @Composable
 private fun ModernMoodGenreCard(
@@ -308,11 +312,12 @@ private fun ModernMoodGenreCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
     val tone = remember(item.stripeColor, item.title) { moodTone(item) }
     Box(
         modifier = modifier
             .aspectRatio(MOOD_CARD_ASPECT)
-            .clip(MOOD_CARD_SHAPE)
+            .clip(if (desktop) DESKTOP_MOOD_CARD_SHAPE else MOOD_CARD_SHAPE)
             .background(tone.stripe)
             .clickable(onClick = onClick),
     ) {
@@ -320,7 +325,7 @@ private fun ModernMoodGenreCard(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .fillMaxWidth(1f - MOOD_STRIPE_FRACTION)
+                .fillMaxWidth(if (desktop) 1f else 1f - MOOD_STRIPE_FRACTION)
                 .background(tone.placeholder),
         ) {
             item.thumbnailUrl?.let { artwork ->
@@ -333,16 +338,27 @@ private fun ModernMoodGenreCard(
                 )
             }
         }
-        // Pale stripes (Energize's cream, Feel good's mint) would swallow
-        // white type; a soft shade under the title keeps it legible.
+        // Keep white labels legible over pale artwork, shading the edge
+        // where the label is placed on each platform.
         Box(
             Modifier
                 .matchParentSize()
-                .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .24f), .62f to Color.Transparent)),
+                .background(
+                    if (desktop) {
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            .45f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = .48f),
+                        )
+                    } else {
+                        Brush.verticalGradient(0f to Color.Black.copy(alpha = .24f), .62f to Color.Transparent)
+                    },
+                ),
         )
         Text(
             text = item.title,
             style = MaterialTheme.typography.titleMedium.copy(
+                letterSpacing = if (desktop) 0.45.sp else MaterialTheme.typography.titleMedium.letterSpacing,
                 shadow = Shadow(Color.Black.copy(alpha = .35f), offset = Offset(0f, 1f), blurRadius = 6f),
             ),
             fontWeight = FontWeight.Bold,
@@ -350,8 +366,8 @@ private fun ModernMoodGenreCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .align(if (desktop) Alignment.BottomStart else Alignment.TopStart)
+                .padding(horizontal = if (desktop) 12.dp else 14.dp, vertical = 12.dp),
         )
     }
 }
@@ -407,6 +423,7 @@ private fun fallbackMoodColor(title: String): Color = when ((title.hashCode() an
 private val MOOD_SPACING = 12.dp
 
 private val MOOD_CARD_SHAPE = RoundedCornerShape(18.dp)
+private val DESKTOP_MOOD_CARD_SHAPE = RoundedCornerShape(10.dp)
 
 /** Width over height; a two-column phone row lands at about 100dp tall. */
 private const val MOOD_CARD_ASPECT = 1.72f
@@ -434,7 +451,12 @@ private fun moodColumns(available: Dp, gutter: Dp = PAGE_GUTTER): Int {
 }
 
 @Composable
-private fun ExploreSkeletonRows(columns: Int, gutter: Dp = PAGE_GUTTER, spacing: Dp = MOOD_SPACING) {
+private fun ExploreSkeletonRows(
+    columns: Int,
+    gutter: Dp = PAGE_GUTTER,
+    spacing: Dp = MOOD_SPACING,
+    useDesktopCards: Boolean = false,
+) {
     Column(Modifier.padding(horizontal = gutter)) {
         repeat(6) {
             Row(
@@ -442,7 +464,10 @@ private fun ExploreSkeletonRows(columns: Int, gutter: Dp = PAGE_GUTTER, spacing:
                 modifier = Modifier.padding(bottom = spacing),
             ) {
                 repeat(columns) {
-                    ShimmerBox(Modifier.weight(1f).aspectRatio(MOOD_CARD_ASPECT), MOOD_CARD_SHAPE)
+                    ShimmerBox(
+                        Modifier.weight(1f).aspectRatio(MOOD_CARD_ASPECT),
+                        if (useDesktopCards) DESKTOP_MOOD_CARD_SHAPE else MOOD_CARD_SHAPE,
+                    )
                 }
             }
         }
