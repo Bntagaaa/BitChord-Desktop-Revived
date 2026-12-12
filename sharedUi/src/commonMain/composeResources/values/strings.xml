@@ -96,6 +96,7 @@
     <string name="medium_quality">Medium Quality</string>
     <string name="mono">Mono</string>
     <string name="more">More</string>
+    <string name="card_open">Open</string>
     <string name="next_from">Next from: %1$s</string>
     <string name="next_in_queue">Next in queue</string>
     <string name="no_lyrics_for_track">No lyrics for this track</string>

@@ -36,6 +36,8 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.SwipeToDismissBoxState
@@ -77,6 +79,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -105,6 +108,7 @@ import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.isMatchPending
 import com.music.bitchord.data.model.isMatchMissing
 import androidx.compose.ui.draw.alpha
@@ -113,6 +117,7 @@ import com.music.bitchord.data.model.artworkAt
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -185,6 +190,84 @@ fun ArtworkHover(
                     .size(26.dp)
                     .alpha(progress),
             )
+        }
+    }
+}
+
+val LocalShelfCollectionPlayback = staticCompositionLocalOf<((ShelfItem) -> Unit)?> { null }
+
+@Composable
+fun shelfCollectionPlay(item: ShelfItem, fallback: () -> Unit): () -> Unit {
+    val playCollection = LocalShelfCollectionPlayback.current
+    val browseId = item.browseId
+    return if (playCollection != null && browseId != null && item.videoId == null &&
+        !browseId.startsWith("UC") && !browseId.startsWith("local:")
+    ) {
+        { playCollection(item) }
+    } else {
+        fallback
+    }
+}
+
+/** Hover actions are scoped to the artwork bounds, independently of the caption or card click. */
+@Composable
+fun ShelfArtwork(
+    modifier: Modifier,
+    shape: Shape,
+    onPlay: () -> Unit,
+    onMore: (() -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
+    showMore: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    var menuOpen by remember { mutableStateOf(false) }
+    val shade by animateFloatAsState(
+        targetValue = if (hovered || menuOpen) 0.30f else 0f,
+        animationSpec = tween(durationMillis = 150),
+        label = "shelf-artwork-hover",
+    )
+    val playLabel = stringResource(Res.string.play)
+    Box(modifier.clip(shape).hoverable(interaction)) {
+        content()
+        Box(Modifier.matchParentSize().background(Color(0xFF282828).copy(alpha = shade)))
+        if (hovered || menuOpen) {
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(8.dp).size(30.dp)
+                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.60f))
+                    .clickable(role = Role.Button, onClick = onPlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(SfStyleIcons.ShelfPlay, playLabel, Modifier.size(11.dp, 12.dp), tint = Color.White)
+            }
+            if (showMore) {
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.60f))
+                            .clickable(role = Role.Button) {
+                                if (onMore != null) onMore() else menuOpen = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SfStyleIcons.MoreHorizontalRounded, stringResource(Res.string.more), Modifier.size(16.dp), tint = Color.White)
+                    }
+                    if (onMore == null) {
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text(playLabel) }, onClick = {
+                                menuOpen = false
+                                onPlay()
+                            })
+                            if (onOpen != null) {
+                                DropdownMenuItem(text = { Text(stringResource(Res.string.card_open)) }, onClick = {
+                                    menuOpen = false
+                                    onOpen()
+                                })
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

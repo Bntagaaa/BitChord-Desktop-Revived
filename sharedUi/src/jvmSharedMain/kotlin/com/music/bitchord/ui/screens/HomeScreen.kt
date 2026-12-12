@@ -26,6 +26,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import com.music.bitchord.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -109,6 +110,8 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHover
 import com.music.bitchord.ui.components.ArtworkHoverMode
+import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.shelfCollectionPlay
 import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
@@ -1234,39 +1237,42 @@ fun VideoShelfCard(
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     placeholderColor: Color = MaterialTheme.colorScheme.surfaceVariant,
 ) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = false)
             .contextClick(onLongPress),
     ) {
-        Box(
+        ShelfArtwork(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(VIDEO_ASPECT).testTag("home-video-art-${item.videoId}")
-                .clip(RoundedCornerShape(12.dp))
-                .thumbnailBorder(RoundedCornerShape(12.dp))
-                .background(placeholderColor),
+                .thumbnailBorder(shape),
+            shape = shape,
+            onPlay = onClick,
+            onMore = onLongPress,
         ) {
             RetryableHomeArtwork(
                 // Video stills are not resizable googleusercontent art; the
                 // largest the row listed is already about card size.
                 url = item.thumbnailUrl,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().background(placeholderColor),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (desktop) 8.dp else 10.dp))
         Text(
             text = item.title,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (desktop) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             color = titleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = localizeCardSubtitle(item.subtitle),
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (desktop) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
             color = subtitleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1417,6 +1423,7 @@ internal fun ShelfCard(
                 onClick = onClick,
                 onLongClick = onLongPress,
                 hoverShape = cardShape,
+                hoverHighlight = !desktop,
             )
             .contextClick(onLongPress),
     ) {
@@ -1474,26 +1481,28 @@ internal fun ShelfCard(
                 hovered = cardHovered,
             )
             else -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(if (item.isVideo) VIDEO_ASPECT else 1f)
-                        .clip(cardShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    ArtworkHover(
-                        modifier = Modifier.fillMaxSize().thumbnailBorder(cardShape),
-                        shape = cardShape,
-                        mode = ArtworkHoverMode.DARKEN_ONLY,
-                        hovered = cardHovered,
-                    ) {
-                        RetryableHomeArtwork(
-                            url = if (item.isVideo) item.thumbnailUrl else item.thumbnailUrl.artworkAt(CARD_ART_PX),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-                        )
-                        if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
-                    }
+                val artwork: @Composable BoxScope.() -> Unit = {
+                    RetryableHomeArtwork(
+                        url = if (item.isVideo) item.thumbnailUrl else item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                    if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+                }
+                val artworkModifier = Modifier.fillMaxWidth()
+                    .aspectRatio(if (item.isVideo) VIDEO_ASPECT else 1f)
+                    .thumbnailBorder(cardShape)
+                if (desktop) {
+                    ShelfArtwork(
+                        artworkModifier,
+                        cardShape,
+                        onPlay = shelfCollectionPlay(item, onClick),
+                        onMore = onLongPress.takeIf { item.videoId != null },
+                        onOpen = onClick.takeIf { item.browseId != null },
+                        content = artwork,
+                    )
+                } else {
+                    ArtworkHover(artworkModifier, cardShape, ArtworkHoverMode.DARKEN_ONLY, hovered = cardHovered, content = artwork)
                 }
             }
         }

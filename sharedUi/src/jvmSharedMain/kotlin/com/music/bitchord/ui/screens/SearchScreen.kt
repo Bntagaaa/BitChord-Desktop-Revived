@@ -34,6 +34,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
@@ -91,6 +92,7 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.isSameTrackAs
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.SearchHistoryEntity
@@ -101,6 +103,8 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHover
 import com.music.bitchord.ui.components.ArtworkHoverMode
+import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.shelfCollectionPlay
 import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
@@ -1351,9 +1355,10 @@ private fun SearchBrowseCard(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val isArtist = item.type == BrowseType.ARTIST
+    val coverOnly = LocalDesktopCompactHeadings.current && !isArtist
     val imageShape = if (isArtist) CircleShape else RoundedCornerShape(9.dp)
     val background by animateColorAsState(
-        targetValue = if (hovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f)
+        targetValue = if (hovered && !coverOnly) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f)
         else Color.Transparent,
         animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
         label = "search-grid-card-hover",
@@ -1363,16 +1368,12 @@ private fun SearchBrowseCard(
             .clip(RoundedCornerShape(10.dp))
             .background(background)
             .hoverable(interaction)
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = !coverOnly)
             .contextClick(onLongPress)
             .padding(8.dp),
     ) {
-        ArtworkHover(
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(imageShape),
-            shape = imageShape,
-            mode = ArtworkHoverMode.DARKEN_ONLY,
-            hovered = hovered,
-        ) {
+        val cover = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(imageShape)
+        val artwork: @Composable BoxScope.() -> Unit = {
             RetryableAsyncImage(
                 url = item.thumbnailUrl?.artworkAt(ROW_ART_PX),
                 fallbackUrl = item.thumbnailUrl,
@@ -1380,6 +1381,18 @@ private fun SearchBrowseCard(
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
                 contentScale = ContentScale.Crop,
             )
+        }
+        if (coverOnly) {
+            val shelfItem = ShelfItem(item.title, item.subtitle, item.thumbnailUrl, null, item.browseId)
+            ShelfArtwork(
+                cover, imageShape,
+                onPlay = shelfCollectionPlay(shelfItem, onClick),
+                onMore = onLongPress,
+                onOpen = onClick,
+                content = artwork,
+            )
+        } else {
+            ArtworkHover(cover, imageShape, ArtworkHoverMode.DARKEN_ONLY, hovered = hovered, content = artwork)
         }
         Spacer(Modifier.height(8.dp))
         Text(
