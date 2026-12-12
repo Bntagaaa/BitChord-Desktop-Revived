@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.playback.PlaybackPosition
 import org.junit.Rule
 import org.junit.Test
 import kotlin.math.abs
@@ -141,7 +142,8 @@ class DesktopPanelMenuTest {
                         if (!atTop.value) {
                             DesktopMiniPlayer(
                                 song = song, isPlaying = true, isLoading = false, previousEnabled = true,
-                                progress = 0.3f, volume = 0.7f, shuffle = false, repeatMode = DesktopRepeatMode.OFF,
+                                position = remember { PlaybackPosition().apply { report(30_000L) } },
+                                durationMs = 100_000L, volume = 0.7f, shuffle = false, repeatMode = DesktopRepeatMode.OFF,
                                 sidePanel = null, onExpand = {}, onPlayPause = {}, onPrevious = {}, onNext = {},
                                 onShuffleChange = {}, onRepeatModeChange = {}, onVolumeChange = {},
                                 onOpenAudioOutput = openOutput, onOpenLyrics = {}, onOpenPip = {},

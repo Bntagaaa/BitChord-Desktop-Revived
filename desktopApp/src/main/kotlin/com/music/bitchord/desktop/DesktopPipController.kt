@@ -16,17 +16,11 @@ internal class DesktopPipController(
     val raise: StateFlow<Long> = _raise
     private var disposed = false
     private var ready = false
-    private var afterReady: (() -> Unit)? = null
-    private var afterFailed: (() -> Unit)? = null
 
-    @Synchronized fun show(onReady: (() -> Unit)? = null, onFailed: (() -> Unit)? = null): Boolean {
+    @Synchronized fun show(): Boolean {
         if (disposed || !canOpen()) return false
-        if (ready) {
-            onReady?.invoke()
-        } else {
-            if (onReady != null) afterReady = onReady
-            if (onFailed != null) afterFailed = onFailed
-        }
+        if (_open.value) { _raise.value += 1; return true }
+        ready = false
         _raise.value += 1
         _open.value = true
         return true
@@ -34,45 +28,28 @@ internal class DesktopPipController(
     @Synchronized fun windowReady(request: Long = _raise.value) {
         if (disposed || !_open.value || ready || request != _raise.value) return
         ready = true
-        val complete = afterReady
-        clearCallbacks()
-        hideMain()
-        complete?.invoke()
+        hideMain() // Only after a real floating window exists; failed opens keep main/tray usable.
     }
-
     @Synchronized fun restore() {
         if (disposed || !_open.value) return
-        reset()
+        ready = false
+        _open.value = false
         restoreMain()
     }
-
-    @Synchronized fun mainShown() = reset()
-
+    @Synchronized fun mainShown() { ready = false; _open.value = false }
     @Synchronized fun close(request: Long = _raise.value) {
         if (!_open.value || request != _raise.value) return
-        val wasReady = ready
-        val fallback = afterFailed
-        reset()
-        // Before the handoff the main window is still visible unless Close requested a tray fallback.
-        if (fallback != null) fallback()
-        else if (wasReady && !canCloseToTray()) restoreMain()
-    }
-
-    @Synchronized fun failed(request: Long = _raise.value) = close(request)
-
-    @Synchronized fun dispose() {
-        disposed = true
-        reset()
-    }
-
-    private fun reset() {
-        ready = false
-        clearCallbacks()
         _open.value = false
+        ready = false
+        // This is an auxiliary window: without a recoverable tray return to main, never
+        // unexpectedly terminate audio. Explicit application Quit remains a separate action.
+        if (!canCloseToTray()) restoreMain()
     }
-
-    private fun clearCallbacks() {
-        afterReady = null
-        afterFailed = null
+    @Synchronized fun failed(request: Long = _raise.value) {
+        if (request != _raise.value || !_open.value) return
+        _open.value = false
+        ready = false
+        if (!canCloseToTray()) restoreMain()
     }
+    @Synchronized fun dispose() { disposed = true; ready = false; _open.value = false }
 }

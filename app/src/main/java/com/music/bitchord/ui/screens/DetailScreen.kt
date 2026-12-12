@@ -142,7 +142,7 @@ import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.SongRow
-import com.music.bitchord.ui.components.SearchPlayingBars
+import com.music.bitchord.ui.components.TrackPlayingBars
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.lightweightLiquidGlass
 import com.music.bitchord.ui.components.thumbnailBorder
@@ -1642,7 +1642,7 @@ private fun CompactSongRow(
                     .thumbnailBorder(RoundedCornerShape(7.dp))
                     .background(palette.elevated),
             )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+            if (isCurrent && isPlaying) TrackPlayingBars(Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -1701,7 +1701,7 @@ private fun SuggestedSongRow(
                     .thumbnailBorder(RoundedCornerShape(8.dp))
                     .background(palette.elevated),
             )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+            if (isCurrent && isPlaying) TrackPlayingBars(Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {

@@ -52,6 +52,8 @@
     <string name="d_open_listenbrainz">Buka ListenBrainz</string>
     <string name="d_open_spotify">Buka Spotify</string>
     <string name="d_output_precision">Presisi keluaran</string>
+    <string name="d_windows_audio_configuration">Konfigurasi audio Windows</string>
+    <string name="d_windows_audio_configuration_summary">WASAPI, ASIO, dan pemutaran bit-perfect</string>
     <string name="d_paste_a_cookie_instead">Tempel cookie sebagai gantinya</string>
     <string name="d_paste_the_cookie_header_for_music_youtube_com">Tempel header Cookie untuk music.youtube.com.</string>
     <string name="d_playback_speed">Kecepatan pemutaran</string>

@@ -45,7 +45,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +72,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import com.music.bitchord.sharedui.resources.Res
+import com.music.bitchord.sharedui.resources.integration_discord
+import org.jetbrains.compose.resources.vectorResource
 
 /** Which dot Discord draws on the avatar, and what it tells other people. */
 enum class DiscordPresenceStatus(val value: String, val label: String, val detail: String) {
@@ -183,7 +185,7 @@ fun DiscordScreen(
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
 
     val connected = token.isNotEmpty()
-    val discordIcon = ImageVector.vectorResource(R.drawable.ic_discord)
+    val discordIcon = vectorResource(Res.drawable.integration_discord)
 
     // Refreshes the cached profile whenever the connected account changes. A
     // failure is left to stand rather than clearing the cache: the usual reason

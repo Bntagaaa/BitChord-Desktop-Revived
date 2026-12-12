@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.SfStyleIcons
 
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -37,7 +38,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -835,6 +835,7 @@ internal fun PlayerActionRow(
     onListenTogether: () -> Unit,
     /** Opens [ListenTogetherMembersSheet] rather than settings directly. */
     onOpenListenTogetherMembers: () -> Unit,
+    audioOutputOpen: Boolean = false,
 ) {
     val badge = rememberPartyBadge()
     val mode = when {
@@ -862,13 +863,14 @@ internal fun PlayerActionRow(
                     .offset { IntOffset((closeIn.toPx() * compactness.value).roundToInt(), 0) },
             ) {
                 BottomGlyph(
-                    icon = BitChordIcons.LyricsQuote,
+                    icon = if (PlayerPlatform.host.mobileTextChrome && lyricsOpen) BitChordIcons.LyricsQuoteFilled else BitChordIcons.LyricsQuote,
                     contentDescription = stringResource(if (lyricsOpen) Res.string.close_lyrics else Res.string.open_lyrics),
                     // Lyrics and the queue are two things to show in one place, so
                     // opening either closes the other; lit to say which is up.
                     onClick = onToggleLyrics,
                     highlighted = lyricsOpen,
                     vibrant = true,
+                    filledActive = PlayerPlatform.host.mobileTextChrome,
                 )
             }
             AnimatedContent(
@@ -933,9 +935,10 @@ internal fun PlayerActionRow(
                         members = badge.members,
                         onOutput = onOpenOutput,
                         onOpenMembers = onOpenListenTogetherMembers,
+                        outputOpen = audioOutputOpen,
                     )
                 } else {
-                    AirPlayOutputButton(onOutput = onOpenOutput)
+                    AirPlayOutputButton(onOutput = onOpenOutput, outputOpen = audioOutputOpen)
                 }
             }
             if (queueButtonVisible) Box(
@@ -943,10 +946,11 @@ internal fun PlayerActionRow(
                     .offset { IntOffset(-(closeIn.toPx() * compactness.value).roundToInt(), 0) },
             ) {
                 BottomGlyph(
-                    icon = BitChordIcons.Queue,
+                    icon = if (PlayerPlatform.host.mobileTextChrome && queueOpen) BitChordIcons.QueueFilled else BitChordIcons.Queue,
                     contentDescription = stringResource(Res.string.up_next),
                     onClick = onToggleQueue,
                     highlighted = queueOpen,
+                    filledActive = PlayerPlatform.host.mobileTextChrome,
                     haptic = if (queueOpen) Haptic.Tap else Haptic.Expand,
                     vibrant = true,
                 )
@@ -1212,13 +1216,17 @@ internal fun AirPlayOutputButton(
     onOutput: (Rect?) -> Unit,
     modifier: Modifier = Modifier,
     glass: Boolean = false,
+    outputOpen: Boolean = false,
 ) {
     val output = rememberAudioOutputGlyph()
+    val active = outputOpen && PlayerPlatform.host.mobileTextChrome
     var outputBounds by remember { mutableStateOf<Rect?>(null) }
     Box(modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() }) {
         BottomGlyph(
-            icon = output.icon,
+            icon = if (active && output.icon == BitChordIcons.AirPlay) BitChordIcons.AirPlayFilled else output.icon,
             iconSize = output.standaloneSize,
+            highlighted = active,
+            filledActive = active,
             contentDescription = stringResource(Res.string.audio_output),
             onClick = { onOutput(outputBounds) },
             vibrant = true,
@@ -1237,14 +1245,17 @@ private fun ActivePartyOutputPill(
     members: Int,
     onOutput: (Rect?) -> Unit,
     onOpenMembers: () -> Unit,
+    outputOpen: Boolean = false,
 ) {
     val output = rememberAudioOutputGlyph()
+    val active = outputOpen && PlayerPlatform.host.mobileTextChrome
     var outputBounds by remember { mutableStateOf<Rect?>(null) }
     Pill {
         Box(Modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() }) {
             PillSegment(
-                icon = output.icon,
+                icon = if (active && output.icon == BitChordIcons.AirPlay) BitChordIcons.AirPlayFilled else output.icon,
                 iconSize = output.pillSize,
+                highlighted = active,
                 contentDescription = stringResource(Res.string.audio_output),
                 onClick = { onOutput(outputBounds) },
                 vibrant = true,
@@ -1524,6 +1535,7 @@ internal fun BottomGlyph(
     vibrant: Boolean = false,
     iconSize: Dp = BOTTOM_ICON_SIZE,
     glass: Boolean = false,
+    filledActive: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     // Read only from the click handler, never during composition, so writing it
@@ -1545,7 +1557,7 @@ internal fun BottomGlyph(
             // it with SrcOut, which keeps the tile only where the glyph is not.
             // Offscreen only while lit, so an unlit glyph costs no extra layer.
             .then(
-                if (highlighted && !glassCircle) {
+                if (highlighted && !glassCircle && !filledActive) {
                     Modifier
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {

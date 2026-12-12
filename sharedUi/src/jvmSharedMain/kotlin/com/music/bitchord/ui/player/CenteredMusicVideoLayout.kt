@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -20,7 +22,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -248,6 +249,7 @@ internal fun CenteredMusicVideoLayout(
     onClosePane: () -> Unit,
     onOpenQuality: () -> Unit,
     onOpenOutput: (Rect?) -> Unit = {},
+    audioOutputOpen: Boolean = false,
     background: @Composable (Modifier) -> Unit,
     artwork: @Composable (Modifier) -> Unit,
     video: @Composable BoxScope.() -> Unit,
@@ -381,7 +383,7 @@ internal fun CenteredMusicVideoLayout(
                         .testTag(if (videoReady) "centered-video-bottom-left" else "centered-bottom-left"),
                 ) {
                     BottomGlyph(
-                        icon = BitChordIcons.LyricsQuote,
+                        icon = if (desktopGlass && pane == PlayerPane.Lyrics) BitChordIcons.LyricsQuoteFilled else BitChordIcons.LyricsQuote,
                         contentDescription = stringResource(
                             if (pane == PlayerPane.Lyrics) Res.string.close_lyrics else Res.string.open_lyrics,
                         ),
@@ -401,7 +403,7 @@ internal fun CenteredMusicVideoLayout(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass)
+                    AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass, outputOpen = audioOutputOpen)
                     if (volume != null) {
                         val muted = volumeLevel() <= 0f
                         BottomGlyph(
@@ -414,7 +416,7 @@ internal fun CenteredMusicVideoLayout(
                         )
                     }
                     BottomGlyph(
-                        icon = BitChordIcons.Queue,
+                        icon = if (desktopGlass && pane == PlayerPane.Queue) BitChordIcons.QueueFilled else BitChordIcons.Queue,
                         contentDescription = stringResource(Res.string.up_next),
                         onClick = onToggleQueue,
                         highlighted = pane == PlayerPane.Queue,
@@ -543,7 +545,7 @@ internal fun CenteredMusicVideoLayout(
                         )
                         .then(
                             if (videoReady) {
-                                Modifier.clickable(
+                                Modifier.plainClickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                 ) {

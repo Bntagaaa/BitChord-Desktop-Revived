@@ -1,5 +1,7 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.core.Animatable
@@ -9,7 +11,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -176,7 +177,7 @@ internal fun DesktopPlayerSheet(
                             .size(34.dp)
                             .playerGlassCircle(hovered = dismissHovered)
                             .hoverable(dismissInteraction)
-                            .clickable(
+                            .plainClickable(
                                 interactionSource = dismissInteraction,
                                 indication = null,
                                 onClick = onDismiss,
@@ -207,7 +208,7 @@ internal fun DesktopPlayerSheet(
                             .size(34.dp)
                             .playerGlassCircle(hovered = fsHovered)
                             .hoverable(fsInteraction)
-                            .clickable(
+                            .plainClickable(
                                 interactionSource = fsInteraction,
                                 indication = null,
                                 onClick = { DesktopWindowMode.toggle() },
@@ -228,7 +229,7 @@ internal fun DesktopPlayerSheet(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth(HANDLE_HIT_WIDTH_FRACTION)
                     .height(HANDLE_HIT_HEIGHT)
-                    .clickable(
+                    .plainClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onDismiss,

@@ -199,7 +199,7 @@ internal fun rememberPlayerArtwork(remoteArt: String?): PlayerArtwork {
  * dropped until the player's position catches up with it.
  */
 @Stable
-internal class PlayerScrub {
+class PlayerScrub internal constructor() {
     var scrubbing by mutableStateOf(false)
         private set
     var value by mutableFloatStateOf(0f)
@@ -227,6 +227,10 @@ internal class PlayerScrub {
         value = to
     }
 
+    fun cancelDrag() {
+        scrubbing = false
+    }
+
     fun release(seekTo: (Float) -> Unit) {
         pendingSeek = value
         seekTo(value)
@@ -235,7 +239,7 @@ internal class PlayerScrub {
 }
 
 @Composable
-internal fun rememberPlayerScrub(trackId: String, position: PlaybackPosition, durationMs: Long): PlayerScrub {
+fun rememberPlayerScrub(trackId: String, position: PlaybackPosition, durationMs: Long): PlayerScrub {
     val scrub = remember { PlayerScrub() }
     var pendingSeek by scrub::pendingSeek
 

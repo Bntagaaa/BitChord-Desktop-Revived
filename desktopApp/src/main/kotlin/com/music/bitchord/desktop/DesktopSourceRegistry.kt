@@ -425,6 +425,9 @@ internal object DesktopSourceRegistry {
 
     /** Whether a copy found after the fact is worth interrupting playback for. */
     internal fun worthSwapping(candidate: DesktopStreamFormat, playing: DesktopStreamFormat?): Boolean {
+        // Atmos is lossy, so judge it before the lossless and bitrate rules.
+        if (candidate.isDolbyAtmos) return playing?.isDolbyAtmos != true
+        if (playing?.isDolbyAtmos == true) return false
         if (candidate.isLossless) return true
         val gain = (candidate.kbps ?: return false) - (playing?.kbps ?: return false)
         return gain >= UPGRADE_MIN_GAIN_KBPS
@@ -511,6 +514,12 @@ internal object DesktopSourceRegistry {
     internal fun preferred(matches: List<Song>, target: Song, wantsLossless: Boolean): List<Song> {
         val sameLength = matches.filter { DesktopTrackMatcher.withinSeconds(it, target, SAME_RECORDING_SEC) }
         val eligible = sameLength.ifEmpty { matches }
+        // Atmos is often published as its own catalogue row, so it has to be picked here.
+        if (eligible.any { it.sourceQuality == DesktopModuleSource.DOLBY } &&
+            DesktopAddonSettings.dolbyAtmosEnabled && DesktopCodecs.supportsDolbyAtmos
+        ) {
+            return eligible.sortedByDescending { it.sourceQuality == DesktopModuleSource.DOLBY }
+        }
         if (!wantsLossless) return eligible
         // Stable, so the confidence order the matcher produced survives inside each tier.
         return eligible.sortedByDescending { it.sourceQuality == DesktopModuleSource.LOSSLESS }
@@ -521,8 +530,8 @@ internal object DesktopSourceRegistry {
         val held = current ?: return candidate
         val a = candidate.format
         val b = held.format
-        if (a.isLossless != b.isLossless) return if (a.isLossless) candidate else held
         if (a.isDolbyAtmos != b.isDolbyAtmos) return if (a.isDolbyAtmos) candidate else held
+        if (a.isLossless != b.isLossless) return if (a.isLossless) candidate else held
         return if ((a.kbps ?: 0) > (b.kbps ?: 0)) candidate else held
     }
 

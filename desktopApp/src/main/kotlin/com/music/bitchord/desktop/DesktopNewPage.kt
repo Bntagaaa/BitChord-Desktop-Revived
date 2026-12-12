@@ -1,8 +1,9 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.cursor.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -283,6 +283,7 @@ private fun NewAlbumShelf(
                             onPlay = shelfCollectionPlay(item, open),
                             onMore = more,
                             onOpen = open.takeIf { item.browseId != null },
+                            isPlaying = item.hasActivePlayback(),
                         ) {
                             AsyncImage(
                                 model = item.thumbnailUrl,
@@ -348,12 +349,16 @@ private fun NewTrendingShelf(
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         columnItems.forEachIndexed { idx, item ->
+                            val playing = item.hasActivePlayback()
                             CompactTrackRow(
                                 title = item.title,
                                 subtitle = item.subtitle,
                                 thumbnailUrl = item.thumbnailUrl,
                                 onClick = { onItemClick(item, shelf.title) },
                                 onLongPress = onItemLongPress?.let { callback -> { callback(item) } },
+                                isCurrent = playing,
+                                isPlaying = playing,
+                                isVideo = item.isVideo,
                                 showTopDivider = idx == 0,
                                 showDivider = idx < columnItems.lastIndex,
                             )
@@ -408,6 +413,7 @@ private fun NewVideoShelf(
                             onPlay = shelfCollectionPlay(item, open),
                             onMore = more,
                             onOpen = open.takeIf { item.browseId != null },
+                            isPlaying = item.hasActivePlayback(),
                         ) {
                             AsyncImage(
                                 model = item.thumbnailUrl,

@@ -1,8 +1,9 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.cursor.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,14 +34,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
+import com.music.bitchord.ui.components.RetryableAsyncImage
+import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.components.desktopShelfCardCount
+import com.music.bitchord.ui.components.shelfCollectionPlay
+import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.screens.desktopTopScrollFade
+import com.music.bitchord.ui.screens.localizeCardSubtitle
 
 /** Full grid opened by a shelf's chevron; playlist see-all targets use the collection page instead. */
 @Composable
@@ -149,41 +156,48 @@ private fun DesktopBrowseGridCard(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
 ) {
-    val video = item.videoId != null && item.browseId == null
+    val video = item.isVideo
+    val cardShape = RoundedCornerShape(10.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .combinedClickable(onClick = onClick, onLongClick = { onLongPress?.invoke() }),
+            .combinedClickable(onClick = onClick, onLongClick = { onLongPress?.invoke() })
+            .contextClick(onLongPress),
     ) {
-        Box(
+        ShelfArtwork(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(if (video) 16f / 9f else 1f)
-                .clip(RoundedCornerShape(9.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                .thumbnailBorder(cardShape),
+            shape = cardShape,
+            onPlay = shelfCollectionPlay(item, onClick),
+            onMore = onLongPress.takeIf { item.videoId != null },
+            onOpen = onClick.takeIf { item.browseId != null },
+            isPlaying = item.hasActivePlayback(),
         ) {
-            AsyncImage(
-                model = item.thumbnailUrl,
+            RetryableAsyncImage(
+                url = if (video) item.thumbnailUrl else item.thumbnailUrl.artworkAt(CARD_ART_PX),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             )
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = item.title,
             color = MaterialTheme.colorScheme.onBackground,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (item.subtitle.isNotBlank()) {
             Text(
-                text = item.subtitle,
+                text = localizeCardSubtitle(item.subtitle),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                maxLines = 2,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

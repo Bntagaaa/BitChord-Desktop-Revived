@@ -28,7 +28,7 @@ internal class DesktopPlaybackService(
     private val persistence: DesktopPersistence = DesktopPersistence(),
 ) {
     data class UiCallbacks(
-        val onEnded: () -> Unit,
+        val onEnded: (Song) -> Unit,
         val onCrossfaded: (Song) -> Unit,
         val onPlay: () -> Unit,
         val onPause: () -> Unit,
@@ -75,7 +75,7 @@ internal class DesktopPlaybackService(
     private val closed = AtomicBoolean(false)
 
     val engine = DesktopPlaybackEngine(
-        onEnded = { activeUi?.onEnded?.invoke() ?: afterEndedHeadless() },
+        onEnded = { song -> activeUi?.onEnded?.invoke(song) ?: afterEndedHeadless(song) },
         onCrossfaded = { song ->
             activeUi?.onCrossfaded?.invoke(song) ?: afterCrossfadeHeadless(song)
         },
@@ -192,8 +192,8 @@ internal class DesktopPlaybackService(
         scope.launch { DesktopScrobbling.updateNowPlaying(song) }
     }
 
-    private fun afterEndedHeadless() {
-        selectedSong.value?.let(DesktopScrobbling::onPlaybackEnded)
+    private fun afterEndedHeadless(endedSong: Song) {
+        DesktopScrobbling.onPlaybackEnded(endedSong)
         if (DesktopSleepTimer.afterTrack.value) {
             DesktopSleepTimer.cancel()
             return
@@ -206,6 +206,7 @@ internal class DesktopPlaybackService(
     }
 
     private fun afterCrossfadeHeadless(song: Song) {
+        DesktopScrobbling.onTrackHandoff()
         liveQueue.value = liveQueue.value.afterHandoffTo(song.videoId)
         selectedSong.value = song
         history.value = (listOf(song) + history.value.filterNot { it.videoId == song.videoId }).take(50)

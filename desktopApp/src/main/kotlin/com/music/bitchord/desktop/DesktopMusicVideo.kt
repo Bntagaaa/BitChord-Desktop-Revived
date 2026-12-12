@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.TextButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.runtime.*
@@ -402,7 +403,7 @@ internal fun DesktopMusicVideoSurface(
         contentAlignment = androidx.compose.ui.Alignment.Center) {
         androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
             androidx.compose.material3.Text("Video unavailable", color = androidx.compose.ui.graphics.Color.White)
-            androidx.compose.material3.TextButton(onClick = DesktopMusicVideo::retry) { androidx.compose.material3.Text("Retry video") }
+            TextButton(onClick = DesktopMusicVideo::retry) { androidx.compose.material3.Text("Retry video") }
         }
     }
 }

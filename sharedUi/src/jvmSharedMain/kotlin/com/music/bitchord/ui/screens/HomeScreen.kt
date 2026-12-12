@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.SfStyleIcons
 
 import com.music.bitchord.data.settings.LibraryViewType
@@ -19,7 +20,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -104,6 +104,8 @@ import com.music.bitchord.data.model.artworkAt
 import androidx.compose.material3.HorizontalDivider
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_TOP_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.HERO_CARD_RATIO
 import com.music.bitchord.ui.components.MessageState
@@ -115,7 +117,6 @@ import com.music.bitchord.ui.components.shelfCollectionPlay
 import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
-import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.SignInBanner
 import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.desktopTrackColumnWidth
@@ -198,7 +199,7 @@ private val HOME_TITLE_LIFT = 28.dp
 private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
 
-private fun ShelfItem.matchesCurrentlyPlaying(song: Song?): Boolean {
+fun ShelfItem.matchesCurrentlyPlaying(song: Song?): Boolean {
     song ?: return false
     if (videoId == null) return false
     return videoId == song.videoId || (title == song.title && subtitle == song.artist)
@@ -417,9 +418,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
         if (index == 1 && onMoodClick != null) {
             item(key = "find-your-mood", contentType = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
         }
-        val isRecentShelf = shelf.layout == ShelfLayout.LIST ||
-            (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true))
-        val isHeroShelf = !isRecentShelf && index == 0 && firstIsHero &&
+        val isListenAgain = isListenAgainTitle(shelf.title)
+        val isRecentShelf = !isListenAgain && (shelf.layout == ShelfLayout.LIST ||
+            (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true)))
+        val isHeroShelf = !isRecentShelf && !isListenAgain && index == 0 && firstIsHero &&
             shelf.layout == ShelfLayout.CARDS && shelf.items.none { it.isVideo }
         val shelfContentType = when {
             isRecentShelf -> "shelf-recent"
@@ -531,8 +533,8 @@ private fun RecentSectionHeader(
             .padding(
                 start = gutter,
                 end = gutter,
-                top = if (desktop) 6.dp else 10.dp,
-                bottom = if (desktop) 14.dp else 10.dp,
+                top = if (desktop) DESKTOP_SECTION_HEADER_TOP_PADDING else 10.dp,
+                bottom = if (desktop) DESKTOP_SECTION_HEADER_BOTTOM_PADDING else 10.dp,
             )
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -662,25 +664,20 @@ fun CompactTrackRow(
                 shape = RoundedCornerShape(artCorner),
                 mode = ArtworkHoverMode.DARKEN_AND_PLAY,
                 hovered = rowHovered,
+                isPlaying = isCurrent && isPlaying,
             ) {
-
                 RetryableHomeArtwork(
                     url = thumbnailUrl.artworkAt(ROW_ART_PX),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
                 )
-                if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
             }
             Spacer(Modifier.width(if (desktop) 10.dp else 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = if (desktop) {
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            lineHeight = 17.sp,
-                        )
+                        desktopCompactTrackTitleStyle()
                     } else {
                         MaterialTheme.typography.titleMedium
                     },
@@ -719,13 +716,26 @@ fun CompactTrackRow(
             }
         }
         if (showDivider) {
-            HorizontalDivider(
-                modifier = if (desktop) Modifier.padding(start = artSize + 10.dp) else Modifier,
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-            )
+            CompactTrackDivider(if (desktop) Modifier.padding(start = artSize + 10.dp) else Modifier)
         }
     }
+}
+
+@Composable
+fun desktopCompactTrackTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
+    fontSize = 13.5.sp,
+    fontWeight = FontWeight.Normal,
+    lineHeight = 17.sp,
+)
+
+/** The subtle separator used between compact track rows. */
+@Composable
+fun CompactTrackDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier,
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+    )
 }
 
 /**
@@ -1008,7 +1018,7 @@ internal fun localizeShelfSubtitle(subtitle: String): String {
 }
 
 @Composable
-internal fun localizeCardSubtitle(subtitle: String): String {
+fun localizeCardSubtitle(subtitle: String): String {
     if (subtitle.isBlank()) return subtitle
     val delimiter = " • "
     val parts = subtitle.split(delimiter)
@@ -1058,7 +1068,8 @@ private fun HeroShelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || isListenAgainTitle(shelf.title) }
+        ?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
@@ -1120,13 +1131,13 @@ private fun HeroCard(
             shape = RoundedCornerShape(18.dp),
             mode = ArtworkHoverMode.DARKEN_ONLY,
             hovered = cardHovered,
+            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableHomeArtwork(
                 url = item.thumbnailUrl.artworkAt(HEADER_ART_PX),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
         }
         Column(
             modifier = Modifier
@@ -1178,7 +1189,8 @@ internal fun Shelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || isListenAgainTitle(shelf.title) }
+        ?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
@@ -1252,6 +1264,7 @@ fun VideoShelfCard(
             shape = shape,
             onPlay = onClick,
             onMore = onLongPress,
+            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableHomeArtwork(
                 // Video stills are not resizable googleusercontent art; the
@@ -1260,7 +1273,6 @@ fun VideoShelfCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().background(placeholderColor),
             )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.height(if (desktop) 8.dp else 10.dp))
         Text(
@@ -1487,7 +1499,6 @@ internal fun ShelfCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
                     )
-                    if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
                 }
                 val artworkModifier = Modifier.fillMaxWidth()
                     .aspectRatio(if (item.isVideo) VIDEO_ASPECT else 1f)
@@ -1499,10 +1510,14 @@ internal fun ShelfCard(
                         onPlay = shelfCollectionPlay(item, onClick),
                         onMore = onLongPress.takeIf { item.videoId != null },
                         onOpen = onClick.takeIf { item.browseId != null },
+                        isPlaying = isCurrent && isPlaying,
                         content = artwork,
                     )
                 } else {
-                    ArtworkHover(artworkModifier, cardShape, ArtworkHoverMode.DARKEN_ONLY, hovered = cardHovered, content = artwork)
+                    ArtworkHover(
+                        artworkModifier, cardShape, ArtworkHoverMode.DARKEN_ONLY,
+                        hovered = cardHovered, isPlaying = isCurrent && isPlaying, content = artwork,
+                    )
                 }
             }
         }
@@ -1538,6 +1553,14 @@ internal fun ShelfCard(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private fun isListenAgainTitle(title: String): Boolean {
+    val trimmed = title.trim()
+    return trimmed.equals("Listen again", ignoreCase = true) ||
+        trimmed.equals("Dengarkan lagi", ignoreCase = true) ||
+        trimmed.equals("Nghe lại", ignoreCase = true) ||
+        trimmed.equals("もう一度聴く", ignoreCase = true)
 }
 
 @Composable

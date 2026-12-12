@@ -1,12 +1,13 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.clip
@@ -255,10 +256,11 @@ internal fun DesktopPlayPill(
     iconOnly: Boolean = false,
     size: Dp = 50.dp,
     compact: Boolean = false,
+    minWidth: Dp = 0.dp,
 ) {
     Row(
         Modifier
-            .then(if (iconOnly) Modifier.size(size) else Modifier.height(size))
+            .then(if (iconOnly) Modifier.size(size) else Modifier.height(size).widthIn(min = minWidth))
             .clip(CircleShape)
             .background(DesktopAccent)
             .desktopHoverWash()
@@ -279,7 +281,7 @@ internal fun DesktopPlayPill(
             Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
             Text(
                 label,
-                style = if (compact) MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp)
+                style = if (compact) MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp)
                     else MaterialTheme.typography.titleMedium,
                 color = DesktopOnAccent,
             )
