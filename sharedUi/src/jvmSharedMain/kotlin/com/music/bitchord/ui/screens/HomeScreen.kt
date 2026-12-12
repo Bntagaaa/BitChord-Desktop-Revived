@@ -417,9 +417,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
         if (index == 1 && onMoodClick != null) {
             item(key = "find-your-mood", contentType = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
         }
-        val isRecentShelf = shelf.layout == ShelfLayout.LIST ||
-            (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true))
-        val isHeroShelf = !isRecentShelf && index == 0 && firstIsHero &&
+        val isListenAgain = isListenAgainTitle(shelf.title)
+        val isRecentShelf = !isListenAgain && (shelf.layout == ShelfLayout.LIST ||
+            (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true)))
+        val isHeroShelf = !isRecentShelf && !isListenAgain && index == 0 && firstIsHero &&
             shelf.layout == ShelfLayout.CARDS && shelf.items.none { it.isVideo }
         val shelfContentType = when {
             isRecentShelf -> "shelf-recent"
@@ -1008,7 +1009,7 @@ internal fun localizeShelfSubtitle(subtitle: String): String {
 }
 
 @Composable
-internal fun localizeCardSubtitle(subtitle: String): String {
+fun localizeCardSubtitle(subtitle: String): String {
     if (subtitle.isBlank()) return subtitle
     val delimiter = " • "
     val parts = subtitle.split(delimiter)
@@ -1058,7 +1059,8 @@ private fun HeroShelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || isListenAgainTitle(shelf.title) }
+        ?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
@@ -1178,7 +1180,8 @@ internal fun Shelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || isListenAgainTitle(shelf.title) }
+        ?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
@@ -1538,6 +1541,14 @@ internal fun ShelfCard(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private fun isListenAgainTitle(title: String): Boolean {
+    val trimmed = title.trim()
+    return trimmed.equals("Listen again", ignoreCase = true) ||
+        trimmed.equals("Dengarkan lagi", ignoreCase = true) ||
+        trimmed.equals("Nghe lại", ignoreCase = true) ||
+        trimmed.equals("もう一度聴く", ignoreCase = true)
 }
 
 @Composable

@@ -1461,6 +1461,7 @@ internal fun BitChordDesktopApp(
     // Explicit reloads change collectionReloads, and navigating to a different id still cancels.
     LaunchedEffect(openedBrowse?.browseId, openedBrowse?.params, browseReloads) {
         val pending = openedBrowse ?: return@LaunchedEffect
+        if (pending.browseId.startsWith("local:shelf:")) return@LaunchedEffect
         browseState = UiState.Loading
         DesktopSearchClient.browseShelves(pending.browseId, pending.params).fold(
             onSuccess = { shelves ->
@@ -2611,7 +2612,19 @@ internal fun BitChordDesktopApp(
     }
 
     fun openShelfDestination(shelf: HomeShelf) {
-        val browseId = shelf.moreBrowseId ?: return
+        val browseId = shelf.moreBrowseId
+        if (browseId == null) {
+            if (shelf.items.isEmpty()) return
+            openedArtist = null
+            openedCollection = null
+            selectedMoodGenre = null
+            libraryShowAll = null
+            overlays.replay = false
+            overlays.settingsPage = null
+            openedBrowse = DesktopBrowseTarget("local:shelf:${shelf.title}", shelf.title, null)
+            browseState = UiState.Success(listOf(shelf))
+            return
+        }
         val fallback = BrowseItem(
             browseId = browseId,
             title = shelf.title,
