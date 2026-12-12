@@ -674,6 +674,10 @@ object YtMusicRepository {
      * first response. The rest arrives behind a page that is by then already
      * being read — see [moreSongs].
      */
+    suspend fun albumHeaderSubtitle(browseId: String): Result<String?> = call("albumHeader:$browseId") {
+        InnertubeParser.parseBrowseHeader(Innertube.browse(browseId))?.subtitle
+    }
+
     suspend fun browseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
         val response = Innertube.browse(browseId)
         val page = if (browseId.startsWith("MPREb")) {
