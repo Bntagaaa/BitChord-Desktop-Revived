@@ -9316,6 +9316,7 @@ private fun DesktopCollectionPage(
         }
     }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var albumInfoOpen by remember(collection.browseId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val pinnedIds by DesktopAppUiHost.pinnedPlaylists.collectAsState()
     val playableSongs = remember(songs) { songs.filter { it.unresolvedSpotifyTrack() == null } }
@@ -9356,12 +9357,33 @@ private fun DesktopCollectionPage(
         BrowseType.OTHER -> "Collection"
     }
     val totalSeconds = songs.sumOf { it.durationText.durationMillis() / 1_000L }
-    val metadata = buildList {
-        add(appleAlbumInfo?.genre ?: typeLabel)
-        subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }?.let(::add)
-        if (songs.isNotEmpty()) add("${songs.size} songs")
-        if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
-    }.joinToString(" · ")
+    val allDurationsKnown = songs.isNotEmpty() && songs.all { it.durationText.durationMillis() > 0L }
+    val year = subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }
+    val albumArtist = credit.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+    val albumYear = year ?: appleAlbumInfo?.releaseDate?.substringAfterLast(' ')
+        ?.takeIf { it.matches(Regex("\\d{4}")) }
+    val metadata = when {
+        isPlaylist -> collectionPlaylistMetadata(collection.playlistId, subtitleParts)
+        isAlbum -> listOfNotNull(appleAlbumInfo?.genre ?: typeLabel, albumYear).joinToString(" • ")
+        else -> buildList {
+            add(typeLabel)
+            year?.let(::add)
+            if (songs.isNotEmpty()) add("${songs.size} songs")
+            if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
+        }.joinToString(" · ")
+    }
+    val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
+    if (isAlbum && albumInfoOpen) {
+        DesktopAlbumInfoDialog(
+            title = collection.title,
+            artist = albumArtist,
+            metadata = metadata,
+            description = description,
+            releaseDate = appleAlbumInfo?.releaseDate,
+            copyright = appleAlbumInfo?.copyright,
+            onDismiss = { albumInfoOpen = false },
+        )
+    }
     val collectionListState = remember(collection.browseId) { LazyListState() }
     DesktopPageScaffold(contentPadding) {
         LazyColumn(
@@ -9389,11 +9411,11 @@ private fun DesktopCollectionPage(
                 ) {
                     // Keep web-inspired proportions readable without assuming a screenshot scale.
                     // Move the actions below the header at narrow window widths.
-                    val stacked = compactCollectionHeader && maxWidth < 520.dp
+                    val stacked = compactCollectionHeader && maxWidth < 580.dp
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
-                        stacked -> 132.dp
-                        else -> 232.dp
+                        stacked -> 144.dp
+                        else -> 246.dp
                     }
                     // The services hang motion artwork off the release, so a page for one asks for
                     // it directly rather than picking a track and hoping it sits on the right
@@ -9486,24 +9508,25 @@ private fun DesktopCollectionPage(
                                 collection.title,
                                 style = if (compactCollectionHeader) {
                                     MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = if (stacked) 22.sp else 26.sp,
-                                        lineHeight = if (stacked) 28.sp else 32.sp,
+                                        fontSize = if (stacked) 22.sp else 25.sp,
+                                        lineHeight = if (stacked) 27.sp else 30.sp,
                                     )
                                 } else MaterialTheme.typography.displaySmall,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = if (compactCollectionHeader) FontWeight.ExtraBold else FontWeight.Bold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (credit.isNotBlank()) {
-                                Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
+                            val visibleCredit = if (isAlbum) albumArtist else credit
+                            if (!isPlaylist && visibleCredit.isNotBlank()) {
+                                Spacer(Modifier.height(if (compactCollectionHeader) 2.dp else 6.dp))
                                 Text(
-                                    credit,
-                                    color = if (isPlaylist) DesktopForeground else DesktopAccent,
+                                    visibleCredit,
+                                    color = if (isAlbum) DesktopForeground else DesktopAccent,
                                     style = if (compactCollectionHeader) {
                                         MaterialTheme.typography.titleMedium.copy(
                                             fontSize = if (stacked) 16.sp else 20.sp,
                                             lineHeight = if (stacked) 22.sp else 25.sp,
-                                            fontWeight = FontWeight.Medium,
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                     } else MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
@@ -9511,12 +9534,12 @@ private fun DesktopCollectionPage(
                                 )
                             }
                             if (metadata.isNotBlank()) {
-                                Spacer(Modifier.height(if (compactCollectionHeader) 6.dp else 8.dp))
+                                Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 8.dp))
                                 Text(
                                     metadata,
                                     color = DesktopSecondary,
                                     style = if (compactCollectionHeader) {
-                                        MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp)
+                                        MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
                                     } else MaterialTheme.typography.bodySmall,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -9524,9 +9547,8 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
                     val blurb: @Composable () -> Unit = {
-                        if (compactCollectionHeader && description != null) {
+                        if (isPlaylist && description != null) {
                             Text(
                                 description,
                                 color = DesktopSecondary,
@@ -9546,7 +9568,7 @@ private fun DesktopCollectionPage(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val buttonSize = if (compactCollectionHeader) 36.dp else 50.dp
+                            val buttonSize = if (compactCollectionHeader) 34.dp else 50.dp
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -9563,6 +9585,11 @@ private fun DesktopCollectionPage(
                                     iconOnly = !compactCollectionHeader,
                                     size = buttonSize,
                                     compact = compactCollectionHeader,
+                                    minWidth = when {
+                                        !compactCollectionHeader -> 0.dp
+                                        maxWidth < 340.dp -> 88.dp
+                                        else -> 118.dp
+                                    },
                                 )
                                 if (playableSongs.isNotEmpty()) {
                                     DesktopCircleButton(
@@ -9643,6 +9670,7 @@ private fun DesktopCollectionPage(
                                             pinned = collection.browseId in pinnedIds,
                                             onRename = onRename,
                                             onDelete = onDelete,
+                                            onAlbumInfo = if (isAlbum) ({ albumInfoOpen = true }) else null,
                                         ),
                                         onDismiss = { moreOpen = false },
                                     )
@@ -9656,12 +9684,12 @@ private fun DesktopCollectionPage(
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(18.dp),
-                                verticalAlignment = Alignment.Top,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 artwork()
-                                Column(Modifier.weight(1f).padding(top = 6.dp)) { headline() }
+                                Column(Modifier.weight(1f)) { headline() }
                             }
-                            if (description != null) {
+                            if (isPlaylist && description != null) {
                                 Spacer(Modifier.height(8.dp))
                                 blurb()
                             }
@@ -9674,25 +9702,24 @@ private fun DesktopCollectionPage(
                             verticalAlignment = if (compactCollectionHeader) Alignment.Top else Alignment.CenterVertically,
                         ) {
                             artwork()
-                            Spacer(Modifier.width(if (compactCollectionHeader) 26.dp else 30.dp))
+                            Spacer(Modifier.width(30.dp))
                             Column(
                                 modifier = Modifier.weight(1f).then(
                                     if (compactCollectionHeader) Modifier.heightIn(min = artworkSize) else Modifier
                                 ),
-                                verticalArrangement = if (compactCollectionHeader) Arrangement.SpaceBetween else Arrangement.Top,
                             ) {
-                                Column(Modifier.padding(top = if (compactCollectionHeader) 12.dp else 0.dp)) {
+                                if (compactCollectionHeader) {
+                                    Spacer(Modifier.weight(1f))
                                     headline()
-                                }
-                                Column {
-                                    if (compactCollectionHeader) {
-                                        if (description != null) {
-                                            blurb()
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-                                    } else {
-                                        Spacer(Modifier.height(24.dp))
+                                    Spacer(Modifier.weight(1f))
+                                    if (isPlaylist && description != null) {
+                                        blurb()
+                                        Spacer(Modifier.weight(1f))
                                     }
+                                    actions()
+                                } else {
+                                    headline()
+                                    Spacer(Modifier.height(24.dp))
                                     actions()
                                 }
                             }
@@ -9746,8 +9773,8 @@ private fun DesktopCollectionPage(
                     )
                 }
             }
-            if (isAlbum && (songs.isNotEmpty() || appleAlbumInfo != null)) {
-                item(key = "collection-album-footer") {
+            if ((isAlbum || isPlaylist) && !collection.loading && collection.continuation == null && !loadingMore) {
+                item(key = "collection-track-footer") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -9761,14 +9788,12 @@ private fun DesktopCollectionPage(
                                 color = DesktopSecondary,
                             )
                         }
-                        if (songs.isNotEmpty()) {
-                            val minutes = (totalSeconds / 60L).coerceAtLeast(1L)
-                            Text(
-                                text = "${songs.size} songs, $minutes minutes",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = DesktopSecondary,
-                            )
-                        }
+                        val trackCount = if (songs.size == 1) "1 song" else "${songs.size} songs"
+                        Text(
+                            text = if (allDurationsKnown) "$trackCount • ${formatCollectionDuration(totalSeconds)}" else trackCount,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopSecondary,
+                        )
                         appleAlbumInfo?.copyright?.let { copy ->
                             Text(
                                 text = copy,
