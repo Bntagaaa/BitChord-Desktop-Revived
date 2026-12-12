@@ -7697,6 +7697,35 @@ private fun DesktopArtistPage(
                         shelf.title.equals("Music Videos", ignoreCase = true)
                     ) shelf.copy(title = "Music Videos") else shelf
                 }
+                val knownReleaseYears = remember(artist.sections) {
+                    desktopArtistReleaseYears(artist.sections)
+                }
+                val missingReleaseIds = remember(top, knownReleaseYears) {
+                    desktopArtistMissingReleaseIds(top, knownReleaseYears)
+                }
+                val fetchedReleaseYears = remember(artistKey, missingReleaseIds) {
+                    mutableStateOf(emptyMap<String, String>())
+                }
+                LaunchedEffect(artistKey, missingReleaseIds) {
+                    // Reuse the discography first; do not block the UI or download album tracks.
+                    val permits = Semaphore(3)
+                    coroutineScope {
+                        missingReleaseIds.forEach { albumId ->
+                            launch {
+                                permits.withPermit {
+                                    val year = withTimeoutOrNull(5_000L) {
+                                        YtMusicRepository.albumHeaderSubtitle(albumId).getOrNull()
+                                            ?.let(::desktopArtistReleaseYear)
+                                    }
+                                    if (year != null) {
+                                        fetchedReleaseYears.value = fetchedReleaseYears.value + (albumId to year)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val albumYears = knownReleaseYears + fetchedReleaseYears.value
                 val latestRelease = shelves
                     .filter {
                         it.title.equals("Albums", ignoreCase = true) ||
@@ -7776,6 +7805,7 @@ private fun DesktopArtistPage(
                                         DesktopArtistHighlights(
                                             latest = latestRelease,
                                             songs = top,
+                                            albumYears = albumYears,
                                             currentSong = currentSong,
                                             isPlaying = isPlaying,
                                             onReleaseClick = { release ->
@@ -8356,6 +8386,7 @@ private fun DesktopArtistHeroAction(
 private fun DesktopArtistHighlights(
     latest: ShelfItem?,
     songs: List<Song>,
+    albumYears: Map<String, String>,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     onReleaseClick: (ShelfItem) -> Unit,
@@ -8381,6 +8412,7 @@ private fun DesktopArtistHighlights(
                 }
                 DesktopArtistTopSongs(
                     songs = songs,
+                    albumYears = albumYears,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     onPlaySong = onPlaySong,
@@ -8400,6 +8432,7 @@ private fun DesktopArtistHighlights(
                 if (songs.isNotEmpty()) {
                     DesktopArtistTopSongs(
                         songs = songs,
+                        albumYears = albumYears,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         onPlaySong = onPlaySong,
@@ -8479,6 +8512,7 @@ private fun DesktopArtistLatestRelease(
 @Composable
 private fun DesktopArtistTopSongs(
     songs: List<Song>,
+    albumYears: Map<String, String>,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     onPlaySong: (Int) -> Unit,
@@ -8501,7 +8535,7 @@ private fun DesktopArtistTopSongs(
                             val isCurrent = currentSong?.videoId == song.videoId || song.isSameTrackAs(currentSong)
                             CompactTrackRow(
                                 title = song.title,
-                                subtitle = song.albumName?.takeIf(String::isNotBlank) ?: song.artist,
+                                subtitle = desktopArtistTopSongSubtitle(song, albumYears),
                                 thumbnailUrl = song.thumbnailUrl,
                                 onClick = { onPlaySong(index) },
                                 onLongPress = { onOpenMenu(song) },
