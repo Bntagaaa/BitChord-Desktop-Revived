@@ -14,6 +14,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateListOf
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_TOP_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHoverMode
@@ -7682,10 +7684,9 @@ private fun DesktopArtistPage(
                                 state = artistListState,
                                 modifier = Modifier.fillMaxSize().desktopTopScrollFade(artistListState),
                                 contentPadding = pagePadding(bottom = 32.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 item(key = "artist-header") {
-                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                                         val heroHeight = if (circular) {
                                             if (maxWidth < 650.dp) 392.dp else 446.dp
                                         } else {
@@ -7737,17 +7738,14 @@ private fun DesktopArtistPage(
 
                                 shelves.forEach { shelf ->
                                     item(key = "artist-shelf-${shelf.title}") {
-                                        Box(Modifier.padding(top = 18.dp)) {
-                                            DesktopShelf(shelf, onItemClick = onShelfItemClick, onOpenMenu = onOpenMenu)
-                                        }
+                                        DesktopShelf(shelf, onItemClick = onShelfItemClick, onOpenMenu = onOpenMenu)
                                     }
                                 }
     
                                 artist.description?.takeIf(String::isNotBlank)?.let { blurb ->
                                     item(key = "artist-about") {
-                                        Column(Modifier.padding(top = 22.dp)) {
+                                        Column(Modifier.padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
                                             SectionTitle("About artist")
-                                            Spacer(Modifier.height(8.dp))
                                             Text(
                                                 blurb,
                                                 color = artistSecondary,
@@ -7761,10 +7759,7 @@ private fun DesktopArtistPage(
                                 if (artist.subscriberCountText != null || artist.monthlyListenerCount != null) {
                                     item(key = "artist-stats") {
                                         Row(
-                                            Modifier.fillMaxWidth().padding(
-                                                horizontal = DesktopPageGutter,
-                                                vertical = 12.dp,
-                                            ),
+                                            Modifier.fillMaxWidth().padding(horizontal = DesktopPageGutter),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             artist.subscriberCountText?.let {
@@ -8316,8 +8311,7 @@ private fun DesktopArtistHighlights(
         Modifier.fillMaxWidth().padding(
             start = DesktopPageGutter,
             end = DesktopPageGutter,
-            top = 24.dp,
-            bottom = 6.dp,
+            bottom = DESKTOP_SECTION_BOTTOM_PADDING,
         ),
     ) {
         val sideBySide = maxWidth >= 920.dp && latest != null && songs.isNotEmpty()
@@ -8340,7 +8334,7 @@ private fun DesktopArtistHighlights(
                 )
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(DESKTOP_SECTION_BOTTOM_PADDING)) {
                 latest?.let { release ->
                     DesktopArtistLatestRelease(
                         release = release,
@@ -8374,7 +8368,6 @@ private fun DesktopArtistLatestRelease(
     val shape = RoundedCornerShape(8.dp)
     Column(modifier) {
         SectionTitle("Latest Release", gutter = 0.dp)
-        Spacer(Modifier.height(12.dp))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -8440,7 +8433,6 @@ private fun DesktopArtistTopSongs(
     if (songs.isEmpty()) return
     Column(modifier) {
         SectionTitle("Top Songs", gutter = 0.dp)
-        Spacer(Modifier.height(12.dp))
         BoxWithConstraints {
             val columnSpacing = DESKTOP_SHELF_SPACING
             val columnWidth = ((maxWidth - columnSpacing * 2) / 3).coerceAtLeast(210.dp)
@@ -10408,7 +10400,15 @@ private fun SectionTitle(
     /** An action belonging to this heading, drawn at the far end of it. */
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(
+            start = gutter,
+            end = gutter,
+            top = DESKTOP_SECTION_HEADER_TOP_PADDING,
+            bottom = DESKTOP_SECTION_HEADER_BOTTOM_PADDING,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(
                 appleHeadingText(title),

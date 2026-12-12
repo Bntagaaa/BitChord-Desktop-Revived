@@ -104,6 +104,8 @@ import com.music.bitchord.data.model.artworkAt
 import androidx.compose.material3.HorizontalDivider
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_BOTTOM_PADDING
+import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_TOP_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.HERO_CARD_RATIO
 import com.music.bitchord.ui.components.MessageState
@@ -531,8 +533,8 @@ private fun RecentSectionHeader(
             .padding(
                 start = gutter,
                 end = gutter,
-                top = if (desktop) 6.dp else 10.dp,
-                bottom = if (desktop) 14.dp else 10.dp,
+                top = if (desktop) DESKTOP_SECTION_HEADER_TOP_PADDING else 10.dp,
+                bottom = if (desktop) DESKTOP_SECTION_HEADER_BOTTOM_PADDING else 10.dp,
             )
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
