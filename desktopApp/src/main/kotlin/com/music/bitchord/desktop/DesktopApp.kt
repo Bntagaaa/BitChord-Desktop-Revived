@@ -9412,6 +9412,11 @@ private fun DesktopCollectionPage(
                     // Keep web-inspired proportions readable without assuming a screenshot scale.
                     // Move the actions below the header at narrow window widths.
                     val stacked = compactCollectionHeader && maxWidth < 580.dp
+                    val playPillMinWidth = when {
+                        !compactCollectionHeader -> 0.dp
+                        maxWidth < 340.dp -> 88.dp
+                        else -> 118.dp
+                    }
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
                         stacked -> 144.dp
@@ -9585,11 +9590,7 @@ private fun DesktopCollectionPage(
                                     iconOnly = !compactCollectionHeader,
                                     size = buttonSize,
                                     compact = compactCollectionHeader,
-                                    minWidth = when {
-                                        !compactCollectionHeader -> 0.dp
-                                        maxWidth < 340.dp -> 88.dp
-                                        else -> 118.dp
-                                    },
+                                    minWidth = playPillMinWidth,
                                 )
                                 if (playableSongs.isNotEmpty()) {
                                     DesktopCircleButton(
