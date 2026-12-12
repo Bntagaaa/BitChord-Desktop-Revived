@@ -320,7 +320,7 @@ internal fun DesktopPipLauncher(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    DesktopIcons.Window.PictureInPicture,
+                    DesktopIcons.PlayerSheet.PictureInPicture,
                     "Picture in picture",
                     tint = tint.copy(alpha = if (hovered) 0.98f else 0.90f),
                     modifier = Modifier.size(iconSize),

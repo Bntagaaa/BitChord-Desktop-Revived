@@ -178,6 +178,31 @@ class DesktopIconsTest {
     }
 
     @Test
+    fun suppliedPlayerSheetIconsKeepGeometryAndDoNotReplaceOtherWindowIcons() {
+        val pip = DesktopIcons.PlayerSheet.PictureInPicture
+        val enter = DesktopIcons.PlayerSheet.Fullscreen
+        val exit = DesktopIcons.PlayerSheet.ExitFullscreen
+        for (vector in listOf(pip, enter, exit)) {
+            assertValidVector(vector.name, vector)
+            assertTrue(kotlin.math.abs(vector.defaultWidth.value / vector.defaultHeight.value -
+                vector.viewportWidth / vector.viewportHeight) < 0.001f)
+        }
+        assertEquals(2591f, pip.viewportWidth)
+        assertEquals(2095f, pip.viewportHeight)
+        assertEquals(1, pip.root.size)
+        for (vector in listOf(enter, exit)) {
+            assertEquals(1906f, vector.viewportWidth)
+            assertEquals(1908f, vector.viewportHeight)
+        }
+        assertEquals(1, enter.root.size)
+        assertEquals(2, exit.root.size)
+        assertNotSame(enter, exit)
+        assertNotSame(DesktopIcons.Window.PictureInPicture, pip)
+        assertNotSame(DesktopIcons.Window.Fullscreen, enter)
+        assertNotSame(DesktopIcons.Window.ExitFullscreen, exit)
+    }
+
+    @Test
     fun navigationAndStateVariantsAreConsistent() {
         assertSame(BitChordIcons.Home, DesktopIcons.Navigation.Home)
         assertSame(BitChordIcons.TabExplore, DesktopIcons.Navigation.New)
