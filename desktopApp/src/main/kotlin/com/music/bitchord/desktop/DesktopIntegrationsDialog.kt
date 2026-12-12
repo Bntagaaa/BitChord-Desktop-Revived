@@ -67,6 +67,7 @@ internal fun DesktopIntegrationsPage(
     onOpenLastfm: () -> Unit,
     onOpenListenBrainz: () -> Unit,
 ) {
+    var editing by remember { mutableStateOf<DiscordField?>(null) }
     val local by DesktopDiscordRpc.localClient.collectAsState()
     val token by DesktopDiscordRpc.token.collectAsState()
     val username by DesktopDiscordRpc.username.collectAsState()
@@ -104,8 +105,9 @@ internal fun DesktopIntegrationsPage(
                 onClick = onOpenDiscord,
             )
         }
-        ScrobblingSection(onOpenLastfm, onOpenListenBrainz)
+        ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onEdit = { editing = it })
     }
+    editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
 }
 
 @Composable
@@ -159,16 +161,22 @@ internal fun DesktopDiscordIntegrationPage(
             onDismiss = { choosing = null },
         )
     }
-    editing?.let { field ->
-        DesktopTextValueDialog(
-            title = field.title,
-            message = field.message,
-            initial = field.initial(),
-            placeholder = field.placeholder,
-            onSave = { field.onSave(it); editing = null },
-            onDismiss = { editing = null },
-        )
-    }
+    editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
+}
+
+@Composable
+private fun IntegrationFieldEditor(field: DiscordField, onDismiss: () -> Unit) {
+    DesktopTextValueDialog(
+        title = field.title,
+        message = field.message,
+        initial = field.initial(),
+        placeholder = field.placeholder,
+        onSave = {
+            field.onSave(it)
+            onDismiss()
+        },
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
