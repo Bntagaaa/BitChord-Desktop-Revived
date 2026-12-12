@@ -297,7 +297,7 @@ private fun StationTile(
         }
     }
     if (desktop) {
-        ShelfArtwork(tileModifier, shape, shelfCollectionPlay(item, onClick), onLongPress, onClick, artwork)
+        ShelfArtwork(tileModifier, shape, shelfCollectionPlay(item, onClick), onLongPress, onClick, content = artwork)
     } else {
         Box(tileModifier.clip(shape), content = artwork)
     }
@@ -371,7 +371,7 @@ private fun FeatureCard(
         }
         val coverModifier = Modifier.fillMaxWidth().aspectRatio(1f)
         if (desktop) {
-            ShelfArtwork(coverModifier, shape, shelfCollectionPlay(item, onClick), onLongPress, onClick, artwork)
+            ShelfArtwork(coverModifier, shape, shelfCollectionPlay(item, onClick), onLongPress, onClick, content = artwork)
         } else {
             Box(coverModifier, content = artwork)
         }

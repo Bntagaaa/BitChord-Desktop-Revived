@@ -217,6 +217,7 @@ fun ShelfArtwork(
     onPlay: () -> Unit,
     onMore: (() -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
+    showMore: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -240,27 +241,29 @@ fun ShelfArtwork(
             ) {
                 Icon(SfStyleIcons.ShelfPlay, playLabel, Modifier.size(11.dp, 12.dp), tint = Color.White)
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                Box(
-                    Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.60f))
-                        .clickable(role = Role.Button) {
-                            if (onMore != null) onMore() else menuOpen = true
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(SfStyleIcons.MoreHorizontalRounded, stringResource(Res.string.more), Modifier.size(16.dp), tint = Color.White)
-                }
-                if (onMore == null) {
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text(playLabel) }, onClick = {
-                            menuOpen = false
-                            onPlay()
-                        })
-                        if (onOpen != null) {
-                            DropdownMenuItem(text = { Text(stringResource(Res.string.card_open)) }, onClick = {
+            if (showMore) {
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.60f))
+                            .clickable(role = Role.Button) {
+                                if (onMore != null) onMore() else menuOpen = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SfStyleIcons.MoreHorizontalRounded, stringResource(Res.string.more), Modifier.size(16.dp), tint = Color.White)
+                    }
+                    if (onMore == null) {
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text(playLabel) }, onClick = {
                                 menuOpen = false
-                                onOpen()
+                                onPlay()
                             })
+                            if (onOpen != null) {
+                                DropdownMenuItem(text = { Text(stringResource(Res.string.card_open)) }, onClick = {
+                                    menuOpen = false
+                                    onOpen()
+                                })
+                            }
                         }
                     }
                 }

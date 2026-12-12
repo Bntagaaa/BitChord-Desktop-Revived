@@ -1618,7 +1618,7 @@ private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, 
     Column(modifier.clickable(indication = null, interactionSource = null, onClick = open)) {
         val cover = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(shape)
         if (desktop) {
-            ShelfArtwork(cover, shape, open, content = artwork)
+            ShelfArtwork(cover, shape, open, showMore = false, content = artwork)
         } else {
             Box(cover.clip(shape), content = artwork)
         }
