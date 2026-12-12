@@ -288,7 +288,7 @@ internal object DesktopDiscordRpc {
     private const val KEY_USERNAME = "discord_username"
     private const val KEY_ENABLED = "discord_rpc_enabled"
 
-    private const val APPLICATION_ID = "1411019391843172514"
+    private const val APPLICATION_ID = "1581202898426273835"
     private const val PROJECT_URL = "https://github.com/kushagrasinghx/BitChord"
     private const val ART_PX = 480
     private const val FALLBACK_ART_URL =
