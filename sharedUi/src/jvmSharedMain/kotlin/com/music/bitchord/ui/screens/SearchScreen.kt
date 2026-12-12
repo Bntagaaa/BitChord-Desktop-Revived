@@ -1217,7 +1217,6 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
             shape = artworkShape,
             mode = ArtworkHoverMode.DARKEN_ONLY,
             hovered = rowHovered,
-            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableAsyncImage(
                 url = item.thumbnailUrl.artworkAt(ROW_ART_PX),
