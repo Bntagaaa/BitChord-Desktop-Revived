@@ -175,5 +175,6 @@ fun QueueSidePanel(
         modifier = modifier,
         showTitle = showTitle,
         isPlaying = isPlaying,
+        translucentAutoplaySwitch = false,
     )
 }

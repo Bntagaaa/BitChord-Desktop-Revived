@@ -86,6 +86,7 @@ import com.music.bitchord.ui.player.MixViewOverlay
 import com.music.bitchord.ui.player.MixViewRequest
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.QueueSidePanel
+import com.music.bitchord.ui.player.LocalDesktopQueueAutoplaySwitch
 import com.music.bitchord.ui.player.PlayerBack
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.rememberMixPulse
@@ -4257,6 +4258,16 @@ internal fun BitChordDesktopApp(
             LocalNowPlaying provides selectedSong,
             LocalPlayingTrack provides playback.song.takeIf { playback.isPlaying },
             LocalReduceTrackMotion provides reduceTrackMotion,
+            LocalDesktopQueueAutoplaySwitch provides { checked, enabled, translucent ->
+                DesktopSettingsSwitch(
+                    checked = checked,
+                    onCheckedChange = ::setAutoplay,
+                    enabled = enabled,
+                    label = DesktopStrings["autoplay", "AutoPlay"],
+                    trackOpacity = if (translucent) 0.78f else 1f,
+                    thumbOpacity = if (translucent) 0.92f else 1f,
+                )
+            },
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,
             LocalDesktopSmoothScrollEnabled provides !DesktopAppearanceSettings.reduceAnimation.value,

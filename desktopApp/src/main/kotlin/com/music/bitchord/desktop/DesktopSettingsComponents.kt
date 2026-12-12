@@ -244,6 +244,8 @@ internal fun DesktopSettingsSwitch(
     enabled: Boolean = true,
     label: String? = null,
     interaction: MutableInteractionSource = remember { MutableInteractionSource() },
+    trackOpacity: Float = 1f,
+    thumbOpacity: Float = 1f,
 ) {
     val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -259,8 +261,8 @@ internal fun DesktopSettingsSwitch(
     )
     val dark = DesktopTheme.isDark
     val track by animateColorAsState(
-        if (checked) Color(if (dark) 0xFF30D158 else 0xFF34C759)
-        else Color(0xFF8E8E93).copy(alpha = if (dark) 0.36f else 0.22f),
+        if (checked) Color(if (dark) 0xFF30D158 else 0xFF34C759).copy(alpha = trackOpacity)
+        else Color(0xFF8E8E93).copy(alpha = (if (dark) 0.36f else 0.22f) * trackOpacity),
         animationSpec = if (reduceMotion) snap() else spring(),
         label = "Settings switch track",
     )
@@ -282,7 +284,7 @@ internal fun DesktopSettingsSwitch(
                 translationX = (2.dp.toPx() + 20.dp.toPx() * position) * if (ltr) 1f else -1f
                 transformOrigin = TransformOrigin(if (checked == ltr) 1f else 0f, 0.5f)
                 scaleX = stretch
-            }.size(40.dp, 24.dp).background(Color.White, CircleShape),
+            }.size(40.dp, 24.dp).background(Color.White.copy(alpha = thumbOpacity), CircleShape),
         )
     }
 }
