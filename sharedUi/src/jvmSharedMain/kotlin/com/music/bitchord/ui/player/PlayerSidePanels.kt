@@ -173,5 +173,6 @@ fun QueueSidePanel(
         onClear = onClear,
         modifier = modifier,
         showTitle = showTitle,
+        translucentAutoplaySwitch = false,
     )
 }

@@ -101,6 +101,10 @@ data class QueuePanelColors(
 
 val LocalQueuePanelColors = staticCompositionLocalOf { QueuePanelColors() }
 
+/** Desktop injects its actual Settings switch; mobile keeps its existing queue presentation. */
+val LocalDesktopQueueAutoplaySwitch =
+    staticCompositionLocalOf<(@Composable (Boolean, Boolean, Boolean) -> Unit)?> { null }
+
 /**
  * Swallows whatever scroll the queue list itself didn't use. The player is a
  * ModalBottomSheet, and the sheet's own nested-scroll handler reads that
@@ -256,8 +260,10 @@ internal fun InlineQueue(
     /** The desktop side panel supplies the shared Lyrics / Queue / Now playing header. */
     showTitle: Boolean = true,
     edgeToEdge: Boolean = true,
+    translucentAutoplaySwitch: Boolean = true,
 ) {
     val colors = LocalQueuePanelColors.current
+    val autoplaySwitch = LocalDesktopQueueAutoplaySwitch.current
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
@@ -276,6 +282,11 @@ internal fun InlineQueue(
         ?: contextSong?.albumName?.takeIf { it.isNotBlank() }
         ?: nowPlaying?.song?.playbackSource?.takeIf { it.isNotBlank() }
         ?: nowPlaying?.song?.albumName?.takeIf { it.isNotBlank() }
+    val playingFrom = nowPlaying?.song?.let { song ->
+        song.playbackSource?.takeIf { it.isNotBlank() }
+            ?: song.radioName?.takeIf { it.isNotBlank() }
+            ?: contextTitle
+    }
 
     // Back to the top on a track change — snapped the first time, animated
     // after — but never mid-drag, which would pull the list from under the finger.
@@ -292,7 +303,21 @@ internal fun InlineQueue(
         }
     }
 
+    val sourceLabel: @Composable () -> Unit = {
+        if (autoplaySwitch != null && nowPlaying != null) {
+            Text(
+                text = stringResource(Res.string.playing_from, playingFrom ?: stringResource(Res.string.queue)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
+            )
+        }
+    }
     Column(modifier.fillMaxWidth()) {
+        // The regular desktop sidebar already owns its Queue header.
+        if (!showTitle) sourceLabel()
         if (showTitle || tracks.user.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -314,6 +339,7 @@ internal fun InlineQueue(
             }
             Spacer(Modifier.height(4.dp))
         }
+        if (showTitle) sourceLabel()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -372,9 +398,17 @@ internal fun InlineQueue(
                     }
                     queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, onJumpTo, onRemove)
                 }
-                if (autoplayEnabled || tracks.autoplay.isNotEmpty()) {
+                // Keep the desktop header visible when off so the setting is reversible.
+                if (autoplaySwitch != null || autoplayEnabled || tracks.autoplay.isNotEmpty()) {
                     item(key = "autoplay-heading") {
-                        AutoplayHeading(hasTracks = tracks.autoplay.isNotEmpty(), modifier = queueMotion())
+                        AutoplayHeading(
+                            hasTracks = tracks.autoplay.isNotEmpty(),
+                            autoplayEnabled = autoplayEnabled,
+                            modifier = queueMotion(),
+                            toggle = if (autoplaySwitch != null) {
+                                { autoplaySwitch(autoplayEnabled, !controlsLocked, translucentAutoplaySwitch) }
+                            } else null,
+                        )
                     }
                     queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, onJumpTo, onRemove)
                 }
@@ -468,7 +502,12 @@ private fun QueueClearButton(style: TextStyle, locked: Boolean, onClear: () -> U
 }
 
 @Composable
-private fun AutoplayHeading(hasTracks: Boolean, modifier: Modifier = Modifier) {
+private fun AutoplayHeading(
+    hasTracks: Boolean,
+    modifier: Modifier = Modifier,
+    autoplayEnabled: Boolean = true,
+    toggle: (@Composable () -> Unit)? = null,
+) {
     val colors = LocalQueuePanelColors.current
     Row(
         modifier = modifier
@@ -483,7 +522,7 @@ private fun AutoplayHeading(hasTracks: Boolean, modifier: Modifier = Modifier) {
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
-        Column {
+        Column(modifier = if (toggle != null) Modifier.weight(1f) else Modifier) {
             Text(
                 text = stringResource(Res.string.autoplay),
                 style = MaterialTheme.typography.titleMedium,
@@ -491,11 +530,19 @@ private fun AutoplayHeading(hasTracks: Boolean, modifier: Modifier = Modifier) {
             )
             Text(
                 text = stringResource(
-                    if (hasTracks) Res.string.autoplay_queue_description else Res.string.autoplay_empty_description,
+                    when {
+                        toggle != null && !autoplayEnabled -> Res.string.autoplay_off
+                        hasTracks -> Res.string.autoplay_queue_description
+                        else -> Res.string.autoplay_empty_description
+                    },
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.secondary,
             )
+        }
+        if (toggle != null) {
+            Spacer(Modifier.width(12.dp))
+            toggle()
         }
     }
 }
