@@ -6,8 +6,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.desktop.DesktopPhoneMenuIcons
@@ -25,6 +27,21 @@ import com.music.bitchord.ui.icons.SfStyleIcons
  * Direct `androidx.compose.material.icons` usage is prohibited in migrated desktop UI.
  */
 object DesktopIcons {
+
+    /** Preserve the supplied SVG viewBox and path geometry for tintable player icons. */
+    private fun playerGlyph(name: String, width: Float, height: Float, data: String): ImageVector =
+        ImageVector.Builder(
+            name = name,
+            defaultWidth = 24.dp,
+            defaultHeight = (24f * height / width).dp,
+            viewportWidth = width,
+            viewportHeight = height,
+        ).apply {
+            addPath(
+                pathData = PathParser().parsePathString(data).toNodes(),
+                fill = SolidColor(Color.Black),
+            )
+        }.build()
 
     /** Optical size tokens matching the desktop visual hierarchy. */
     object Size {
@@ -69,6 +86,10 @@ object DesktopIcons {
         val RepeatOne: ImageVector get() = BitChordIcons.RepeatOne
         val Infinity: ImageVector get() = BitChordIcons.Infinity
         val Queue: ImageVector get() = BitChordIcons.Queue
+        /** sidebar.squares.trailing.svg — opens the Now Playing details panel. */
+        val NowPlayingDetails: ImageVector by lazy {
+            playerGlyph("sidebar_squares_trailing", 2358f, 1841f, "M1442 1712H1599V132H1442ZM422 1841H1961C2213 1841 2358 1689 2358 1419V423C2358 153 2213 0 1961 0H422C153 0 0 153 0 423V1419C0 1689 153 1841 422 1841ZM423 1680C257 1680 161 1585 161 1419V423C161 257 257 161 423 161H1935C2101 161 2197 257 2197 423V1419C2197 1585 2101 1680 1935 1680ZM1993 640C2020 640 2039 622 2039 595V408C2039 380 2021 362 1993 362H1804C1778 362 1759 380 1759 408V595C1759 622 1779 640 1804 640ZM1993 1060C2020 1060 2039 1040 2039 1015V826C2039 800 2021 780 1993 780H1804C1778 780 1759 800 1759 826V1015C1759 1040 1779 1060 1804 1060ZM1993 1478C2020 1478 2039 1460 2039 1433V1246C2039 1219 2021 1200 1993 1200H1804C1778 1200 1759 1219 1759 1246V1433C1759 1460 1779 1478 1804 1478Z")
+        }
         val QueueMusic: ImageVector get() = SfStyleIcons.QueueMusic
         val Lyrics: ImageVector get() = SfStyleIcons.Notes
         val LyricsOutline: ImageVector get() = BitChordIcons.Lyrics
@@ -137,7 +158,10 @@ object DesktopIcons {
     }
 
     object Window {
-        val PictureInPicture: ImageVector get() = SfStyleIcons.PictureInPicture
+        /** pip.enter.svg — shared by the expanded, compact, and overflow player controls. */
+        val PictureInPicture: ImageVector by lazy {
+            playerGlyph("pip_enter", 2591f, 2095f, "M314 1632H1054V1471H316C216 1471 161 1417 161 1313V319C161 215 216 161 316 161H1770C1869 161 1925 215 1925 319V898H2086V310C2086 104 1981 0 1773 0H314C104 0 0 104 0 310V1322C0 1528 104 1632 314 1632ZM1295 2095H2278C2486 2095 2591 1991 2591 1785V1137C2591 931 2486 827 2278 827H1295C1086 827 981 930 981 1137V1785C981 1991 1086 2095 1295 2095ZM787 426C783 395 744 361 705 401L594 511L431 347C407 323 367 323 343 347C319 371 319 411 343 435L507 598L397 709C357 748 391 787 422 791L783 847C801 850 817 844 829 833C840 821 846 805 843 787Z")
+        }
         val Fullscreen: ImageVector get() = SfStyleIcons.Fullscreen
         val ExitFullscreen: ImageVector get() = SfStyleIcons.FullscreenExit
         val ExpandLess: ImageVector get() = SfStyleIcons.ChevronUp
