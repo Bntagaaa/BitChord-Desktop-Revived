@@ -590,10 +590,10 @@ private fun DesktopMiniPlayerTools(
                 ) {
                     if (muted) {
                         Icon(painterResource(Res.drawable.bin_volume_off), volumeAction,
-                            tint = Color.White, modifier = Modifier.size(19.dp))
+                            tint = DesktopForeground, modifier = Modifier.size(19.dp))
                     } else {
                         Icon(DesktopIcons.Audio.VolumeUp, volumeAction,
-                            tint = Color.White, modifier = Modifier.size(19.dp))
+                            tint = DesktopForeground, modifier = Modifier.size(19.dp))
                     }
                 }
             }
