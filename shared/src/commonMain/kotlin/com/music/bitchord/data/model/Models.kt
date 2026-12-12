@@ -410,14 +410,14 @@ data class HomeShelf(
 
 /**
  * The layout a shelf of [items] gets, as the web player decides it: rows when
- * YouTube itself listed tracks as rows (or the shelf is Listen again, which the
- * web player shows that way), widescreen cards when most of it is videos.
+ * YouTube itself listed tracks as rows (except Listen again, which uses
+ * playlist-style square cards), widescreen cards when most of it is videos.
  */
 fun shelfLayoutFor(title: String, items: List<ShelfItem>, fromList: Boolean): ShelfLayout {
     if (items.isEmpty()) return ShelfLayout.CARDS
     val first = items.first()
-    if (fromList && first.videoId != null) return ShelfLayout.LIST
-    if (title.trim().equals("Listen again", ignoreCase = true)) return ShelfLayout.LIST
+    val isListenAgain = title.trim().equals("Listen again", ignoreCase = true)
+    if (!isListenAgain && fromList && first.videoId != null) return ShelfLayout.LIST
     if (items.count { it.isVideo } * 2 > items.size) return ShelfLayout.VIDEO
     return ShelfLayout.CARDS
 }
