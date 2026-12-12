@@ -7778,7 +7778,11 @@ private fun DesktopArtistPage(
 
                                 shelves.forEach { shelf ->
                                     item(key = "artist-shelf-${shelf.title}") {
-                                        DesktopShelf(shelf, onItemClick = onShelfItemClick, onOpenMenu = onOpenMenu)
+                                        if (isSimilarArtistsShelf(shelf)) {
+                                            DesktopSimilarArtistsShelf(shelf, onItemClick = onShelfItemClick)
+                                        } else {
+                                            DesktopShelf(shelf, onItemClick = onShelfItemClick, onOpenMenu = onOpenMenu)
+                                        }
                                     }
                                 }
     
@@ -10275,6 +10279,66 @@ private fun TrackAnalysisState.label(): String = when (this) {
     TrackAnalysisState.ANALYSING -> "analysing…"
     TrackAnalysisState.WAITING -> "waiting"
     TrackAnalysisState.FAILED -> "failed"
+}
+
+/** Artist recommendations use their own compact, circular Apple Music-style row. */
+internal fun isSimilarArtistsShelf(shelf: HomeShelf): Boolean =
+    shelf.items.isNotEmpty() && (
+        shelf.title.trim().equals("Fans might also like", ignoreCase = true) ||
+            shelf.title.trim().equals("Similar Artists", ignoreCase = true) ||
+            shelf.items.all {
+                it.videoId == null && browseTypeOf(it.browseId.orEmpty()) == BrowseType.ARTIST
+            }
+    )
+
+internal fun similarArtistCardWidthDp(availableWidthDp: Float, gutterDp: Float): Float =
+    ((availableWidthDp - 2f * gutterDp - 9f * 18f) / 10f).coerceIn(112f, 144f)
+
+@Composable
+private fun DesktopSimilarArtistsShelf(
+    shelf: HomeShelf,
+    onItemClick: (ShelfItem, String?) -> Unit,
+) {
+    Column(Modifier.padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
+        // No heading chevron, subtitle or monthly audience count.
+        SectionTitle("Similar Artists")
+        BoxWithConstraints {
+            val cardWidth = similarArtistCardWidthDp(maxWidth.value, DesktopPageGutter.value).dp
+            DesktopScrollableRow(gutter = DesktopPageGutter, spacing = 18.dp) {
+                items(shelf.items, key = { it.browseId ?: it.videoId ?: it.title }) { item ->
+                    Column(
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .desktopNoHoverClickable(hoverHighlight = false) {
+                                onItemClick(item, shelf.title)
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        DesktopArtwork(
+                            url = item.thumbnailUrl,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(CircleShape)
+                                .background(DesktopGlass)
+                                .testTag("similar-artist-art-${item.browseId ?: item.title}"),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = item.title,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
