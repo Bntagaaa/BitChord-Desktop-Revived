@@ -52,6 +52,8 @@
     <string name="d_open_listenbrainz">ListenBrainz\'i aç</string>
     <string name="d_open_spotify">Spotify\'ı aç</string>
     <string name="d_output_precision">Çıkış hassasiyeti</string>
+    <string name="d_windows_audio_configuration">Windows ses yapılandırması</string>
+    <string name="d_windows_audio_configuration_summary">WASAPI, ASIO ve bit düzeyinde kayıpsız oynatma</string>
     <string name="d_paste_a_cookie_instead">Bunun yerine çerez yapıştır</string>
     <string name="d_paste_the_cookie_header_for_music_youtube_com">music.youtube.com için Cookie başlığını yapıştır.</string>
     <string name="d_playback_speed">Oynatma hızı</string>
