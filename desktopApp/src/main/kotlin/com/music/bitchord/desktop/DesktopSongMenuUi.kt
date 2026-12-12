@@ -1,5 +1,7 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.TextButton
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import com.music.bitchord.ui.screens.desktopTopScrollFade
@@ -20,7 +22,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -45,7 +46,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -531,7 +531,7 @@ internal fun DesktopMiniPlayerMenuItems(
             enabled = actions.enabled,
         ) { dispatch(actions.onOpenPip) }
         DesktopMenuRow(
-            icon = DesktopIcons.Status.Info,
+            icon = DesktopIcons.Player.NowPlayingDetails,
             label = "Now playing details",
             selected = actions.sidePanel == DesktopSidePanel.DETAILS,
         ) { dispatch(actions.onOpenDetails) }
@@ -563,6 +563,7 @@ internal data class DesktopCollectionMenuActions(
     val playlistStale: Boolean = false,
     /** Throws the whole-collection download away; offered when one exists. */
     val onRemovePlaylistDownload: (() -> Unit)? = null,
+    val onAlbumInfo: (() -> Unit)? = null,
 )
 
 @Composable
@@ -612,6 +613,9 @@ internal fun DesktopCollectionContextMenu(
         actions.onShare?.let { share ->
             DesktopMenuRow(DesktopIcons.Actions.Share, "Share") { onDismiss(); share() }
         }
+        actions.onAlbumInfo?.let { info ->
+            DesktopMenuRow(DesktopIcons.Status.Info, DesktopStrings["album_info", "Album Info"]) { onDismiss(); info() }
+        }
         if (actions.onRename != null || actions.onDelete != null) {
             DesktopMenuDivider()
             actions.onRename?.let { rename ->
@@ -619,6 +623,51 @@ internal fun DesktopCollectionContextMenu(
             }
             actions.onDelete?.let { delete ->
                 DesktopMenuRow(DesktopIcons.Actions.Delete, "Delete playlist") { onDismiss(); delete() }
+            }
+        }
+    }
+}
+
+/** Album information is available from the release overflow menu. */
+@Composable
+internal fun DesktopAlbumInfoDialog(
+    title: String,
+    artist: String,
+    metadata: String,
+    description: String?,
+    releaseDate: String?,
+    copyright: String?,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 480.dp) {
+            DesktopDialogHeading(DesktopStrings["album_info", "Album Info"])
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = DesktopForeground)
+                if (artist.isNotBlank()) Text(artist, style = MaterialTheme.typography.bodyLarge, color = DesktopForeground)
+                if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
+                releaseDate?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary) }
+                description?.let {
+                    HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = DesktopForeground)
+                }
+                copyright?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary) }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(DesktopStrings["done", "Done"], color = DesktopAccent)
+                }
             }
         }
     }

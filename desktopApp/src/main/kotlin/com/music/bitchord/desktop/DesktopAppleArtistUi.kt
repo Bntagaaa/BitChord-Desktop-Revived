@@ -1,7 +1,11 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.TextButton
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.screens.appleHeadingText
+import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 
@@ -9,7 +13,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -22,7 +25,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,10 +180,10 @@ internal fun DesktopAppleArtistHeader(
                     Icon(DesktopIcons.Actions.More, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 DesktopDropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(DesktopStrings["play", "Play"]) }, onClick = { menu = false; onPlay() })
-                    DropdownMenuItem(text = { Text(DesktopStrings["shuffle", "Shuffle"]) }, onClick = { menu = false; onShuffle() })
+                    DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(DesktopStrings["play", "Play"]) }, onClick = { menu = false; onPlay() })
+                    DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(DesktopStrings["shuffle", "Shuffle"]) }, onClick = { menu = false; onShuffle() })
                     if (onToggleFavourite != null) {
-                        DropdownMenuItem(text = { Text(if (favourite == true) DesktopStrings["d_remove_from_favourites", "Remove from Favourites"] else DesktopStrings["d_favourite", "Favourite"]) }, onClick = { menu = false; onToggleFavourite() })
+                        DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(if (favourite == true) DesktopStrings["d_remove_from_favourites", "Remove from Favourites"] else DesktopStrings["d_favourite", "Favourite"]) }, onClick = { menu = false; onToggleFavourite() })
                     }
                 }
             }
@@ -274,7 +276,14 @@ internal fun DesktopAppleSongRow(
                 .clickable(onClick = onClick).contextClick(onOpenMenu),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DesktopArtwork(song.thumbnailUrl, Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)), px = 160)
+            DesktopArtwork(
+                song.thumbnailUrl,
+                Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)),
+                px = 160,
+                hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                hovered = hovered,
+                isPlaying = song.hasActivePlayback(),
+            )
             Column(Modifier.weight(1f).padding(start = 16.dp, end = 8.dp)) {
                 Text(song.title, color = DesktopAppleText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = DesktopAppleSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -288,13 +297,6 @@ internal fun DesktopAppleSongRow(
         HorizontalDivider(Modifier.padding(start = 56.dp), thickness = 0.5.dp, color = Color.White.copy(alpha = 0.1f))
     }
 }
-
-/** One line of a song shelf: the compact row Apple stacks four to a column. */
-internal data class AppleSongLine(
-    val title: String,
-    val subtitle: String,
-    val artworkUrl: String?,
-)
 
 /**
  * Apple's song shelf — "Best New Songs", a chart, an artist's top songs: the
@@ -311,7 +313,7 @@ internal data class AppleSongLine(
 @Composable
 internal fun DesktopAppleSongGrid(
     title: String,
-    lines: List<AppleSongLine>,
+    lines: List<ShelfItem>,
     onPlay: (Int) -> Unit,
     onOpenMenu: (Int) -> Unit,
     chevron: Boolean = false,
@@ -347,7 +349,8 @@ internal fun DesktopAppleSongGrid(
                         AppleSongGridLine(
                             title = line.title,
                             subtitle = line.subtitle,
-                            artworkUrl = line.artworkUrl,
+                            artworkUrl = line.thumbnailUrl,
+                            isPlaying = line.hasActivePlayback(),
                             height = rowHeight,
                             showTopDivider = rowIdx == 0,
                             showDivider = rowIdx < column.lastIndex,
@@ -366,6 +369,7 @@ private fun AppleSongGridLine(
     title: String,
     subtitle: String,
     artworkUrl: String?,
+    isPlaying: Boolean,
     height: Dp,
     showTopDivider: Boolean = false,
     showDivider: Boolean = false,
@@ -383,14 +387,14 @@ private fun AppleSongGridLine(
                 .clickable(onClick = onClick).contextClick(onOpenMenu),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(40.dp)) {
-                DesktopArtwork(artworkUrl, Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)), px = 160)
-                if (hovered) {
-                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
-                        Icon(DesktopIcons.Player.Play, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
+            DesktopArtwork(
+                artworkUrl,
+                Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)),
+                px = 160,
+                hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                hovered = hovered,
+                isPlaying = isPlaying,
+            )
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(
                     title,
@@ -453,6 +457,7 @@ internal fun DesktopAppleTopSongs(
                                 title = song.title,
                                 subtitle = song.albumName ?: song.artist,
                                 artworkUrl = song.thumbnailUrl,
+                                isPlaying = song.hasActivePlayback(),
                                 height = 52.dp,
                                 showTopDivider = rowIdx == 0,
                                 showDivider = rowIdx < column.lastIndex,
@@ -510,7 +515,7 @@ internal fun DesktopAppleShelf(
     if (songGrid) {
         DesktopAppleSongGrid(
             shelf.title,
-            shelf.items.map { AppleSongLine(it.title, it.subtitle, it.thumbnailUrl) },
+            shelf.items,
             onPlay = { onItemClick(shelf.items[it], shelf.title) },
             onOpenMenu = { i -> onItemMenu?.invoke(shelf.items[i]) },
             chevron = more != null,
@@ -533,6 +538,8 @@ internal fun DesktopAppleShelf(
                             .desktopHoverFill().clickable { onItemClick(item, shelf.title) }
                             .then(if (onItemMenu == null) Modifier else Modifier.contextClick { onItemMenu(item) }),
                         px = if (item.isVideo) null else 400,
+                        hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY.takeIf { item.videoId != null },
+                        isPlaying = item.hasActivePlayback(),
                     )
                     Text(item.title, fontSize = 13.sp, color = DesktopAppleText, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         textAlign = if (circles) TextAlign.Center else TextAlign.Start,

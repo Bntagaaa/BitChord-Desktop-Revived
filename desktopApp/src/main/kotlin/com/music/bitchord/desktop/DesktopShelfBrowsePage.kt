@@ -1,8 +1,9 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.cursor.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -173,6 +173,7 @@ private fun DesktopBrowseGridCard(
             onPlay = shelfCollectionPlay(item, onClick),
             onMore = onLongPress.takeIf { item.videoId != null },
             onOpen = onClick.takeIf { item.browseId != null },
+            isPlaying = item.hasActivePlayback(),
         ) {
             RetryableAsyncImage(
                 url = if (video) item.thumbnailUrl else item.thumbnailUrl.artworkAt(CARD_ART_PX),

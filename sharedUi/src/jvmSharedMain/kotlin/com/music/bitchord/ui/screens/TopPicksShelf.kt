@@ -1,8 +1,12 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.cursor.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -64,6 +68,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.ShelfPlayButton
+import com.music.bitchord.ui.components.shelfCollectionPlay
+import com.music.bitchord.data.model.ShelfItem
+import androidx.compose.ui.platform.testTag
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -73,7 +81,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -310,14 +317,29 @@ private fun TopPickCard(
 ) {
     val text = cardText(pick, listenerName)
     val longPress = onLongPress?.let { { it(pick) } }
-    val shape = if (LocalDesktopCompactHeadings.current) DesktopTopPickShape else TopPickShape
+    val desktop = LocalDesktopCompactHeadings.current
+    val shape = if (desktop) DesktopTopPickShape else TopPickShape
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val open = { onClick(pick, text.title) }
+    // A release card itself opens the album; its explicit Play button starts the collection.
+    val play = if (pick.kind == TopPickKind.LATEST_RELEASE && pick.browseId != null) {
+        shelfCollectionPlay(
+            ShelfItem(pick.title, pick.subtitle, pick.images.firstOrNull(), videoId = null, browseId = pick.browseId),
+            open,
+        )
+    } else {
+        open
+    }
     Box(
         modifier = modifier
             .aspectRatio(TOP_PICK_RATIO)
             .clip(shape)
             .thumbnailBorder(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .longPressMenuClickable(onClick = { onClick(pick, text.title) }, onLongClick = longPress)
+            .testTag("top-pick-${pick.kind.name}:${pick.title}")
+            .then(if (desktop) Modifier.hoverable(interaction) else Modifier)
+            .longPressMenuClickable(onClick = open, onLongClick = longPress)
             .contextClick(longPress),
     ) {
         val eyebrowColor: Color
@@ -397,7 +419,18 @@ private fun TopPickCard(
                     .aspectRatio(730f / 484f),
             )
         }
-        CardCaption(text, eyebrowColor, Modifier.align(Alignment.BottomStart))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+            if (desktop) {
+                // Reserve a compact slot above the caption so hovering never moves or covers its text.
+                Box(
+                    Modifier.fillMaxWidth().padding(end = 10.dp, bottom = 6.dp).height(30.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    if (hovered) ShelfPlayButton(onClick = play, backgroundAlpha = 0.32f)
+                }
+            }
+            CardCaption(text, eyebrowColor, Modifier.testTag("top-pick-caption"))
+        }
     }
 }
 
@@ -1616,9 +1649,9 @@ private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, 
         )
     }
     Column(modifier.clickable(indication = null, interactionSource = null, onClick = open)) {
-        val cover = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(shape)
+        val cover = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(shape).testTag("mood-art-${mood.name}")
         if (desktop) {
-            ShelfArtwork(cover, shape, open, showMore = false, content = artwork)
+            ShelfArtwork(cover, shape, open, showMore = false, centerPlay = true, content = artwork)
         } else {
             Box(cover.clip(shape), content = artwork)
         }

@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.SfStyleIcons
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,7 +16,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -232,9 +232,10 @@ fun DesktopVideoQueue(
     queue: List<Song>, currentIndex: Int, autoplayEnabled: Boolean, controlsLocked: Boolean,
     onJumpTo: (Int) -> Unit, onRemove: (Int) -> Unit, onMove: (Int, Int) -> Unit,
     onClear: () -> Unit, onDragActiveChange: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
 ) = InlineQueue(queue, currentIndex, autoplayEnabled, controlsLocked, onJumpTo, onRemove,
     onMove, onClear, onDragActiveChange = onDragActiveChange,
-    modifier = modifier.padding(horizontal = 18.dp), showTitle = false, edgeToEdge = false)
+    modifier = modifier.padding(horizontal = 18.dp), showTitle = false, edgeToEdge = false, isPlaying = isPlaying)
 
 @Composable
 internal fun InlineQueue(
@@ -260,6 +261,7 @@ internal fun InlineQueue(
     /** The desktop side panel supplies the shared Lyrics / Queue / Now playing header. */
     showTitle: Boolean = true,
     edgeToEdge: Boolean = true,
+    isPlaying: Boolean? = null,
     translucentAutoplaySwitch: Boolean = true,
 ) {
     val colors = LocalQueuePanelColors.current
@@ -367,6 +369,7 @@ internal fun InlineQueue(
                         InlineQueueRow(
                             song = nowPlaying.song,
                             isCurrent = true,
+                            isPlaying = isPlaying,
                             onClick = { onJumpTo(nowPlaying.timelineIndex) },
                             onRemove = { onRemove(nowPlaying.timelineIndex) },
                             locked = controlsLocked,
@@ -783,6 +786,7 @@ private fun InlineQueueRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean? = null,
     /** @see InlineQueue */
     locked: Boolean = false,
     /** Shows the handle; drags on it go to the callbacks below. */
@@ -848,7 +852,8 @@ private fun InlineQueueRow(
             modifier = Modifier.trackArtSize(44.dp, song.isVideo).testTag("queue-art-${song.videoId}").thumbnailBorder(RoundedCornerShape(6.dp)),
             shape = RoundedCornerShape(6.dp),
             mode = ArtworkHoverMode.DARKEN_AND_PLAY,
-            hovered = rowHovered,
+            hovered = rowHovered && !locked,
+            isPlaying = isCurrent && isPlaying == true,
         ) {
             val artUrl = rememberRemoteArtworkUrl(song)
             RetryableAsyncImage(
@@ -874,7 +879,7 @@ private fun InlineQueueRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (isCurrent) {
+        if (isCurrent && isPlaying == null) {
             Icon(
                 SfStyleIcons.GraphicEq,
                 contentDescription = stringResource(Res.string.now_playing),

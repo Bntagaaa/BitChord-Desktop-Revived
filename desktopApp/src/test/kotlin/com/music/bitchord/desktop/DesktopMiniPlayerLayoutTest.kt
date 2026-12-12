@@ -22,10 +22,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.playback.PlaybackPosition
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -149,6 +151,57 @@ class DesktopMiniPlayerLayoutTest {
             }
             onNodeWithTag("mini-player-track").performMouseInput { click(center) }
             runOnIdle { assertEquals(listOf("pip", "details", "audio", "lyrics", "queue", "expand"), events.actions) }
+        }
+
+    @Test
+    fun timelinePreviewsAndSeeksWithoutOpeningThePlayer() =
+        runDesktopComposeUiTest(width = 840, height = 160) {
+            val events = PlayerEvents()
+            setContent {
+                MaterialTheme(colorScheme = desktopColorScheme()) {
+                    PlayerFixture(events)
+                }
+            }
+            val slider = onNodeWithTag("mini-player-seek")
+            onNodeWithText("0:30").assertIsDisplayed()
+            onNodeWithText("-1:30").assertIsDisplayed()
+
+            slider.performMouseInput { click(center) }
+            runOnIdle {
+                assertEquals(1, events.seeks.size)
+                assertTrue(events.seeks.single() in 59_000L..61_000L)
+                assertTrue(events.actions.isEmpty())
+                events.position.report(events.seeks.single())
+            }
+
+            slider.performMouseInput {
+                moveTo(center)
+                press()
+                moveTo(Offset(center.x * 1.5f, center.y))
+            }
+            runOnIdle {
+                assertEquals(1, events.seeks.size)
+                assertTrue(events.actions.isEmpty())
+            }
+            slider.performMouseInput { release() }
+            runOnIdle {
+                assertEquals(2, events.seeks.size)
+                assertTrue(events.seeks.last() in 89_000L..91_000L)
+            }
+
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
+            runOnIdle {
+                assertEquals(30_000L, events.seeks.last())
+                assertTrue(events.actions.isEmpty())
+                events.canSeek = false
+            }
+            slider.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
+            slider.performMouseInput { click(center) }
+            onNodeWithTag("mini-player-track").performClick()
+            runOnIdle {
+                assertEquals(3, events.seeks.size)
+                assertEquals(listOf("expand"), events.actions)
+            }
         }
 
     @Test
@@ -420,6 +473,9 @@ class DesktopMiniPlayerLayoutTest {
 
     private class PlayerEvents {
         val actions = mutableListOf<String>()
+        val seeks = mutableListOf<Long>()
+        val position = PlaybackPosition().apply { report(30_000L) }
+        var canSeek by mutableStateOf(true)
         var volume by mutableStateOf(0.5f)
         var shuffle by mutableStateOf(false)
         var repeatMode by mutableStateOf(DesktopRepeatMode.OFF)
@@ -453,7 +509,9 @@ class DesktopMiniPlayerLayoutTest {
         } else null
         DesktopMiniPlayer(
             song = song, isPlaying = song != null, isLoading = false, previousEnabled = song != null,
-            progress = 0.36f, volume = events.volume, shuffle = events.shuffle, repeatMode = events.repeatMode,
+            position = events.position, durationMs = 120_000L, volume = events.volume,
+            shuffle = events.shuffle, repeatMode = events.repeatMode,
+            onSeek = if (events.canSeek) ({ events.seeks += it }) else null,
             sidePanel = events.panel, onExpand = { events.actions += "expand" }, onPlayPause = {}, onPrevious = {}, onNext = {},
             onShuffleChange = { events.shuffle = it; events.actions += "shuffle" },
             onRepeatModeChange = { events.repeatMode = it; events.actions += "repeat" },

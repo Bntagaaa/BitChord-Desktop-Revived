@@ -1,5 +1,8 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.IconButton
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.Crossfade
@@ -7,7 +10,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -129,7 +131,8 @@ internal fun DesktopPipUi(
                     }
                     Spacer(Modifier.width(layout.gap.dp * 3))
                     FilledIconButton(onClick = onPlayPause, enabled = state.song != null && !state.controlsLocked,
-                        modifier = Modifier.size(layout.transport.dp).testTag("pip-play"),
+                        modifier = Modifier.size(layout.transport.dp)
+                            .handCursor(state.song != null && !state.controlsLocked).testTag("pip-play"),
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White.copy(alpha = .17f), contentColor = Color.White)) {
                         if (state.loading || state.buffering) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                         else Icon(painterResource(if (state.playing) Res.drawable.player_transport_pause else Res.drawable.player_transport_play),
@@ -222,7 +225,8 @@ private fun PipProgress(state: DesktopPipState, position: PlaybackPosition, onSe
         val currentTrack by rememberUpdatedState(state.song?.videoId)
         val gestureTrack = state.song?.videoId
         key(gestureTrack) {
-            Slider(value, onValueChange = { drag = it }, modifier = Modifier.weight(1f).height(20.dp).testTag("pip-seek"),
+            Slider(value, onValueChange = { drag = it }, modifier = Modifier.weight(1f).height(20.dp)
+                    .handCursor(duration > 0 && !state.controlsLocked).testTag("pip-seek"),
                 enabled = duration > 0 && !state.controlsLocked,
                 onValueChangeFinished = {
                     drag?.takeIf { currentTrack == gestureTrack && !state.controlsLocked }?.let { onSeek((it * duration).toLong()) }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.TopPickMood
@@ -31,12 +30,16 @@ class DesktopMoodCardsTest {
             }
         }
 
-        val caption = onNodeWithText("Energy", useUnmergedTree = true)
-        val captionCenter = caption.fetchSemanticsNode().boundsInRoot.center
-        onRoot().performMouseInput { moveTo(Offset(captionCenter.x, captionCenter.y - 50f)) }
+        val cover = onNodeWithTag("mood-art-ENERGY", useUnmergedTree = true)
+        cover.performMouseInput { moveTo(center) }
 
         onNodeWithContentDescription("More", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithContentDescription("Play", useUnmergedTree = true).performMouseInput { click() }
+        val play = onNodeWithContentDescription("Play", useUnmergedTree = true)
+        val artCenter = cover.fetchSemanticsNode().boundsInRoot.center
+        val playCenter = play.fetchSemanticsNode().boundsInRoot.center
+        assertEquals(artCenter.x, playCenter.x, 1f)
+        assertEquals(artCenter.y, playCenter.y, 1f)
+        play.performMouseInput { click() }
         runOnIdle { assertEquals(TopPickMood.ENERGY, playedMood) }
     }
 }

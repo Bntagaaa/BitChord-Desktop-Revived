@@ -1,5 +1,9 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.cursor.IconButton
+import com.music.bitchord.ui.cursor.OutlinedButton
+import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.Image
@@ -9,13 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -306,7 +306,6 @@ internal fun DesktopSettingsScreen(
         val output by DesktopAudioDevices.selected.collectAsState()
         val outputMode by DesktopAudioOutputSettings.mode.collectAsState()
         val bitPerfect by DesktopAudioOutputSettings.bitPerfect.collectAsState()
-        val lockVolume by DesktopAudioOutputSettings.lockVolume.collectAsState()
         val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
         val eqOn by DesktopEqualizerSettings.enabled.collectAsState()
         val bitPerfectBypass = DesktopPlatform.isWindows &&
@@ -328,53 +327,29 @@ internal fun DesktopSettingsScreen(
                 )
             }
         }
-        val selectedDeviceLabel = when {
-            DesktopPlatform.isWindows && outputMode == DesktopOutputMode.ASIO ->
-                "${outputMode.displayName()} · ${DesktopAudioOutputSettings.selectedAsioLabel()}"
-            DesktopPlatform.isWindows ->
-                "${outputMode.displayName()} · ${DesktopAudioDevices.label(output)}"
-            else -> DesktopAudioDevices.label(output)
+        val selectedDeviceLabel = if (DesktopPlatform.isWindows && outputMode == DesktopOutputMode.ASIO) {
+            val asioDevice by DesktopAudioOutputSettings.asioDevice.collectAsState()
+            val deviceChanges by DesktopAudioDevices.changes.collectAsState()
+            remember(asioDevice, deviceChanges) { DesktopAudioOutputSettings.selectedAsioLabel() }
+        } else {
+            DesktopAudioDevices.label(output)
         }
         choice(
             AUDIO_OUTPUT.title,
             selectedDeviceLabel,
-            "output device system default speakers headphones sound card advanced WASAPI exclusive ASIO bit-perfect",
+            "output device system default speakers headphones sound card advanced",
             icon = DesktopIcons.Audio.Speaker,
-            subtitle = when {
-                activeOutput.isFallbackToShared ->
-                    "Using Shared fallback (${activeOutput.fallbackReason ?: "exclusive device unavailable"})"
-                DesktopPlatform.isWindows && activeOutput.isHardwareOpen && activeOutput.effectiveMode.isExclusiveHardware ->
-                    activeOutput.shortSummary()
-                DesktopPlatform.isWindows && outputMode.isExclusiveHardware ->
-                    "${outputMode.displayName()} (opens on playback)"
-                else -> null
-            },
         ) {
             onOpenPage(AUDIO_OUTPUT)
         }
         if (DesktopPlatform.isWindows) {
-            toggle(
-                DesktopStrings["d_bit_perfect_mode", "Bit-perfect mode"],
-                if (bitPerfectBypass) {
-                    "Active — Equalizer, Spatial audio, Skip silence, Playback speed, Crossfade, and Automix are bypassed"
-                } else {
-                    "Bypass in-app DSP whenever WASAPI Exclusive or ASIO is playing"
-                },
-                bitPerfect,
-                DesktopAudioOutputSettings::setBitPerfect,
-                icon = DesktopIcons.Audio.HighQuality,
-            )
-            toggle(
-                DesktopStrings["d_lock_exclusive_volume", "Lock volume at 100%"],
-                if (activeOutput.lockVolumeActive) {
-                    "Active — sending unscaled unity gain to DAC"
-                } else {
-                    "Fix app volume at 100% in Exclusive and ASIO modes"
-                },
-                lockVolume,
-                DesktopAudioOutputSettings::setLockVolume,
-                icon = DesktopIcons.Settings.Lock,
-            )
+            val title = WINDOWS_AUDIO_CONFIGURATION.title
+            val subtitle = DesktopStrings["d_windows_audio_configuration_summary", "WASAPI, ASIO and bit-perfect playback"]
+            row(title, subtitle, "output mode active output exclusive shared bit-perfect lock volume 100%", icon = true) {
+                DesktopSettingsRow(title, subtitle, icon = DesktopIcons.Settings.Sliders, onClick = {
+                    onOpenPage(WINDOWS_AUDIO_CONFIGURATION)
+                })
+            }
         }
         toggle(
             DesktopStrings["automix", "Automix [BETA]"],

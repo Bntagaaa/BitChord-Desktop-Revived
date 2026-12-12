@@ -1,5 +1,10 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.AnimatedContent
@@ -13,7 +18,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -332,14 +336,23 @@ internal fun DesktopNowPlayingDetailsPanel(
                 Text("Nothing up next", color = secondary, fontSize = 13.sp)
             } else {
                 upcoming.forEach { (index, next) ->
+                    val hoverInteraction = remember { MutableInteractionSource() }
+                    val hovered by hoverInteraction.collectIsHoveredAsState()
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                            .hoverable(hoverInteraction)
                             .clickable { onPlayQueueIndex(index) }
                             .padding(vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(11.dp),
                     ) {
-                        DesktopArtwork(next.thumbnailUrl, Modifier.size(47.dp).clip(RoundedCornerShape(4.dp)), px = 160)
+                        DesktopArtwork(
+                            next.thumbnailUrl,
+                            Modifier.size(47.dp).clip(RoundedCornerShape(4.dp)),
+                            px = 160,
+                            hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                            hovered = hovered,
+                        )
                         Column(Modifier.weight(1f)) {
                             Text(next.title, color = foreground, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(next.artist, color = secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
