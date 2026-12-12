@@ -2041,8 +2041,8 @@ internal fun BitChordDesktopApp(
     // the process playback service owns the callbacks and does not retain this composition.
     DisposableEffect(playbackService, partySync) {
         val callbacks = DesktopPlaybackService.UiCallbacks(
-            onEnded = {
-                selectedSong?.let(DesktopScrobbling::onPlaybackEnded)
+            onEnded = { endedSong ->
+                DesktopScrobbling.onPlaybackEnded(endedSong)
                 if (DesktopSleepTimer.afterTrack.value) {
                     DesktopSleepTimer.cancel()
                 } else if (repeatMode == DesktopRepeatMode.ONE) {
@@ -2052,6 +2052,7 @@ internal fun BitChordDesktopApp(
                 } else playNext()
             },
             onCrossfaded = { song ->
+                DesktopScrobbling.onTrackHandoff()
                 scope.launch {
                     liveQueue = liveQueue.afterHandoffTo(song.videoId)
                     saveQueue()
