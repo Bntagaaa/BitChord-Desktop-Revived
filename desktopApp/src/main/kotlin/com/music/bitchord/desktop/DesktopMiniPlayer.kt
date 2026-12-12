@@ -5,7 +5,6 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +43,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,12 +51,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onKeyEvent
@@ -78,6 +80,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,7 +96,10 @@ import bitchord.desktopapp.generated.resources.player_transport_previous
 import bitchord.desktopapp.generated.resources.bin_volume_off
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.player.rememberPlayerScrub
 import org.jetbrains.compose.resources.painterResource
+import kotlin.math.roundToLong
 
 /** Extra desktop tools share the track's existing overflow, including at narrow widths. */
 internal data class DesktopMiniPlayerMenuActions(
@@ -121,7 +127,8 @@ internal fun DesktopMiniPlayer(
     isPlaying: Boolean,
     isLoading: Boolean,
     previousEnabled: Boolean,
-    progress: Float,
+    position: PlaybackPosition,
+    durationMs: Long,
     volume: Float,
     shuffle: Boolean,
     repeatMode: DesktopRepeatMode,
@@ -148,7 +155,7 @@ internal fun DesktopMiniPlayer(
     morphProgress: () -> Float = { 0f },
     onBoundsChanged: ((Rect) -> Unit)? = null,
     hiddenBehindPlayer: Boolean = false,
-    progressProvider: (() -> Float)? = null,
+    onSeek: ((Long) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val dockInteraction = remember { MutableInteractionSource() }
@@ -262,8 +269,9 @@ internal fun DesktopMiniPlayer(
                 } else {
                     DesktopMiniPlayerTrack(
                         song = song,
-                        progress = progress,
-                        progressProvider = progressProvider,
+                        position = position,
+                        durationMs = durationMs,
+                        onSeek = onSeek,
                         showArtwork = showArtwork,
                         hiddenBehindPlayer = hiddenBehindPlayer,
                         dockHovered = dockHovered,
@@ -293,8 +301,9 @@ internal fun DesktopMiniPlayer(
 @Composable
 private fun DesktopMiniPlayerTrack(
     song: Song,
-    progress: Float,
-    progressProvider: (() -> Float)?,
+    position: PlaybackPosition,
+    durationMs: Long,
+    onSeek: ((Long) -> Unit)?,
     showArtwork: Boolean,
     hiddenBehindPlayer: Boolean,
     dockHovered: Boolean,
@@ -304,17 +313,18 @@ private fun DesktopMiniPlayerTrack(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val foreground = DesktopForeground
-    Column(
-        modifier.clip(RoundedCornerShape(6.dp))
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onExpand)
-            .semantics { contentDescription = "Expand player" }
-            .testTag("mini-player-track"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(32.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onExpand)
+                .semantics { contentDescription = "Expand player" }
+                .testTag("mini-player-track"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (showArtwork) {
                 val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
-                Box(Modifier.trackArtSize(38.dp, song.isVideo).clip(RoundedCornerShape(6.dp)).testTag("mini-player-artwork")) {
+                Box(Modifier.trackArtSize(32.dp, song.isVideo).clip(RoundedCornerShape(6.dp)).testTag("mini-player-artwork")) {
                     DesktopAutoMixArtwork(song, ROW_ART_PX, Modifier.fillMaxSize())
                     if (videoBetaEnabled && song.isVideo && !hiddenBehindPlayer) {
                         DesktopMusicVideoSurface(
@@ -337,22 +347,105 @@ private fun DesktopMiniPlayerTrack(
             Column(Modifier.weight(1f)) {
                 Text(song.title, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 14.sp, lineHeight = 17.sp)
+                    fontSize = 13.sp, lineHeight = 15.sp)
                 Text(song.artist, color = foreground.copy(alpha = 0.66f), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    fontSize = 13.sp, lineHeight = 16.sp)
+                    fontSize = 11.sp, lineHeight = 13.sp)
             }
         }
-        // The baseline mini-player progress is read-only; keep seeking in the expanded player.
-        Canvas(Modifier.fillMaxWidth().height(2.dp).testTag("mini-player-progress").semantics {
-            val fraction = (progressProvider?.invoke() ?: progress).coerceIn(0f, 1f)
-            progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-        }) {
-            val fraction = (progressProvider?.invoke() ?: progress).coerceIn(0f, 1f)
-            val radius = CornerRadius(size.height / 2)
-            drawRoundRect(foreground.copy(alpha = 0.13f), cornerRadius = radius)
-            drawRoundRect(foreground.copy(alpha = 0.78f),
-                size = Size(size.width * fraction, size.height), cornerRadius = radius)
+        val seek = onSeek.takeUnless { hiddenBehindPlayer || durationMs <= 0 }
+        key(song.videoId, durationMs, seek != null) {
+            DesktopMiniPlayerTimeline(song.videoId, position, durationMs, seek)
+        }
+    }
+}
+
+@Composable
+private fun DesktopMiniPlayerTimeline(
+    trackId: String,
+    position: PlaybackPosition,
+    durationMs: Long,
+    onSeek: ((Long) -> Unit)?,
+) {
+    val scrub = rememberPlayerScrub(trackId, position, durationMs)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val shown = scrub.shown(position.positionMs, durationMs)
+    val elapsedMs = (shown.toDouble() * durationMs).roundToLong()
+    val finishSeek = {
+        scrub.release { onSeek?.invoke((it.toDouble() * durationMs).roundToLong()) }
+    }
+    val seekTo = { fraction: Float ->
+        scrub.drag(fraction.coerceIn(0f, 1f))
+        finishSeek()
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp).testTag("mini-player-progress")) {
+        val showTimes = durationMs > 0 && maxWidth >= 140.dp
+        val timeWidth = if (durationMs >= 6_000_000L) 52.dp else 38.dp
+        val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showTimes) {
+                val elapsedSeconds = elapsedMs / 1_000L
+                Text(
+                    text = remember(elapsedSeconds) { formatTime(elapsedMs) },
+                    modifier = Modifier.width(timeWidth),
+                    color = DesktopSecondary,
+                    style = timeStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            DesktopThinSlider(
+                value = shown,
+                onValueChange = scrub::drag,
+                onValueChangeFinished = finishSeek,
+                onValueChangeCancelled = scrub::cancelDrag,
+                idleHeight = if (onSeek != null && (hovered || focused)) 7.dp else 5.dp,
+                activeHeight = 8.dp,
+                interactive = onSeek != null,
+                modifier = Modifier.weight(1f).height(20.dp).testTag("mini-player-seek")
+                    .then(if (onSeek != null) {
+                        Modifier.hoverable(interaction)
+                            .onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isCtrlPressed ||
+                                    event.isMetaPressed || event.isShiftPressed
+                                ) return@onKeyEvent false
+                                val step = 5_000f / durationMs
+                                val next = when (event.key) {
+                                    Key.DirectionLeft, Key.DirectionDown -> shown - step
+                                    Key.DirectionRight, Key.DirectionUp -> shown + step
+                                    Key.MoveHome -> 0f
+                                    Key.MoveEnd -> 1f
+                                    else -> return@onKeyEvent false
+                                }
+                                seekTo(next)
+                                true
+                            }
+                            .focusable(interactionSource = interaction)
+                    } else Modifier)
+                    .semantics {
+                        contentDescription = "Playback position"
+                        if (durationMs > 0) {
+                            progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                        }
+                        if (onSeek != null) setProgress { seekTo(it); true }
+                    },
+            )
+            if (showTimes) {
+                val remainingMs = durationMs - elapsedMs
+                val remainingSeconds = remainingMs / 1_000L
+                Text(
+                    text = remember(remainingSeconds) { "-" + formatTime(remainingMs) },
+                    modifier = Modifier.width(timeWidth),
+                    color = DesktopSecondary,
+                    style = timeStyle,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
