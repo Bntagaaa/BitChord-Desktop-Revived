@@ -4213,9 +4213,10 @@ internal fun BitChordDesktopApp(
 
     val pipController = pipHost.controller
     fun openPip() {
-        if (pipController.show()) {
-            dismissExpandedPlayerForNavigation()
-        } else DesktopPlayerHost.showMessage("Picture in picture is unavailable; playback continues")
+        val showUnavailable = { DesktopPlayerHost.showMessage("Picture in picture is unavailable; playback continues") }
+        if (!pipController.show(onReady = ::dismissExpandedPlayerForNavigation, onFailed = showUnavailable)) {
+            showUnavailable()
+        }
     }
 
     MaterialTheme(

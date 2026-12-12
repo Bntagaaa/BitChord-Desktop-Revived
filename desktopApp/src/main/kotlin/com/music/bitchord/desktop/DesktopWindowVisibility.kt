@@ -42,8 +42,7 @@ internal object DesktopWindowVisibility {
     @Volatile
     var keepRunningWhenClosed: Boolean = false
 
-    /** Registered by the app, removed on disposal; failure preserves normal close-to-tray. */
-    @Volatile var onClosedToTray: () -> Unit = {}
+    /** Registered by the app and removed on disposal. */
     @Volatile var onMainShown: () -> Unit = {}
 
     fun hideForPip() = hide()
@@ -69,6 +68,16 @@ internal object DesktopWindowVisibility {
         _raiseRequest.value = _raiseRequest.value + 1L
     }
 
+    fun closeWithOptionalPip(controller: DesktopPipController?, finishClose: () -> Unit) {
+        if (controller != null && keepRunningWhenClosed && DesktopPipSettings.state.value.onClose) {
+            val opening = controller.show(onFailed = {
+                if (keepRunningWhenClosed) finishClose()
+            })
+            if (opening) return
+        }
+        finishClose()
+    }
+
     /**
      * Handles the window's close request.
      * @return true when the caller should end the application.
@@ -76,7 +85,6 @@ internal object DesktopWindowVisibility {
     fun onCloseRequest(): Boolean {
         if (!keepRunningWhenClosed) return true
         hide()
-        runCatching { onClosedToTray() }.onFailure { DesktopTrackLog.log("PiP activation failed; remaining in tray") }
         DesktopTrackLog.log("window closed to the tray; playback continues")
         return false
     }

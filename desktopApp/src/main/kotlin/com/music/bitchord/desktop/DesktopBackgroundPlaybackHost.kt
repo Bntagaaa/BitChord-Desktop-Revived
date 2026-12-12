@@ -195,12 +195,6 @@ internal fun DesktopBackgroundPlaybackHost(
         )
         pipHost.session = session
         DesktopWindowVisibility.onMainShown = pipHost.controller::mainShown
-        DesktopWindowVisibility.onClosedToTray = {
-            if (DesktopWindowVisibility.keepRunningWhenClosed &&
-                DesktopPipSettings.state.value.onClose) {
-                pipHost.controller.show()
-            }
-        }
         DesktopTrayMenu.bind(
             onPlayPause = service::togglePlayPause,
             onNext = service::next,
@@ -238,7 +232,6 @@ internal fun DesktopBackgroundPlaybackHost(
         onDispose {
             if (pipHost.session === session) pipHost.session = null
             DesktopWindowVisibility.onMainShown = {}
-            DesktopWindowVisibility.onClosedToTray = {}
             pipHost.controller.dispose()
             DesktopWindowsMedia.stop()
             DesktopWindowsTaskbarControls.stop()
