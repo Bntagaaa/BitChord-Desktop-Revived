@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.scaleOut
@@ -15,7 +17,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -159,7 +160,7 @@ internal fun MixViewPopup(
                 if (visible) {
                     Modifier
                         .containSheetGestures()
-                        .clickable(
+                        .plainClickable(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },
                             onClick = onDismiss,
@@ -195,7 +196,7 @@ internal fun MixViewPopup(
                         },
                     )
                     // Taps on the card are the card's, not the scrim's.
-                    .clickable(
+                    .plainClickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
                         onClick = {},

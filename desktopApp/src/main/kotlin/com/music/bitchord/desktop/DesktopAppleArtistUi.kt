@@ -1,5 +1,8 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.TextButton
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
@@ -9,7 +12,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -22,7 +24,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,10 +179,10 @@ internal fun DesktopAppleArtistHeader(
                     Icon(DesktopIcons.Actions.More, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 DesktopDropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(DesktopStrings["play", "Play"]) }, onClick = { menu = false; onPlay() })
-                    DropdownMenuItem(text = { Text(DesktopStrings["shuffle", "Shuffle"]) }, onClick = { menu = false; onShuffle() })
+                    DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(DesktopStrings["play", "Play"]) }, onClick = { menu = false; onPlay() })
+                    DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(DesktopStrings["shuffle", "Shuffle"]) }, onClick = { menu = false; onShuffle() })
                     if (onToggleFavourite != null) {
-                        DropdownMenuItem(text = { Text(if (favourite == true) DesktopStrings["d_remove_from_favourites", "Remove from Favourites"] else DesktopStrings["d_favourite", "Favourite"]) }, onClick = { menu = false; onToggleFavourite() })
+                        DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(if (favourite == true) DesktopStrings["d_remove_from_favourites", "Remove from Favourites"] else DesktopStrings["d_favourite", "Favourite"]) }, onClick = { menu = false; onToggleFavourite() })
                     }
                 }
             }

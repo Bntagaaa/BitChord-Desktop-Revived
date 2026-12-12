@@ -1,5 +1,9 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.cursor.IconButton
+import com.music.bitchord.ui.cursor.OutlinedButton
+import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.Image
@@ -9,13 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment

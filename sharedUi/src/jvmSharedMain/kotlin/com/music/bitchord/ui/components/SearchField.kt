@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.BitChordIcons
 
 import com.music.bitchord.ui.icons.SfStyleIcons
@@ -7,7 +8,6 @@ import com.music.bitchord.ui.icons.SfStyleIcons
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer

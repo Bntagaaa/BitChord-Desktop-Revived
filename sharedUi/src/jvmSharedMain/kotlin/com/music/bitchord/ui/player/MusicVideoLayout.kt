@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import com.music.bitchord.ui.icons.BitChordIcons
 
 import com.music.bitchord.ui.icons.SfStyleIcons
@@ -9,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,7 +113,7 @@ internal fun FullscreenVideoPlayer(
                     }
                 }
             }
-            .clickable(
+            .plainClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { controlsShown = !controlsShown },
