@@ -5374,7 +5374,9 @@ internal fun BitChordDesktopApp(
                                                 onDismiss = ::goBack,
                                             )
                                             DesktopSettingsPage.TRANSLATION_LANGUAGE -> DesktopTranslationLanguageDialog(onDismiss = ::goBack)
-                                            DesktopSettingsPage.SPOTIFY_CANVAS -> DesktopSpotifyCanvasDialog(
+                                            DesktopSettingsPage.SPOTIFY_CANVAS -> DesktopSpotifyAccountPage(
+                                                bottomScrollInset = contentPadding.calculateBottomPadding(),
+                                                connected = spotifyCanvasCookie.isNotBlank(),
                                                 onDismiss = ::goBack,
                                                 onSaved = { cookie ->
                                                     spotifyCanvasCookie = cookie
@@ -5383,13 +5385,7 @@ internal fun BitChordDesktopApp(
                                                     // Even reconnecting to the same account must retry.
                                                     spotifyReloads++
                                                 },
-                                            )
-                                            DesktopSettingsPage.INTEGRATIONS -> DesktopIntegrationsDialog(
-                                                onOpenYouTube = { overlays.accounts = true },
-                                                song = playback.song,
-                                                spotifyConnected = spotifyCanvasCookie.isNotBlank(),
-                                                onOpenSpotify = { openSettingsPage(DesktopSettingsPage.SPOTIFY_CANVAS) },
-                                                onDisconnectSpotify = {
+                                                onDisconnect = {
                                                     DesktopSpotifyToken.setCookie("")
                                                     DesktopSpotifyLibraryAuth.invalidate()
                                                     spotifyCanvasCookie = ""
@@ -5403,10 +5399,24 @@ internal fun BitChordDesktopApp(
                                                     }
                                                     DesktopPlayerHost.showMessage("Spotify disconnected. YouTube Music playback is unchanged.")
                                                 },
+                                            )
+                                            DesktopSettingsPage.INTEGRATIONS -> DesktopIntegrationsPage(
+                                                bottomScrollInset = contentPadding.calculateBottomPadding(),
+                                                youtubeSignedIn = youtubeSignedIn,
+                                                youtubeAccountName = activeAccount?.name?.takeIf(String::isNotBlank),
+                                                spotifyConnected = spotifyCanvasCookie.isNotBlank(),
+                                                onOpenYouTube = { overlays.accounts = true },
+                                                onOpenSpotify = { openSettingsPage(DesktopSettingsPage.SPOTIFY_CANVAS) },
+                                                onOpenDiscord = { openSettingsPage(DesktopSettingsPage.DISCORD_INTEGRATION) },
                                                 onOpenLastfm = { overlays.lastfmLogin = true },
                                                 onOpenListenBrainz = { overlays.listenBrainzToken = true },
+                                            )
+                                            DesktopSettingsPage.DISCORD_INTEGRATION -> DesktopDiscordIntegrationPage(
+                                                bottomScrollInset = contentPadding.calculateBottomPadding(),
+                                                song = playback.song,
+                                                position = playerPosition,
+                                                durationMs = playback.durationMs,
                                                 onOpenDiscordToken = { overlays.discordToken = true },
-                                                onDismiss = ::goBack,
                                             )
                                             DesktopSettingsPage.DRIVE_BACKUP -> DesktopDriveBackupPage(
                                                 listState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_BACKUP),
@@ -10666,7 +10676,7 @@ private fun String.isUnknownArtist(): Boolean =
         isBlank()
 
 
-private fun formatTime(ms: Long): String {
+internal fun formatTime(ms: Long): String {
     val totalSeconds = (ms / 1_000L).coerceAtLeast(0L)
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
