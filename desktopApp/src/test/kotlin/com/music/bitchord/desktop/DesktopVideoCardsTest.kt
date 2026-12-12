@@ -68,7 +68,8 @@ class DesktopVideoCardsTest {
         assertTrue(artworkBounds.contains(playBounds.center))
         assertTrue(artworkBounds.contains(moreBounds.center))
         assertTrue(playBounds.center.x < artworkBounds.center.x && playBounds.center.y > artworkBounds.center.y)
-        assertTrue(moreBounds.center.x > artworkBounds.center.x && moreBounds.center.y < artworkBounds.center.y)
+        assertTrue(moreBounds.center.x > artworkBounds.center.x && moreBounds.center.y > artworkBounds.center.y)
+        assertEquals(playBounds.center.y, moreBounds.center.y, 1f)
         play.performMouseInput { click() }
         more.performMouseInput { click() }
         runOnIdle {
