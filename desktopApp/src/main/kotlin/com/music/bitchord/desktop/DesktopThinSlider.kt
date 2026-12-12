@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.handCursor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -97,7 +98,7 @@ internal fun DesktopThinSlider(
     } else Modifier
     Box(
         // Generous invisible hit target around the thin visible bar.
-        modifier = modifier.height(activeHeight + 22.dp).then(gesture),
+        modifier = modifier.height(activeHeight + 22.dp).then(gesture).handCursor(interactive),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(

@@ -1,7 +1,8 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -277,6 +278,7 @@ private fun ReleaseMarkdownInline(node: Node, style: TextStyle) {
     ClickableText(
         text = spans,
         style = style.copy(color = foreground),
+        modifier = Modifier.handCursor(spans.getStringAnnotations("release-link", 0, spans.length).isNotEmpty()),
         onClick = { offset ->
             spans.getStringAnnotations(tag = "release-link", start = offset, end = offset)
                 .firstOrNull()?.item?.let(DesktopExternalLinks::open)
