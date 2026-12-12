@@ -26,7 +26,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -144,7 +146,7 @@ internal data class DesktopMenuPortalEntry(
 internal class DesktopMenuMorphState(reduceAnimation: Boolean) {
     val sizeAnim = Animatable(if (reduceAnimation) 1f else 0f)
     val radiusAnim = Animatable(if (reduceAnimation) 1f else 0f)
-    val panelAlphaAnim = Animatable(1f)
+    val panelAlphaAnim = Animatable(if (reduceAnimation) 1f else 0f)
     val contentAlphaAnim = Animatable(if (reduceAnimation) 1f else 0f)
     val contentScaleAnim = Animatable(if (reduceAnimation) 1f else DesktopMenuMotion.CONTENT_START_SCALE)
 
@@ -159,7 +161,9 @@ internal class DesktopMenuMorphState(reduceAnimation: Boolean) {
     var startWidthPx by mutableFloatStateOf(0f)
     var startHeightPx by mutableFloatStateOf(0f)
     var startRadiusPx by mutableFloatStateOf(0f)
-    var corner by mutableStateOf(DesktopMenuCorner.TOP_END)
+    var pivotX by mutableFloatStateOf(0f)
+    var pivotY by mutableFloatStateOf(0f)
+    val transformOrigin: TransformOrigin get() = TransformOrigin(pivotX, pivotY)
 }
 
 internal val LocalDesktopMenuPortal = staticCompositionLocalOf<DesktopMenuPortalState?> { null }
@@ -202,6 +206,12 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
                     morph.radiusAnim.animateTo(
                         1f,
                         tween(durationMillis = DesktopMenuMotion.OPEN_RADIUS_MS, easing = DesktopMenuMotion.EaseOut),
+                    )
+                }
+                launch {
+                    morph.panelAlphaAnim.animateTo(
+                        1f,
+                        tween(durationMillis = DesktopMenuMotion.OPEN_PANEL_ALPHA_MS, easing = DesktopMenuMotion.EaseOut),
                     )
                 }
                 launch {
@@ -314,7 +324,6 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
         val margin = with(density) { 12.dp.roundToPx() }
         val overlayPad = with(density) { 8.dp.roundToPx() }
         val minAdjacentHeight = with(density) { 96.dp.roundToPx() }
-        val defaultStartPx = with(density) { DesktopMenuMotion.DEFAULT_MORPH_START_DP.dp.toPx() }
         Layout(
             content = {
                 CompositionLocalProvider(LocalDesktopMenuMorph provides morph) {
@@ -337,12 +346,9 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
             modifier = Modifier.fillMaxSize(),
         ) { measurables, constraints ->
             val anchor = shown.anchor.translate(-state.originInRoot)
-            val startW = if (anchor.width > 1f) anchor.width else defaultStartPx
-            val startH = if (anchor.height > 1f) anchor.height else defaultStartPx
-            val startR = shown.anchorCornerRadiusPx ?: (minOf(startW, startH) / 2f)
-            morph.startWidthPx = startW
-            morph.startHeightPx = startH
-            morph.startRadiusPx = startR
+            morph.startWidthPx = 0f
+            morph.startHeightPx = 0f
+            morph.startRadiusPx = 0f
 
             val useOverlayAnchor = shown.overlayAnchor && anchor.width > 1f && anchor.height > 1f
             val pad = if (useOverlayAnchor) overlayPad else margin
@@ -371,13 +377,11 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
 
             val finalX: Int
             val finalY: Int
-            val placeAbove: Boolean
-            val alignEnd: Boolean
 
             if (useOverlayAnchor) {
                 val fitsBelow = anchor.top.roundToInt() + child.height + overlayPad <= constraints.maxHeight
                 val fitsAbove = anchor.bottom.roundToInt() - child.height >= overlayPad
-                placeAbove = !fitsBelow && fitsAbove
+                val placeAbove = !fitsBelow && fitsAbove
                 val rawY = if (placeAbove) anchor.bottom.roundToInt() - child.height else anchor.top.roundToInt()
                 finalY = rawY.coerceIn(
                     overlayPad,
@@ -386,7 +390,7 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
 
                 val leftAligned = anchor.left.roundToInt()
                 val rightAligned = anchor.right.roundToInt() - child.width
-                alignEnd = (anchor.center.x >= constraints.maxWidth * 0.5f ||
+                val alignEnd = (anchor.center.x >= constraints.maxWidth * 0.5f ||
                     leftAligned + child.width + overlayPad > constraints.maxWidth) &&
                     rightAligned >= overlayPad
                 val rawX = if (alignEnd) rightAligned else leftAligned
@@ -397,7 +401,7 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
             } else {
                 val below = anchor.bottom.roundToInt() + margin
                 val above = anchor.top.roundToInt() - child.height - margin
-                placeAbove = below + child.height + margin > constraints.maxHeight && above >= margin
+                val placeAbove = below + child.height + margin > constraints.maxHeight && above >= margin
                 val y = if (placeAbove) above else below
                 finalX = (anchor.left.roundToInt() + shown.horizontalBiasPx).coerceIn(
                     margin,
@@ -407,15 +411,14 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
                     margin,
                     (constraints.maxHeight - child.height - margin).coerceAtLeast(margin),
                 )
-                alignEnd = child.width > 0 && (anchor.center.x - finalX) > child.width * 0.5f
             }
 
-            morph.corner = when {
-                placeAbove && alignEnd -> DesktopMenuCorner.BOTTOM_END
-                placeAbove && !alignEnd -> DesktopMenuCorner.BOTTOM_START
-                !placeAbove && alignEnd -> DesktopMenuCorner.TOP_END
-                else -> DesktopMenuCorner.TOP_START
-            }
+            morph.pivotX = if (child.width > 0) {
+                ((anchor.center.x - finalX) / child.width.toFloat()).coerceIn(0f, 1f)
+            } else 0.5f
+            morph.pivotY = if (child.height > 0) {
+                ((anchor.center.y - finalY) / child.height.toFloat()).coerceIn(0f, 1f)
+            } else 0f
 
             layout(constraints.maxWidth, constraints.maxHeight) {
                 child.place(finalX, finalY)

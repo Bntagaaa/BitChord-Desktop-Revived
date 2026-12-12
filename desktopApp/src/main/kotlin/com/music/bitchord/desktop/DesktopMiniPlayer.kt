@@ -549,13 +549,9 @@ private fun adjustMiniPlayerVolume(
 @Composable
 private fun DesktopMiniPlayerFallbackMenu(hasSong: Boolean, actions: DesktopMiniPlayerMenuActions, buttonSize: Dp) {
     var open by remember { mutableStateOf(false) }
-    val portal = LocalDesktopMenuPortal.current
     val anchorId = remember { Any() }
     var buttonBounds by remember { mutableStateOf<Rect?>(null) }
-    val hidden = portal?.isAnchorHidden(anchorId) == true
-    val buttonModifier = Modifier
-        .onGloballyPositioned { buttonBounds = it.boundsInRoot() }
-        .graphicsLayer { alpha = if (hidden) 0f else 1f }
+    val buttonModifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInRoot() }
     Box {
         if (hasSong) {
             DesktopMoreButton(

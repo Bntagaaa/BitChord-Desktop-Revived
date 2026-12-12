@@ -86,15 +86,18 @@ class DesktopMenuMorphTest {
             compose.runOnIdle { open.value = true }
             compose.mainClock.advanceTimeBy(32)
 
-            assertTrue(portal.isAnchorHidden(anchorId), "Anchor should hide while menu is opening")
             val morph = assertNotNull(capturedMorph)
+            assertEquals(0f, morph.startWidthPx)
+            assertEquals(0f, morph.startHeightPx)
+            assertEquals(0f, morph.startRadiusPx)
             assertFalse(morph.settled, "Menu should not be settled at 32ms")
             assertTrue(morph.sizeProgress < 0.5f, "Size morph should still be expanding at 32ms: ${morph.sizeProgress}")
-            assertEquals(DesktopMenuCorner.TOP_END, morph.corner)
+            assertTrue(morph.pivotX > 0.85f && morph.pivotY < 0.25f, "Pivot should track right-side anchor: (${morph.pivotX}, ${morph.pivotY})")
 
             compose.mainClock.advanceTimeBy(520)
             assertTrue(morph.settled, "Menu should settle after 520ms")
             assertEquals(1f, morph.sizeProgress, 0.01f)
+            assertEquals(1f, morph.panelAlpha, 0.01f)
             assertEquals(1f, morph.contentAlpha, 0.01f)
             assertEquals(1f, morph.contentScale, 0.01f)
         } finally {
@@ -145,14 +148,10 @@ class DesktopMenuMorphTest {
             compose.mainClock.advanceTimeBy(150)
 
             assertNotNull(portal.closingOwner.value, "Portal should be in closing morph at 150ms")
-            assertTrue(portal.isAnchorHidden(anchorId), "Anchor should stay hidden until 190ms")
             assertEquals(0, closedEvents)
             compose.onNodeWithTag("morph-menu").assertIsDisplayed()
 
-            compose.mainClock.advanceTimeBy(60)
-            assertFalse(portal.isAnchorHidden(anchorId), "Anchor should reveal at 190ms (checked at 210ms)")
-
-            compose.mainClock.advanceTimeBy(130)
+            compose.mainClock.advanceTimeBy(190)
             compose.waitForIdle()
             assertNull(portal.entry.value)
             assertNull(portal.closingOwner.value)

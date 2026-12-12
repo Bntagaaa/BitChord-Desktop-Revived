@@ -135,16 +135,12 @@ internal fun DesktopSongMenuAnchor(
     modifier: Modifier = Modifier,
 ) {
     var open by remember(song.videoId) { mutableStateOf(false) }
-    val portal = LocalDesktopMenuPortal.current
     val anchorId = remember(song.videoId) { Any() }
     var buttonBounds by remember { mutableStateOf<Rect?>(null) }
-    val hidden = portal?.isAnchorHidden(anchorId) == true
     Box(modifier) {
         DesktopMoreButton(
             onClick = { open = true },
-            modifier = Modifier
-                .onGloballyPositioned { buttonBounds = it.boundsInRoot() }
-                .graphicsLayer { alpha = if (hidden) 0f else 1f },
+            modifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInRoot() },
         )
         if (open) {
             DesktopSongMenuFor(
@@ -671,16 +667,12 @@ internal fun DesktopPlaylistDownloadRowMenu(
 @Composable
 internal fun DesktopSpotifyPendingSongMenu(onResolveAndPlay: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val portal = LocalDesktopMenuPortal.current
     val anchorId = remember { Any() }
     var buttonBounds by remember { mutableStateOf<Rect?>(null) }
-    val hidden = portal?.isAnchorHidden(anchorId) == true
     Box {
         DesktopMoreButton(
             onClick = { open = true },
-            modifier = Modifier
-                .onGloballyPositioned { buttonBounds = it.boundsInRoot() }
-                .graphicsLayer { alpha = if (hidden) 0f else 1f },
+            modifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInRoot() },
         )
         if (open) {
             DesktopMenuSurface(
@@ -770,8 +762,7 @@ private class MorphGlassShape(
         val radius = if (morph.settled && !morph.isClosing) {
             fullRadiusPx
         } else {
-            val startR = morph.startRadiusPx.takeIf { it > 0f } ?: fullRadiusPx
-            lerpFloat(startR, fullRadiusPx, morph.radiusProgress)
+            lerpFloat(morph.startRadiusPx, fullRadiusPx, morph.radiusProgress)
         }.coerceIn(0f, minOf(size.width, size.height) / 2f)
         return Outline.Rounded(
             RoundRect(
@@ -795,20 +786,13 @@ private class MorphContentClipShape(
             return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
         }
         val progress = morph.sizeProgress
-        val startW = morph.startWidthPx.takeIf { it > 0f } ?: size.width
-        val startH = morph.startHeightPx.takeIf { it > 0f } ?: size.height
+        val startW = morph.startWidthPx
+        val startH = morph.startHeightPx
         val w = (startW + (size.width - startW) * progress).coerceAtLeast(1f)
         val h = (startH + (size.height - startH) * progress).coerceAtLeast(1f)
-        val startR = morph.startRadiusPx.takeIf { it > 0f } ?: fullRadiusPx
-        val r = lerpFloat(startR, fullRadiusPx, morph.radiusProgress).coerceIn(0f, minOf(w, h) / 2f)
-        val left = when (morph.corner) {
-            DesktopMenuCorner.TOP_START, DesktopMenuCorner.BOTTOM_START -> 0f
-            DesktopMenuCorner.TOP_END, DesktopMenuCorner.BOTTOM_END -> size.width - w
-        }
-        val top = when (morph.corner) {
-            DesktopMenuCorner.TOP_START, DesktopMenuCorner.TOP_END -> 0f
-            DesktopMenuCorner.BOTTOM_START, DesktopMenuCorner.BOTTOM_END -> size.height - h
-        }
+        val r = lerpFloat(morph.startRadiusPx, fullRadiusPx, morph.radiusProgress).coerceIn(0f, minOf(w, h) / 2f)
+        val left = (size.width - w) * morph.pivotX
+        val top = (size.height - h) * morph.pivotY
         return Outline.Rounded(RoundRect(left, top, left + w, top + h, CornerRadius(r, r)))
     }
 }
@@ -890,7 +874,7 @@ private fun MenuCard(
                         alpha = morph.contentAlpha
                         scaleX = morph.contentScale
                         scaleY = morph.contentScale
-                        transformOrigin = morph.corner.transformOrigin
+                        transformOrigin = morph.transformOrigin
                     },
             ) {
                 MenuCardContentColumn(menuScrollState, maxHeight, content)
@@ -908,19 +892,15 @@ private fun MenuCard(
             currentH = fullH
         } else {
             val progress = morph.sizeProgress
-            val startW = morph.startWidthPx.takeIf { it > 0f } ?: fullW.toFloat()
-            val startH = morph.startHeightPx.takeIf { it > 0f } ?: fullH.toFloat()
+            val startW = morph.startWidthPx
+            val startH = morph.startHeightPx
             currentW = (startW + (fullW - startW) * progress).roundToInt().coerceAtLeast(1)
             currentH = (startH + (fullH - startH) * progress).roundToInt().coerceAtLeast(1)
         }
         val glassPlaceable = measurables[0].measure(Constraints.fixed(currentW, currentH))
         layout(fullW, fullH) {
-            val (glassX, glassY) = when (morph.corner) {
-                DesktopMenuCorner.TOP_START -> 0 to 0
-                DesktopMenuCorner.TOP_END -> (fullW - currentW) to 0
-                DesktopMenuCorner.BOTTOM_START -> 0 to (fullH - currentH)
-                DesktopMenuCorner.BOTTOM_END -> (fullW - currentW) to (fullH - currentH)
-            }
+            val glassX = ((fullW - currentW) * morph.pivotX).roundToInt()
+            val glassY = ((fullH - currentH) * morph.pivotY).roundToInt()
             glassPlaceable.place(glassX, glassY)
             contentPlaceable.place(0, 0)
         }

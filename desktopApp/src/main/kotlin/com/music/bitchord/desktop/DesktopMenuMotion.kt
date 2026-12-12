@@ -2,8 +2,6 @@ package com.music.bitchord.desktop
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.TransformOrigin
 
 /**
  * Piece-wise linear easing matching CSS `linear(...)` with uniformly spaced samples on `[0, 1]`.
@@ -23,17 +21,7 @@ internal fun linearSpringEasing(points: FloatArray): Easing {
     }
 }
 
-internal enum class DesktopMenuCorner(
-    val alignment: Alignment,
-    val transformOrigin: TransformOrigin,
-) {
-    TOP_START(Alignment.TopStart, TransformOrigin(0f, 0f)),
-    TOP_END(Alignment.TopEnd, TransformOrigin(1f, 0f)),
-    BOTTOM_START(Alignment.BottomStart, TransformOrigin(0f, 1f)),
-    BOTTOM_END(Alignment.BottomEnd, TransformOrigin(1f, 1f)),
-}
-
-/** Motion curves and timing constants ported 1:1 from BitChord Electron (`Menu.tsx` / `tokens.css`). */
+/** Motion curves and timing constants ported from BitChord Electron (`Menu.tsx` / `tokens.css`). */
 internal object DesktopMenuMotion {
     val SpringHeroPoints = floatArrayOf(
         0f, 0.0111f, 0.0407f, 0.0844f, 0.1382f, 0.1988f, 0.2634f, 0.3297f, 0.3961f, 0.4611f,
@@ -70,6 +58,7 @@ internal object DesktopMenuMotion {
 
     const val OPEN_SIZE_MS = 500
     const val OPEN_RADIUS_MS = 340
+    const val OPEN_PANEL_ALPHA_MS = 120
     const val OPEN_CONTENT_ALPHA_MS = 220
     const val OPEN_CONTENT_ALPHA_DELAY_MS = 60
     const val OPEN_CONTENT_SCALE_MS = 460
@@ -87,5 +76,4 @@ internal object DesktopMenuMotion {
 
     const val CONTENT_START_SCALE = 0.86f
     const val MENU_CORNER_RADIUS_DP = 16f
-    const val DEFAULT_MORPH_START_DP = 34f
 }
