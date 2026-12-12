@@ -209,6 +209,28 @@ fun shelfCollectionPlay(item: ShelfItem, fallback: () -> Unit): () -> Unit {
     }
 }
 
+/** Shared desktop artwork play affordance. Larger for a mood station, compact for a shelf or poster. */
+@Composable
+internal fun ShelfPlayButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 30.dp,
+    backgroundAlpha: Float = 0.60f,
+) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = backgroundAlpha))
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            SfStyleIcons.ShelfPlay,
+            stringResource(Res.string.play),
+            Modifier.size(size * (11f / 30f), size * (12f / 30f)),
+            tint = Color.White,
+        )
+    }
+}
+
 /** Hover actions are scoped to the artwork bounds, independently of the caption or card click. */
 @Composable
 fun ShelfArtwork(
@@ -218,6 +240,7 @@ fun ShelfArtwork(
     onMore: (() -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
     showMore: Boolean = true,
+    centerPlay: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -233,16 +256,14 @@ fun ShelfArtwork(
         content()
         Box(Modifier.matchParentSize().background(Color(0xFF282828).copy(alpha = shade)))
         if (hovered || menuOpen) {
-            Box(
-                Modifier.align(Alignment.BottomStart).padding(8.dp).size(30.dp)
-                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.60f))
-                    .clickable(role = Role.Button, onClick = onPlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(SfStyleIcons.ShelfPlay, playLabel, Modifier.size(11.dp, 12.dp), tint = Color.White)
-            }
+            ShelfPlayButton(
+                onClick = onPlay,
+                modifier = Modifier.align(if (centerPlay) Alignment.Center else Alignment.BottomStart).padding(8.dp),
+                size = if (centerPlay) 48.dp else 30.dp,
+                backgroundAlpha = if (centerPlay) 0.40f else 0.60f,
+            )
             if (showMore) {
-                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
                     Box(
                         Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.60f))
                             .clickable(role = Role.Button) {
