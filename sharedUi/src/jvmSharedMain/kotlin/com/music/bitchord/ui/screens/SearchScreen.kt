@@ -651,6 +651,7 @@ private fun SearchAllFeatured(
             ) {
                 SearchTopResultSection(
                     song = topSong,
+                    isPlaying = isPlaying && topSong.isSameTrackAs(currentSong),
                     modifier = Modifier.weight(0.31f),
                     onPlay = { onTopResultPlay(topSong) },
                     onPlaylist = { onTopResultPlaylist(topSong) },
@@ -672,6 +673,7 @@ private fun SearchAllFeatured(
                 if (topSong != null) {
                     SearchTopResultSection(
                         song = topSong,
+                        isPlaying = isPlaying && topSong.isSameTrackAs(currentSong),
                         onPlay = { onTopResultPlay(topSong) },
                         onPlaylist = { onTopResultPlaylist(topSong) },
                         onLongPress = { onSongLongPress(topSong) },
@@ -712,6 +714,7 @@ private fun SearchSectionHeading(title: String, modifier: Modifier = Modifier) {
 @Composable
 private fun SearchTopResultSection(
     song: Song,
+    isPlaying: Boolean,
     onPlay: () -> Unit,
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
@@ -723,7 +726,7 @@ private fun SearchTopResultSection(
         SearchSectionHeading("Top result", Modifier.offset(x = -gutter))
         TopResultCard(
             song = song,
-            isPlaying = isPlaying && song.isSameTrackAs(currentSong),
+            isPlaying = isPlaying,
             onPlay = onPlay,
             onPlaylist = onPlaylist,
             onLongPress = onLongPress,

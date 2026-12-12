@@ -4246,6 +4246,7 @@ internal fun BitChordDesktopApp(
         } else DesktopPlayerHost.showMessage("Picture in picture is unavailable; playback continues")
     }
 
+    val reduceTrackMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     MaterialTheme(
         colorScheme = desktopColorScheme(),
         typography = desktopTypography(DesktopFontSettings.mode),
@@ -4254,7 +4255,7 @@ internal fun BitChordDesktopApp(
             LocalContentColor provides DesktopForeground,
             LocalNowPlaying provides selectedSong,
             LocalPlayingTrack provides playback.song.takeIf { playback.isPlaying },
-            LocalReduceTrackMotion provides DesktopAppearanceSettings.reduceAnimation.value,
+            LocalReduceTrackMotion provides reduceTrackMotion,
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,
             LocalDesktopSmoothScrollEnabled provides !DesktopAppearanceSettings.reduceAnimation.value,
@@ -9875,7 +9876,7 @@ private fun DesktopCompactCollectionTrackRow(
     val isPlaying = song.hasActivePlayback()
     val rowFill by animateColorAsState(
         targetValue = if (highlight) DesktopForeground.copy(alpha = 0.08f) else Color.Transparent,
-        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        animationSpec = tween(durationMillis = if (LocalReduceTrackMotion.current) 0 else 110),
         label = "compact-collection-row-hover",
     )
     DesktopCompactCollectionTrackColumns(
@@ -9974,7 +9975,7 @@ private fun DesktopCollectionSongRow(
             striped -> DesktopForeground.copy(alpha = 0.04f)
             else -> Color.Transparent
         },
-        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        animationSpec = tween(durationMillis = if (LocalReduceTrackMotion.current) 0 else 110),
         label = "collection-row-hover",
     )
     Row(
@@ -10472,7 +10473,7 @@ private fun DesktopSongRow(
         } else {
             if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill
         },
-        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        animationSpec = tween(durationMillis = if (LocalReduceTrackMotion.current) 0 else 110),
         label = "desktop-song-row-hover",
     )
     Row(
