@@ -4616,12 +4616,6 @@ internal fun BitChordDesktopApp(
                     val pastRestartThreshold by remember(playerPosition) {
                         derivedStateOf { playerPosition.positionMs > BACK_RESTARTS_AFTER_MS }
                     }
-                    val progressProvider = remember(playerPosition, playback.durationMs) {
-                        {
-                            val duration = playback.durationMs
-                            if (duration > 0L) (playerPosition.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
-                        }
-                    }
                     DesktopBottomChrome(
                         compact = compact,
                         destination = destination,
@@ -4631,8 +4625,9 @@ internal fun BitChordDesktopApp(
                         isPlaying = playback.isPlaying,
                         isLoading = playbackBuffering,
                         previousEnabled = liveQueue.hasPrevious || pastRestartThreshold,
-                        progress = 0f,
-                        progressProvider = progressProvider,
+                        position = playerPosition,
+                        durationMs = playback.durationMs.takeIf { current?.videoId == playback.song?.videoId } ?: 0L,
+                        onSeek = if (!overlays.nowPlaying && (phoneRemote.active || !partyState.controlsLocked)) ::seekPlayer else null,
                         volume = volume,
                         muted = muted,
                         onToggleMute = playbackEngine::toggleMute,
@@ -7105,7 +7100,9 @@ private fun DesktopBottomChrome(
     isPlaying: Boolean,
     isLoading: Boolean,
     previousEnabled: Boolean,
-    progress: Float,
+    position: PlaybackPosition,
+    durationMs: Long,
+    onSeek: ((Long) -> Unit)?,
     volume: Float,
     muted: Boolean,
     onToggleMute: () -> Unit,
@@ -7133,7 +7130,6 @@ private fun DesktopBottomChrome(
     onToggleLike: (() -> Unit)?,
     songMenu: (@Composable (DesktopMiniPlayerMenuActions) -> Unit)?,
     hiddenBehindPlayer: Boolean = false,
-    progressProvider: (() -> Float)? = null,
 ) {
     Column(
         Modifier
@@ -7148,7 +7144,9 @@ private fun DesktopBottomChrome(
                 isPlaying = isPlaying,
                 isLoading = isLoading,
                 previousEnabled = previousEnabled,
-                progress = progress,
+                position = position,
+                durationMs = durationMs,
+                onSeek = onSeek,
                 volume = volume,
                 muted = muted,
                 onToggleMute = onToggleMute,
@@ -7157,7 +7155,6 @@ private fun DesktopBottomChrome(
                 morphProgress = morphProgress,
                 onBoundsChanged = onMiniPlayerBoundsChanged,
                 hiddenBehindPlayer = hiddenBehindPlayer,
-                progressProvider = progressProvider,
                 shuffle = shuffle,
                 repeatMode = repeatMode,
                 sidePanel = sidePanel,

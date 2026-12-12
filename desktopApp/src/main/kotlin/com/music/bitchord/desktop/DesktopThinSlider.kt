@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,13 +60,16 @@ internal fun DesktopThinSlider(
     /** Halfway between the two track colours: visible against unplayed, invisible under played. */
     markerColor: Color = DesktopForeground.copy(alpha = 0.50f),
     interactive: Boolean = true,
+    onValueChangeCancelled: (() -> Unit)? = null,
 ) {
     var dragging by remember { mutableStateOf(false) }
     val changeValue by rememberUpdatedState(onValueChange)
     val finishChange by rememberUpdatedState(onValueChangeFinished)
+    val cancelChange by rememberUpdatedState(onValueChangeCancelled)
+    val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     val height by animateDpAsState(
         targetValue = if (dragging) activeHeight else idleHeight,
-        animationSpec = spring(
+        animationSpec = if (reduceAnimation) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow,
         ),
@@ -75,13 +80,16 @@ internal fun DesktopThinSlider(
     val gesture = if (interactive) Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            var released = false
             dragging = true
             try {
                 changeValue((down.position.x / size.width).coerceIn(0f, 1f))
                 while (true) {
                     val event = awaitPointerEvent()
                     val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (cancelChange != null && pointer.isConsumed) break
                     if (!pointer.pressed) {
+                        released = true
                         pointer.consume()
                         break
                     }
@@ -92,7 +100,7 @@ internal fun DesktopThinSlider(
                 }
             } finally {
                 dragging = false
-                finishChange?.invoke()
+                if (released || cancelChange == null) finishChange?.invoke() else cancelChange?.invoke()
             }
         }
     } else Modifier
