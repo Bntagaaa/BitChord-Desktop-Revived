@@ -86,6 +86,32 @@ class DesktopThemeTest {
         assertNotEquals(LIGHT_PALETTE.searchSurface, LIGHT_PALETTE.surfaceRaised)
     }
 
+    @Test
+    fun `player layout previews follow effective theme and retain dark styling`() {
+        val light = playerLayoutPreviewColors(true, LIGHT_PALETTE)
+        val dark = playerLayoutPreviewColors(false, DARK_PALETTE)
+        assertEquals(LIGHT_PALETTE.cardFill, light.card)
+        assertEquals(LIGHT_PALETTE.cardInsetFill, light.frame)
+        assertNotEquals(light.card, light.selectedCard)
+        assertTrue(contrastRatio(light.label, light.card) >= 4.5)
+        assertTrue(contrastRatio(light.label, light.selectedCard) >= 4.5)
+        assertTrue(contrastRatio(light.selectedEdge, light.selectedCard) >= 3.0)
+        assertTrue(contrastRatio(light.strong, light.frame) >= 3.0)
+        assertEquals(Color(0xff212121), dark.frame)
+        assertEquals(Color(0xff383838), dark.selectedCard)
+        assertEquals(Color.White, dark.label)
+        for (osDark in listOf(false, true)) {
+            val mode = DesktopThemeMode.SYSTEM
+            assertEquals(
+                if (osDark) dark else light,
+                playerLayoutPreviewColors(
+                    !DesktopTheme.resolveDark(mode, osDark),
+                    DesktopTheme.resolvePalette(mode, osDark, false),
+                ),
+            )
+        }
+    }
+
     private fun contrastRatio(foreground: Color, background: Color): Double {
         fun linear(channel: Float): Double {
             val value = channel.toDouble()
