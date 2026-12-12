@@ -75,6 +75,22 @@ object DesktopScrobbling {
         DesktopScrobbleSettings.lastfmSessionKey.value.takeIf(String::isNotBlank)
             ?: env("BITCHORD_LASTFM_SESSION_KEY")
 
+    /** A second, independent target: any ListenBrainz-compatible server (your own). */
+    val customConfigured: Boolean
+        get() = customUrl() != null && DesktopScrobbleSettings.customEnabled.value
+
+    private fun customUrl(): String? =
+        DesktopScrobbleSettings.customUrl.value.trim().takeIf(String::isNotBlank)
+            ?: env("BITCHORD_SCROBBLE_URL")
+
+    private fun customToken(): String? =
+        DesktopScrobbleSettings.customToken.value.trim().takeIf(String::isNotBlank)
+            ?: env("BITCHORD_SCROBBLE_TOKEN")
+
+    /** Whether any ListenBrainz-format target (ListenBrainz and/or the custom server) is on. */
+    private val listenTargetsConfigured: Boolean
+        get() = listenBrainzConfigured || customConfigured
+
     private fun listenBrainzToken(): String? =
         DesktopScrobbleSettings.listenBrainzToken.value.takeIf(String::isNotBlank)
             ?: env("BITCHORD_LISTENBRAINZ_TOKEN")
@@ -105,13 +121,13 @@ object DesktopScrobbling {
 
     suspend fun updateNowPlaying(song: Song): Result<Unit> = runCatching {
         if (lastFmConfigured) updateLastFm(song)
-        if (listenBrainzConfigured) submitListenBrainz(song, "playing_now", 0L, song.durationMillis(), 0L)
+        if (listenTargetsConfigured) submitListens(song, "playing_now", 0L, song.durationMillis(), 0L)
     }
 
     suspend fun scrobble(song: Song): Result<Unit> = runCatching {
         val timestamp = System.currentTimeMillis() / 1_000L
         if (lastFmConfigured) submitLastFm(song, timestamp)
-        if (listenBrainzConfigured) submitListenBrainz(song, "single", activeStartedAtMs, song.durationMillis(), timestamp)
+        if (listenTargetsConfigured) submitListens(song, "single", activeStartedAtMs, song.durationMillis(), timestamp)
     }
 
     /**
@@ -164,8 +180,21 @@ object DesktopScrobbling {
                         true
                     }
                 }
-                if (shouldSend && lastFmConfigured) {
-                    submitLastFm(song, activeStartedAtMs / 1_000L)
+                if (shouldSend) {
+                    // lastFmScrobbled doubles as "threshold reached": onPlaybackEnded
+                    // checks it so a listen sent here is not sent again at the end.
+                    if (lastFmConfigured) {
+                        runCatching { submitLastFm(song, activeStartedAtMs / 1_000L) }
+                            .onFailure { System.err.println("Last.fm scrobble failed: ${it.message}") }
+                    }
+                    if (listenTargetsConfigured) {
+                        runCatching {
+                            submitListens(
+                                song, "single", activeStartedAtMs, song.durationMillis(),
+                                activeStartedAtMs / 1_000L,
+                            )
+                        }.onFailure { System.err.println("Listen submission failed: ${it.message}") }
+                    }
                 }
             }
         }
@@ -184,8 +213,8 @@ object DesktopScrobbling {
                 if (!lastFmScrobbled && lastFmConfigured && song.durationMillis() > minDurationMs) {
                     submitLastFm(song, startedAt / 1_000L)
                 }
-                if (listenBrainzConfigured) {
-                    submitListenBrainz(song, "single", startedAt, song.durationMillis(), System.currentTimeMillis() / 1_000L)
+                if (listenTargetsConfigured && !lastFmScrobbled) {
+                    submitListens(song, "single", startedAt, song.durationMillis(), System.currentTimeMillis() / 1_000L)
                 }
             } catch (_: CancellationException) {
                 throw CancellationException()
@@ -254,7 +283,35 @@ object DesktopScrobbling {
         return body
     }
 
-    private suspend fun submitListenBrainz(
+    /** Sends to every enabled target; one failing never blocks the other. */
+    private suspend fun submitListens(
+        song: Song,
+        listenType: String,
+        startMs: Long,
+        durationMs: Long,
+        timestamp: Long,
+    ) {
+        var failure: Throwable? = null
+        if (listenBrainzConfigured) {
+            runCatching {
+                postListen(
+                    LISTENBRAINZ_ENDPOINT, listenBrainzToken(), song.artist.forListenBrainz(),
+                    song, listenType, startMs, durationMs, timestamp,
+                )
+            }.onFailure { failure = it }
+        }
+        if (customConfigured) {
+            runCatching {
+                postListen(customUrl()!!, customToken(), song.artist, song, listenType, startMs, durationMs, timestamp)
+            }.onFailure { failure = failure ?: it }
+        }
+        failure?.let { throw it }
+    }
+
+    private suspend fun postListen(
+        endpoint: String,
+        token: String?,
+        artist: String,
         song: Song,
         listenType: String,
         startMs: Long,
@@ -262,8 +319,8 @@ object DesktopScrobbling {
         timestamp: Long,
     ) {
         val isPlayingNow = listenType == "playing_now"
-        val response = client.post(LISTENBRAINZ_ENDPOINT) {
-            header("Authorization", "Token ${listenBrainzToken()!!}")
+        val response = client.post(endpoint) {
+            if (token != null) header("Authorization", "Token $token")
             contentType(ContentType.Application.Json)
             setBody(
                 buildJsonObject {
@@ -273,7 +330,7 @@ object DesktopScrobbling {
                             buildJsonObject {
                                 if (!isPlayingNow) put("listened_at", timestamp)
                                 putJsonObject("track_metadata") {
-                                    put("artist_name", song.artist.forListenBrainz())
+                                    put("artist_name", artist)
                                     put("track_name", song.title)
                                     song.albumName?.let { put("release_name", it) }
                                     putJsonObject("additional_info") {
@@ -294,7 +351,7 @@ object DesktopScrobbling {
                 },
             )
         }
-        check(response.status.value in 200..299) { "ListenBrainz returned HTTP ${response.status.value}" }
+        check(response.status.value in 200..299) { "$endpoint returned HTTP ${response.status.value}" }
     }
 
     private fun sign(values: Map<String, String>): String {
