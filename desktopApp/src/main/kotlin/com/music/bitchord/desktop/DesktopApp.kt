@@ -6535,7 +6535,7 @@ internal fun DesktopTopBar(
                     }
                     DesktopToolbarButton(onClick = onOpenDetails, size = 32.dp) {
                         Icon(
-                            DesktopIcons.Status.Info,
+                            DesktopIcons.Player.NowPlayingDetails,
                             "Now playing details",
                             tint = if (sidePanel == DesktopSidePanel.DETAILS) DesktopAccent else DesktopForeground,
                             modifier = Modifier.size(19.dp),

@@ -531,7 +531,7 @@ internal fun DesktopMiniPlayerMenuItems(
             enabled = actions.enabled,
         ) { dispatch(actions.onOpenPip) }
         DesktopMenuRow(
-            icon = DesktopIcons.Status.Info,
+            icon = DesktopIcons.Player.NowPlayingDetails,
             label = "Now playing details",
             selected = actions.sidePanel == DesktopSidePanel.DETAILS,
         ) { dispatch(actions.onOpenDetails) }

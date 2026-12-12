@@ -407,7 +407,7 @@ private fun DesktopMiniPlayerTools(
                 tint = miniPlayerActionTint(pipOpen).let { if (song == null) it.copy(alpha = 0.4f) else it },
                 iconSize = 19.dp)
             DesktopToolbarButton(onClick = actions.onOpenDetails, size = 32.dp) {
-                Icon(DesktopIcons.Status.Info, "Now playing details",
+                Icon(DesktopIcons.Player.NowPlayingDetails, "Now playing details",
                     tint = miniPlayerActionTint(actions.sidePanel == DesktopSidePanel.DETAILS),
                     modifier = Modifier.size(19.dp))
             }
