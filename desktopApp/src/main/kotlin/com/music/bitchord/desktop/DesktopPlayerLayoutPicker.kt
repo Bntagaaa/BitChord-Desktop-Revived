@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.settings.PlayerLayout
@@ -30,8 +31,53 @@ import kotlinx.coroutines.delay
 
 private enum class PreviewPane { Player, Lyrics, Queue }
 
+internal data class PlayerLayoutPreviewColors(
+    val card: Color,
+    val selectedCard: Color,
+    val edge: Color,
+    val selectedEdge: Color,
+    val label: Color,
+    val frame: Color,
+    val frameEdge: Color,
+    val muted: Color,
+    val mid: Color,
+    val strong: Color,
+)
+
+internal fun playerLayoutPreviewColors(isLight: Boolean, palette: DesktopThemePalette): PlayerLayoutPreviewColors =
+    if (isLight) {
+        val frame = palette.cardInsetFill
+        PlayerLayoutPreviewColors(
+            card = palette.cardFill,
+            selectedCard = palette.navSelectedSurface,
+            edge = palette.divider,
+            selectedEdge = palette.secondary,
+            label = palette.foreground,
+            frame = frame,
+            frameEdge = palette.divider,
+            muted = lerp(frame, palette.foreground, .27f),
+            mid = lerp(frame, palette.foreground, .45f),
+            strong = lerp(frame, palette.foreground, .68f),
+        )
+    } else {
+        // Preserve the existing dark preview, including in pitch-black mode.
+        PlayerLayoutPreviewColors(
+            card = Color(0xff282828),
+            selectedCard = Color(0xff383838),
+            edge = Color.DarkGray,
+            selectedEdge = Color.LightGray,
+            label = Color.White,
+            frame = Color(0xff212121),
+            frameEdge = Color(0xff454545),
+            muted = Color(0xff505050),
+            mid = Color(0xff686868),
+            strong = Color(0xff929292),
+        )
+    }
+
 @Composable
 internal fun DesktopPlayerLayoutPicker(layout: PlayerLayout, description: String, onSelect: (PlayerLayout) -> Unit) {
+    val colors = playerLayoutPreviewColors(DesktopTheme.isLight, DesktopTheme.palette)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var pane by remember(hovered) { mutableStateOf(PreviewPane.Player) }
@@ -51,20 +97,20 @@ internal fun DesktopPlayerLayoutPicker(layout: PlayerLayout, description: String
                     val shape = RoundedCornerShape(11.dp)
                     Column(
                         Modifier.weight(1f).clip(shape)
-                            .background(if (selected) Color(0xff383838) else Color(0xff282828))
-                            .border(1.dp, if (selected) Color.LightGray else Color.DarkGray, shape)
+                            .background(if (selected) colors.selectedCard else colors.card)
+                            .border(1.dp, if (selected) colors.selectedEdge else colors.edge, shape)
                             .selectable(selected, role = Role.RadioButton, onClick = { onSelect(option) })
                             .padding(6.dp),
                     ) {
-                        LayoutSkeleton(option, pane)
+                        LayoutSkeleton(option, pane, colors)
                         Row(
                             Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(option.name.lowercase().replaceFirstChar(Char::uppercaseChar),
-                                color = Color.White, style = MaterialTheme.typography.labelMedium)
-                            if (selected) Text("✓", color = Color.LightGray)
+                                color = colors.label, style = MaterialTheme.typography.labelMedium)
+                            if (selected) Text("✓", color = colors.selectedEdge)
                         }
                     }
                 }
@@ -74,19 +120,19 @@ internal fun DesktopPlayerLayoutPicker(layout: PlayerLayout, description: String
 }
 
 @Composable
-private fun LayoutSkeleton(layout: PlayerLayout, pane: PreviewPane) {
+private fun LayoutSkeleton(layout: PlayerLayout, pane: PreviewPane, colors: PlayerLayoutPreviewColors) {
     val open by animateFloatAsState(if (pane == PreviewPane.Player) 0f else 1f, tween(360))
     val lyrics by animateFloatAsState(if (pane == PreviewPane.Lyrics) 1f else 0f, tween(180))
     val queue by animateFloatAsState(if (pane == PreviewPane.Queue) 1f else 0f, tween(180))
     val frame = RoundedCornerShape(7.dp)
-    Canvas(Modifier.fillMaxWidth().height(116.dp).clip(frame).background(Color(0xff212121))
-        .border(1.dp, Color(0xff454545), frame)) {
+    Canvas(Modifier.fillMaxWidth().height(116.dp).clip(frame).background(colors.frame)
+        .border(1.dp, colors.frameEdge, frame)) {
         val classic = layout == PlayerLayout.CLASSIC
         val width = size.width
         val height = size.height
-        val muted = Color(0xff505050)
-        val mid = Color(0xff686868)
-        val strong = Color(0xff929292)
+        val muted = colors.muted
+        val mid = colors.mid
+        val strong = colors.strong
         fun block(x: Float, y: Float, w: Float, h: Float, color: Color, radius: Float = h / 2) {
             drawRoundRect(color, Offset(x, y), Size(w, h), CornerRadius(radius))
         }
