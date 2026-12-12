@@ -429,7 +429,7 @@ private fun TopPickCard(
                     if (hovered) ShelfPlayButton(onClick = play, backgroundAlpha = 0.32f)
                 }
             }
-            CardCaption(text, eyebrowColor, Modifier)
+            CardCaption(text, eyebrowColor, Modifier.testTag("top-pick-caption"))
         }
     }
 }

@@ -33,7 +33,8 @@ class TopPickControlsTest {
             }
             val card = onNodeWithTag("top-pick-PERSONAL_STATION:", useUnmergedTree = true)
             val play = onNodeWithContentDescription("Play", useUnmergedTree = true)
-            val caption = onNodeWithText("Test's Station", useUnmergedTree = true)
+            // The visible station title is localized (including its apostrophe).
+            val caption = onNodeWithTag("top-pick-caption", useUnmergedTree = true)
             val captionBeforeHover = caption.fetchSemanticsNode().boundsInRoot
             play.assertDoesNotExist()
             card.performMouseInput { moveTo(center) }
