@@ -1,9 +1,11 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.Switch
+import com.music.bitchord.ui.cursor.TextButton
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,13 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,71 +34,122 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.desktop.icons.DesktopIcons
+import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.sharedui.resources.Res
+import com.music.bitchord.sharedui.resources.integration_cloud
+import com.music.bitchord.sharedui.resources.integration_discord
+import com.music.bitchord.sharedui.resources.integration_key
+import com.music.bitchord.sharedui.resources.integration_person
+import com.music.bitchord.sharedui.resources.integration_sliders
+import com.music.bitchord.sharedui.resources.integration_tag
+import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.ui.icons.BitChordIcons
+import org.jetbrains.compose.resources.vectorResource
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/**
- * Everything the account integrations can be told, on one panel.
- *
- * Android splits this across an Account screen and a Discord screen; a desktop
- * Settings sheet has no navigation stack to push onto, so it goes behind one
- * row the way the lyrics sources do. The content, the order and the wording are
- * Android's.
- */
 @Composable
-internal fun DesktopIntegrationsDialog(
-    song: Song?,
+internal fun DesktopIntegrationsPage(
+    bottomScrollInset: Dp,
+    youtubeSignedIn: Boolean,
+    youtubeAccountName: String?,
     spotifyConnected: Boolean,
     onOpenYouTube: () -> Unit,
     onOpenSpotify: () -> Unit,
-    onDisconnectSpotify: () -> Unit,
+    onOpenDiscord: () -> Unit,
     onOpenLastfm: () -> Unit,
     onOpenListenBrainz: () -> Unit,
+) {
+    var editing by remember { mutableStateOf<DiscordField?>(null) }
+    val local by DesktopDiscordRpc.localClient.collectAsState()
+    val token by DesktopDiscordRpc.token.collectAsState()
+    val username by DesktopDiscordRpc.username.collectAsState()
+    val sharing by DesktopDiscordRpc.enabled.collectAsState()
+    LaunchedEffect(Unit) { DesktopDiscordRpc.refreshLocalClient() }
+
+    DesktopIntegrationPage(DesktopSettingsPage.INTEGRATIONS.title, bottomScrollInset) {
+        DesktopSettingsGroup {
+            DesktopSettingsRow(
+                title = if (youtubeSignedIn) youtubeAccountName ?: "YouTube Music" else "Not signed in",
+                subtitle = if (youtubeSignedIn) "Manage YouTube Music accounts" else "Sign in with Google",
+                icon = vectorResource(Res.drawable.integration_person),
+                onClick = onOpenYouTube,
+            )
+        }
+        PanelGroup(header = "Spotify", footer = "Sign in to load your playlists. Playback uses YouTube Music.") {
+            DesktopSettingsRow(
+                title = "Spotify",
+                subtitle = if (spotifyConnected) "Connected" else "Connect your account",
+                icon = vectorResource(Res.drawable.spotify_logo),
+                onClick = onOpenSpotify,
+            )
+        }
+        PanelGroup(header = "Rich presence", footer = "Show what you are playing on your Discord profile.") {
+            DesktopSettingsRow(
+                title = "Discord",
+                subtitle = when {
+                    !local && token.isBlank() -> "Not connected"
+                    !sharing -> "Connected · Presence off"
+                    local -> "Sharing through the Discord app"
+                    username.isNotBlank() -> "Sharing as @$username"
+                    else -> "Sharing playback"
+                },
+                icon = vectorResource(Res.drawable.integration_discord),
+                onClick = onOpenDiscord,
+            )
+        }
+        ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onEdit = { editing = it })
+    }
+    editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
+}
+
+@Composable
+internal fun DesktopIntegrationPage(
+    title: String,
+    bottomScrollInset: Dp,
+    content: @Composable () -> Unit,
+) {
+    val scrollState = rememberScrollState()
+    DesktopSettingsPageFrame {
+        Column(
+            Modifier.weight(1f)
+                .desktopTopScrollFade(scrollState)
+                .verticalScroll(scrollState)
+                .padding(bottom = bottomScrollInset + 24.dp),
+        ) {
+            DesktopSettingsPageTitle(title)
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun DesktopDiscordIntegrationPage(
+    bottomScrollInset: Dp,
+    song: Song?,
+    position: PlaybackPosition,
+    durationMs: Long,
     onOpenDiscordToken: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
     var choosing by remember { mutableStateOf<DiscordChoice?>(null) }
     var editing by remember { mutableStateOf<DiscordField?>(null) }
-    val integrationsScrollState = rememberScrollState()
-
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 460) {
-        Column(
-            desktopPanelBody(cardMax = 620.dp)
-                .desktopTopScrollFade(integrationsScrollState)
-                .verticalScroll(integrationsScrollState),
-        ) {
-            if (LocalDesktopPanelIsPage.current) {
-                DesktopSettingsPageTitle(DesktopSettingsPage.INTEGRATIONS.title)
-                DesktopSettingsGroup {
-                    DesktopSettingsRow("YouTube Music", "Manage accounts and sign in", onClick = onOpenYouTube)
-                }
-            } else {
-                Text(
-                    DesktopStrings["account_integrations", "Account & integrations"],
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = DesktopForeground,
-                    modifier = Modifier.padding(start = panelInset(20.dp), end = panelInset(20.dp), top = 18.dp, bottom = 12.dp),
-                )
-            }
-            SpotifySection(spotifyConnected, onOpenSpotify, onDisconnectSpotify)
-            DiscordSection(song, onOpenDiscordToken, onChoose = { choosing = it }, onEdit = { editing = it })
-            ScrobblingSection(onOpenLastfm, onOpenListenBrainz)
-        }
-        DesktopCardRule()
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = panelInset(16.dp), vertical = 10.dp),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = onDismiss) { Text(DesktopStrings["done", "Done"], color = DesktopAccent) }
-        }
+    DesktopIntegrationPage(DesktopSettingsPage.DISCORD_INTEGRATION.title, bottomScrollInset) {
+        DiscordSection(
+            song = song,
+            position = position,
+            durationMs = durationMs,
+            onOpenDiscordToken = onOpenDiscordToken,
+            onChoose = { choosing = it },
+            onEdit = { editing = it },
+        )
     }
 
     choosing?.let { choice ->
@@ -110,62 +162,29 @@ internal fun DesktopIntegrationsDialog(
             onDismiss = { choosing = null },
         )
     }
-    editing?.let { field ->
-        DesktopTextValueDialog(
-            title = field.title,
-            message = field.message,
-            initial = field.initial(),
-            placeholder = field.placeholder,
-            onSave = { field.onSave(it); editing = null },
-            onDismiss = { editing = null },
-        )
-    }
+    editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
 }
 
-/** The account controls on Android's Account & Integrations page, adapted for desktop. */
 @Composable
-private fun SpotifySection(
-    connected: Boolean,
-    onOpenSpotify: () -> Unit,
-    onDisconnectSpotify: () -> Unit,
-) {
-    PanelGroup(
-        header = "Spotify",
-        footer = "Spotify playlists play through YouTube Music in BitChord. " +
-            "Changing accounts here does not change your YouTube Music profile.",
-    ) {
-        PanelActionRow(
-            title = "Spotify",
-            subtitle = if (connected) "Connected" else "Not connected",
-            destructive = false,
-            onClick = onOpenSpotify,
-        )
-        IntegrationRule()
-        PanelActionRow(
-            title = if (connected) "Switch Spotify account" else "Connect Spotify",
-            subtitle = if (connected) {
-                "Choose another Spotify account or update the saved session"
-            } else {
-                "Sign in to load your playlists and Liked Songs"
-            },
-            destructive = false,
-            onClick = onOpenSpotify,
-        )
-        if (connected) {
-            IntegrationRule()
-            PanelActionRow(
-                title = "Disconnect",
-                subtitle = "Remove the saved Spotify session from this device",
-                destructive = true,
-                onClick = onDisconnectSpotify,
-            )
-        }
-    }
+private fun IntegrationFieldEditor(field: DiscordField, onDismiss: () -> Unit) {
+    DesktopTextValueDialog(
+        title = field.title,
+        message = field.message,
+        initial = field.initial(),
+        placeholder = field.placeholder,
+        onSave = {
+            field.onSave(it)
+            onDismiss()
+        },
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
 private fun DiscordSection(
     song: Song?,
+    position: PlaybackPosition,
+    durationMs: Long,
     onOpenDiscordToken: () -> Unit,
     onChoose: (DiscordChoice) -> Unit,
     onEdit: (DiscordField) -> Unit,
@@ -186,6 +205,35 @@ private fun DiscordSection(
     LaunchedEffect(Unit) { DesktopDiscordRpc.refreshLocalClient() }
 
     val connected = local || token.isNotBlank()
+    val discordIcon = vectorResource(Res.drawable.integration_discord)
+    DesktopSettingsGroup(
+        footer = if (local) null else "Open Discord on this computer to share playback through the desktop app.",
+    ) {
+        DesktopSettingsRow(
+            title = if (connected) "Connected" else "Not connected",
+            subtitle = when {
+                local -> "Discord app detected on this computer"
+                username.isNotBlank() -> "Signed in as @$username"
+                else -> null
+            },
+            icon = discordIcon,
+        )
+    }
+    if (!local) {
+        PanelGroup(
+            footer = if (token.isBlank()) {
+                "Signing in with a token grants full account access. Account automation is against Discord’s terms."
+            } else null,
+        ) {
+            PanelActionRow(
+                title = if (token.isBlank()) "Enter a token instead" else "Disconnect",
+                subtitle = if (token.isBlank()) "Use this if the Discord app is unavailable" else "Remove the saved Discord token",
+                icon = vectorResource(Res.drawable.integration_key),
+                destructive = token.isNotBlank(),
+                onClick = { if (token.isBlank()) onOpenDiscordToken() else DesktopDiscordRpc.signOut() },
+            )
+        }
+    }
 
     PanelGroup(
         header = "Rich presence",
@@ -194,6 +242,7 @@ private fun DiscordSection(
     ) {
         PanelSwitchRow(
             title = DesktopStrings["show_what_playing", "Show what I am playing"],
+            icon = discordIcon,
             subtitle = when {
                 !connected -> "Connect an account first"
                 local -> "Sharing through the Discord app on this computer"
@@ -207,6 +256,7 @@ private fun DiscordSection(
         IntegrationRule()
         PanelSwitchRow(
             title = DesktopStrings["lead_with_song", "Lead with the song"],
+            icon = vectorResource(Res.drawable.integration_tag),
             subtitle = DesktopStrings["lead_with_song_subtitle", "Puts the title on the bold line instead of the artist"],
             checked = useDetails,
             enabled = connected && rpcEnabled,
@@ -215,6 +265,7 @@ private fun DiscordSection(
         IntegrationRule()
         PanelSwitchRow(
             title = DesktopStrings["customize_card", "Customize the card"],
+            icon = vectorResource(Res.drawable.integration_sliders),
             subtitle = DesktopStrings["customize_card_subtitle", "Status, wording and both buttons"],
             checked = advanced,
             enabled = connected && rpcEnabled,
@@ -316,6 +367,8 @@ private fun DiscordSection(
     ) {
         RichPresencePreview(
             song = song,
+            position = position,
+            durationMs = durationMs,
             heading = activityName.ifEmpty { DesktopDiscordSettings.APP_NAME },
             verb = DesktopDiscordSettings.activityVerb(activityType),
             useDetails = useDetails,
@@ -325,30 +378,14 @@ private fun DiscordSection(
             button2Visible = button2Visible,
         )
     }
-
-    // The account route stays the alternative, and only while the local client
-    // is not answering; see [DesktopDiscordRpc].
-    if (!local) {
-        PanelGroup(
-            footer = "Signing in with a token grants full account access, and account " +
-                "automation is against Discord's terms. Use it only if you accept that risk.",
-        ) {
-            PanelActionRow(
-                title = if (token.isBlank()) "Enter a token instead" else "Disconnect",
-                subtitle = if (token.isBlank()) {
-                    "Use this if Discord is not running on this computer"
-                } else {
-                    "Signed in as @$username"
-                },
-                destructive = token.isNotBlank(),
-                onClick = { if (token.isBlank()) onOpenDiscordToken() else DesktopDiscordRpc.signOut() },
-            )
-        }
-    }
 }
 
 @Composable
-private fun ScrobblingSection(onOpenLastfm: () -> Unit, onOpenListenBrainz: () -> Unit) {
+private fun ScrobblingSection(
+    onOpenLastfm: () -> Unit,
+    onOpenListenBrainz: () -> Unit,
+    onEdit: (DiscordField) -> Unit,
+) {
     val lastfmEnabled by DesktopScrobbleSettings.lastfmEnabled.collectAsState()
     val lastfmUser by DesktopScrobbleSettings.lastfmUsername.collectAsState()
     val lastfmSession by DesktopScrobbleSettings.lastfmSessionKey.collectAsState()
@@ -358,10 +395,11 @@ private fun ScrobblingSection(onOpenLastfm: () -> Unit, onOpenListenBrainz: () -
 
     PanelGroup(
         header = "Scrobbling",
-        footer = "Scrobble your listens to Last.fm and ListenBrainz.",
+        footer = "Scrobble your listens to Last.fm, ListenBrainz and your own server. Each one works on its own, so you can turn on several.",
     ) {
         PanelSwitchRow(
             title = "ListenBrainz",
+            icon = vectorResource(Res.drawable.integration_cloud),
             subtitle = if (lbEnabled && lbToken.isNotBlank()) "Connected" else "Enter a token to enable",
             checked = lbEnabled,
             onCheckedChange = { checked ->
@@ -381,8 +419,58 @@ private fun ScrobblingSection(onOpenLastfm: () -> Unit, onOpenListenBrainz: () -
             )
         }
         IntegrationRule()
+        val customEnabled by DesktopScrobbleSettings.customEnabled.collectAsState()
+        val customUrl by DesktopScrobbleSettings.customUrl.collectAsState()
+        val customToken by DesktopScrobbleSettings.customToken.collectAsState()
+        val editCustomUrl = {
+            onEdit(
+                DiscordField(
+                    title = "Custom server address",
+                    message = "The full submit address of a ListenBrainz-compatible server, " +
+                        "for example http://localhost:8787/1/submit-listens",
+                    placeholder = "https://example.com/1/submit-listens",
+                    initial = { DesktopScrobbleSettings.customUrl.value },
+                    onSave = {
+                        DesktopScrobbleSettings.setCustomUrl(it)
+                        DesktopScrobbleSettings.setCustomEnabled(it.isNotBlank())
+                    },
+                ),
+            )
+        }
+        PanelSwitchRow(
+            title = "Custom server",
+            icon = vectorResource(Res.drawable.integration_cloud),
+            subtitle = if (customUrl.isNotBlank()) customUrl else "Enter an address to enable",
+            checked = customEnabled,
+            onCheckedChange = { checked ->
+                if (checked && customUrl.isBlank()) editCustomUrl() else DesktopScrobbleSettings.setCustomEnabled(checked)
+            },
+            onClick = { editCustomUrl() },
+        )
+        if (customUrl.isNotBlank()) {
+            IntegrationRule()
+            PanelActionRow(
+                title = "Custom server token",
+                icon = vectorResource(Res.drawable.integration_key),
+                subtitle = if (customToken.isNotBlank()) "Token saved" else "No token set",
+                destructive = false,
+                onClick = {
+                    onEdit(
+                        DiscordField(
+                            title = "Custom server token",
+                            message = "Sent as an Authorization token with every listen. Leave empty if your server needs none.",
+                            placeholder = "Token",
+                            initial = { DesktopScrobbleSettings.customToken.value },
+                            onSave = { DesktopScrobbleSettings.setCustomToken(it) },
+                        ),
+                    )
+                },
+            )
+        }
+        IntegrationRule()
         PanelSwitchRow(
             title = "Last.fm",
+            icon = DesktopIcons.Settings.History,
             subtitle = when {
                 !DesktopScrobbling.canSignInToLastFm -> "This build has no Last.fm API key"
                 signedIn -> "Signed in as $lastfmUser"
@@ -462,6 +550,8 @@ private fun ScrobblingSection(onOpenLastfm: () -> Unit, onOpenListenBrainz: () -
 @Composable
 private fun RichPresencePreview(
     song: Song?,
+    position: PlaybackPosition,
+    durationMs: Long,
     heading: String,
     verb: String,
     useDetails: Boolean,
@@ -489,38 +579,43 @@ private fun RichPresencePreview(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                // Discord bolds whichever line the display type names, which is
-                // the whole point of "Lead with the song".
                 Text(
-                    title,
+                    if (useDetails) title else artist,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                    fontWeight = if (useDetails) FontWeight.W700 else FontWeight.W400,
+                    fontWeight = FontWeight.W700,
                     color = DesktopForeground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    artist,
+                    if (useDetails) artist else title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                    fontWeight = if (useDetails) FontWeight.W400 else FontWeight.W700,
-                    color = DesktopForeground,
+                    color = DesktopSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                song?.albumName?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
+                if (song != null && durationMs > 0L) {
+                    val elapsed by remember(position, durationMs) {
+                        derivedStateOf {
+                            position.positionMs.coerceIn(0L, durationMs) / 1000L * 1000L
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { (position.positionMs.toFloat() / durationMs).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
                         color = DesktopSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        trackColor = DesktopDivider,
                     )
+                    Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatTime(elapsed), style = MaterialTheme.typography.labelSmall, color = DesktopSecondary)
+                        Text(formatTime(durationMs), style = MaterialTheme.typography.labelSmall, color = DesktopSecondary)
+                    }
                 }
             }
         }
         if (button1Visible || button2Visible) {
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (button1Visible) {
                     PreviewButton(
                         DesktopDiscordSettings.resolveVariables(
@@ -546,9 +641,11 @@ private fun RichPresencePreview(
 private fun PreviewButton(label: String) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
             .background(DesktopForeground.copy(alpha = 0.12f))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
@@ -584,28 +681,20 @@ private fun PanelGroup(
     boxed: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val page = LocalDesktopPanelIsPage.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = panelInset(16.dp))) {
-        header?.let {
-            Text(
-                it.uppercase(Locale.ROOT),
-                style = MaterialTheme.typography.labelSmall,
-                color = DesktopSecondary,
-                modifier = Modifier.padding(start = panelInset(6.dp), top = 14.dp, bottom = 6.dp),
-            )
-        }
-        Column(
-            if (page && !boxed) Modifier.fillMaxWidth().settingsCard()
-            else Modifier.fillMaxWidth().desktopCardInset(RoundedCornerShape(12.dp)),
-        ) { content() }
+    Spacer(Modifier.height(20.dp))
+    if (boxed) {
+        Text(
+            header.orEmpty().uppercase(Locale.ROOT),
+            style = MaterialTheme.typography.labelSmall,
+            color = DesktopSecondary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+        )
+        Column(Modifier.fillMaxWidth().desktopCardInset(RoundedCornerShape(12.dp))) { content() }
         footer?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = DesktopSecondary,
-                modifier = Modifier.padding(start = panelInset(6.dp), end = panelInset(6.dp), top = 6.dp),
-            )
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = DesktopSecondary, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         }
+    } else {
+        DesktopSettingsGroup(title = header, footer = footer, content = content)
     }
 }
 
@@ -616,67 +705,38 @@ private fun PanelSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    if (LocalDesktopPanelIsPage.current) {
-        if (onClick == null) {
-            DesktopSettingsRow(
-                title, subtitle, enabled = enabled, checked = checked,
-                onClick = { onCheckedChange(!checked) },
-            )
-        } else {
-            DesktopSettingsRow(title, subtitle, enabled = enabled, onClick = onClick) {
-                DesktopSettingsSwitch(checked, onCheckedChange, enabled, label = title)
-            }
+    if (onClick == null) {
+        DesktopSettingsRow(title, subtitle, icon = icon, enabled = enabled, checked = checked, onClick = { onCheckedChange(!checked) })
+    } else {
+        DesktopSettingsRow(title, subtitle, icon = icon, enabled = enabled, onClick = onClick) {
+            DesktopSettingsSwitch(checked, onCheckedChange, enabled, label = title)
         }
-        return
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .desktopRowClickable(enabled = enabled) { onClick?.invoke() ?: onCheckedChange(!checked) }
-            .padding(horizontal = if (LocalDesktopPanelIsPage.current) 16.dp else 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) DesktopForeground else DesktopSecondary)
-            subtitle?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled, colors = desktopSwitchColors())
     }
 }
 
 @Composable
 private fun PanelValueRow(title: String, value: String, onClick: () -> Unit) {
-    if (LocalDesktopPanelIsPage.current) {
-        DesktopSettingsRow(title, value = value, onClick = onClick)
-        return
-    }
-    Row(
-        Modifier.fillMaxWidth().desktopRowClickable(onClick = onClick).padding(horizontal = panelInset(14.dp), vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, color = DesktopForeground, modifier = Modifier.weight(1f))
-        Text(value, color = DesktopSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    DesktopSettingsRow(title, value = value, onClick = onClick)
 }
 
 @Composable
-private fun PanelActionRow(title: String, subtitle: String, destructive: Boolean, onClick: () -> Unit) {
-    if (LocalDesktopPanelIsPage.current && !destructive) {
-        DesktopSettingsRow(title, subtitle, onClick = onClick)
+private fun PanelActionRow(title: String, subtitle: String, icon: ImageVector, destructive: Boolean, onClick: () -> Unit) {
+    if (!destructive) {
+        DesktopSettingsRow(title, subtitle, icon = icon, onClick = onClick)
         return
     }
     Row(
-        Modifier.fillMaxWidth().desktopRowClickable(onClick = onClick).padding(horizontal = if (LocalDesktopPanelIsPage.current) 16.dp else 14.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().desktopRowClickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(icon, null, tint = DesktopDestructive, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (destructive) DesktopDestructive else DesktopForeground)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
+            Text(title, color = DesktopDestructive)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = DesktopSecondary)
         }
     }
 }
@@ -759,5 +819,5 @@ internal fun DesktopChoiceDialog(
 
 @Composable
 private fun IntegrationRule() {
-    if (LocalDesktopPanelIsPage.current) DesktopSettingsDivider() else DesktopCardRule()
+    DesktopSettingsDivider()
 }

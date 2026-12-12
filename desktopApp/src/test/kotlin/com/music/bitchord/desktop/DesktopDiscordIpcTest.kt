@@ -2,10 +2,19 @@ package com.music.bitchord.desktop
 
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.DataInputStream
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.Channels
+import java.nio.channels.ServerSocketChannel
+import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -41,6 +50,47 @@ class DesktopDiscordIpcTest {
     @Test
     fun theHandshakeCarriesOpcodeZero() {
         assertEquals(0, ByteBuffer.wrap(discordFrame(0, "{}")).order(ByteOrder.LITTLE_ENDIAN).int)
+    }
+
+    @Test
+    fun aRejectedHandshakeDoesNotPreventTryingTheNextSocket() {
+        if (!System.getProperty("os.name").equals("Linux", ignoreCase = true)) return
+
+        val directory = Files.createTempDirectory("discord-ipc")
+        val rejectedPath = directory.resolve("discord-ipc-0")
+        val readyPath = directory.resolve("discord-ipc-1")
+        try {
+            ServerSocketChannel.open(StandardProtocolFamily.UNIX).use { rejected ->
+                ServerSocketChannel.open(StandardProtocolFamily.UNIX).use { ready ->
+                    rejected.bind(UnixDomainSocketAddress.of(rejectedPath))
+                    ready.bind(UnixDomainSocketAddress.of(readyPath))
+                    val handshakes = CompletableFuture.runAsync {
+                        replyToHandshake(rejected, 2, """{"code":4000,"message":"Invalid client id"}""")
+                        replyToHandshake(ready, 1, """{"cmd":"DISPATCH","evt":"READY","data":{}}""")
+                    }
+                    val connection = CompletableFuture.supplyAsync {
+                        DesktopDiscordIpc.connect("123", listOf(rejectedPath.toString(), readyPath.toString()))
+                    }
+                    assertNotNull(connection.get(5, TimeUnit.SECONDS)).use {
+                        handshakes.get(5, TimeUnit.SECONDS)
+                    }
+                }
+            }
+        } finally {
+            Files.deleteIfExists(rejectedPath)
+            Files.deleteIfExists(readyPath)
+            Files.deleteIfExists(directory)
+        }
+    }
+
+    private fun replyToHandshake(server: ServerSocketChannel, opcode: Int, payload: String) {
+        server.accept().use { socket ->
+            val input = DataInputStream(Channels.newInputStream(socket))
+            assertEquals(0, input.readInt())
+            val length = Integer.reverseBytes(input.readInt())
+            assertEquals("""{"v":1,"client_id":"123"}""", input.readNBytes(length).decodeToString())
+            Channels.newOutputStream(socket).write(discordFrame(opcode, payload))
+        }
     }
 
     @Test

@@ -1,1 +1,2 @@
 native/ffmpeg/build.sh text eol=lf
+desktopHaze/blur.patch text eol=lf

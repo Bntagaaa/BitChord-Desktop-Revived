@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.cursor.IconButton
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.BitChordIcons
 
 import com.music.bitchord.ui.icons.SfStyleIcons
@@ -24,7 +26,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -34,6 +35,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
@@ -60,7 +62,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -91,6 +92,7 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.isSameTrackAs
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.SearchHistoryEntity
@@ -101,11 +103,12 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHover
 import com.music.bitchord.ui.components.ArtworkHoverMode
+import com.music.bitchord.ui.components.ShelfArtwork
+import com.music.bitchord.ui.components.shelfCollectionPlay
 import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
-import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.desktopPageGutter
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
@@ -648,6 +651,7 @@ private fun SearchAllFeatured(
             ) {
                 SearchTopResultSection(
                     song = topSong,
+                    isPlaying = isPlaying && topSong.isSameTrackAs(currentSong),
                     modifier = Modifier.weight(0.31f),
                     onPlay = { onTopResultPlay(topSong) },
                     onPlaylist = { onTopResultPlaylist(topSong) },
@@ -669,6 +673,7 @@ private fun SearchAllFeatured(
                 if (topSong != null) {
                     SearchTopResultSection(
                         song = topSong,
+                        isPlaying = isPlaying && topSong.isSameTrackAs(currentSong),
                         onPlay = { onTopResultPlay(topSong) },
                         onPlaylist = { onTopResultPlaylist(topSong) },
                         onLongPress = { onSongLongPress(topSong) },
@@ -709,6 +714,7 @@ private fun SearchSectionHeading(title: String, modifier: Modifier = Modifier) {
 @Composable
 private fun SearchTopResultSection(
     song: Song,
+    isPlaying: Boolean,
     onPlay: () -> Unit,
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
@@ -720,6 +726,7 @@ private fun SearchTopResultSection(
         SearchSectionHeading("Top result", Modifier.offset(x = -gutter))
         TopResultCard(
             song = song,
+            isPlaying = isPlaying,
             onPlay = onPlay,
             onPlaylist = onPlaylist,
             onLongPress = onLongPress,
@@ -767,6 +774,7 @@ private fun SearchAllSongsSection(
 @Composable
 private fun TopResultCard(
     song: Song,
+    isPlaying: Boolean,
     onPlay: () -> Unit,
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
@@ -795,6 +803,8 @@ private fun TopResultCard(
             shape = RoundedCornerShape(9.dp),
             mode = ArtworkHoverMode.DARKEN_AND_PLAY,
             hovered = hovered,
+            isPlaying = isPlaying,
+            playIconHeight = 22.dp,
         ) {
             RetryableAsyncImage(
                 url = song.thumbnailUrl?.artworkAt(ROW_ART_PX),
@@ -1033,6 +1043,7 @@ private fun TypeaheadSongRow(
             shape = RoundedCornerShape(8.dp),
             mode = ArtworkHoverMode.DARKEN_AND_PLAY,
             hovered = rowHovered,
+            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableAsyncImage(
                 url = song.artworkAt(ROW_ART_PX),
@@ -1040,7 +1051,6 @@ private fun TypeaheadSongRow(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -1144,16 +1154,13 @@ private fun RecentSearchEntityRow(
             shape = RoundedCornerShape(8.dp),
             mode = if (entity.entityType == EntityType.TRACK) ArtworkHoverMode.DARKEN_AND_PLAY else ArtworkHoverMode.DARKEN_ONLY,
             hovered = rowHovered,
+            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableAsyncImage(
                 url = entity.artworkUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            if (isCurrent && isPlaying) {
-                SearchPlayingBars(Modifier.align(Alignment.Center))
-
-            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -1351,9 +1358,10 @@ private fun SearchBrowseCard(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val isArtist = item.type == BrowseType.ARTIST
+    val coverOnly = LocalDesktopCompactHeadings.current && !isArtist
     val imageShape = if (isArtist) CircleShape else RoundedCornerShape(9.dp)
     val background by animateColorAsState(
-        targetValue = if (hovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f)
+        targetValue = if (hovered && !coverOnly) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.075f)
         else Color.Transparent,
         animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
         label = "search-grid-card-hover",
@@ -1363,16 +1371,12 @@ private fun SearchBrowseCard(
             .clip(RoundedCornerShape(10.dp))
             .background(background)
             .hoverable(interaction)
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = !coverOnly)
             .contextClick(onLongPress)
             .padding(8.dp),
     ) {
-        ArtworkHover(
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(imageShape),
-            shape = imageShape,
-            mode = ArtworkHoverMode.DARKEN_ONLY,
-            hovered = hovered,
-        ) {
+        val cover = Modifier.fillMaxWidth().aspectRatio(1f).thumbnailBorder(imageShape)
+        val artwork: @Composable BoxScope.() -> Unit = {
             RetryableAsyncImage(
                 url = item.thumbnailUrl?.artworkAt(ROW_ART_PX),
                 fallbackUrl = item.thumbnailUrl,
@@ -1380,6 +1384,18 @@ private fun SearchBrowseCard(
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
                 contentScale = ContentScale.Crop,
             )
+        }
+        if (coverOnly) {
+            val shelfItem = ShelfItem(item.title, item.subtitle, item.thumbnailUrl, null, item.browseId)
+            ShelfArtwork(
+                cover, imageShape,
+                onPlay = shelfCollectionPlay(shelfItem, onClick),
+                onMore = onLongPress,
+                onOpen = onClick,
+                content = artwork,
+            )
+        } else {
+            ArtworkHover(cover, imageShape, ArtworkHoverMode.DARKEN_ONLY, hovered = hovered, content = artwork)
         }
         Spacer(Modifier.height(8.dp))
         Text(

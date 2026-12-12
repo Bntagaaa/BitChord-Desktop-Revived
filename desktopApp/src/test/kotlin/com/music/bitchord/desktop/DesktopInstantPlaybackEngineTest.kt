@@ -75,7 +75,7 @@ class DesktopInstantPlaybackEngineTest {
         while (System.nanoTime() < end) { if (condition()) return; Thread.sleep(10) }
         error("timed out: $description")
     }
-    private fun engine(output: Output, ended: () -> Unit = {}, handoff: (Song) -> Unit = {},
+    private fun engine(output: Output, ended: (Song) -> Unit = { _ -> }, handoff: (Song) -> Unit = {},
         analysis: ((String) -> com.music.bitchord.playback.smart.TrackAnalysis)? = null,
         resolve: suspend (Song) -> DesktopStream): DesktopPlaybackEngine =
         DesktopPlaybackEngine(ended, handoff, output, analysis) { song, _, _, _ -> Result.success(resolve(song)).map { DesktopLiveResolution(it) } }
@@ -123,7 +123,7 @@ class DesktopInstantPlaybackEngineTest {
         val output = Output()
         val stream = tone()
         val attempts = AtomicInteger()
-        val engine = DesktopPlaybackEngine({}, {}, output, sourceTimeoutMs = 200) { _, _, _, _ ->
+        val engine = DesktopPlaybackEngine({ _ -> }, {}, output, sourceTimeoutMs = 200) { _, _, _, _ ->
             if (attempts.incrementAndGet() == 1) delay(10_000)
             Result.success(DesktopLiveResolution(stream))
         }.also { engines += it }

@@ -3,8 +3,10 @@ package com.music.bitchord.ui.screens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.HorizontalDivider
 import com.music.bitchord.sharedui.resources.Res
+import com.music.bitchord.sharedui.resources.integration_discord
 import com.music.bitchord.sharedui.resources.spotify_logo
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.vectorResource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,8 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -136,7 +136,7 @@ fun AccountAndScrobblingScreen(
             footer = stringResource(R.string.rich_presence_footer),
         ) {
             SettingsRow(
-                icon = ImageVector.vectorResource(R.drawable.ic_discord),
+                icon = vectorResource(Res.drawable.integration_discord),
                 title = "Discord",
                 subtitle = when {
                     discordToken.isEmpty() -> stringResource(R.string.tap_to_connect)

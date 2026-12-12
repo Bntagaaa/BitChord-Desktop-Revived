@@ -337,10 +337,9 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
                 .mapNotNull { it.stringValue }
             params[QUALITY_KEY] = matchTier(tier, options) ?: tier
         }
-        // `auto` asks for Atmos when available and stereo otherwise. A declared addon default is
-        // authoritative, exactly as on Android, so this never overwrites one.
+        // The app's Dolby toggle replaces a missing or `stereo` default; other declared values stand.
         val atmosWanted = DesktopCodecs.supportsDolbyAtmos && DesktopAddonSettings.dolbyAtmosEnabled
-        if (atmosWanted) params.putIfAbsent(ATMOS_KEY, ATMOS_AUTO)
+        if (atmosWanted && params[ATMOS_KEY].let { it == null || it == "stereo" }) params[ATMOS_KEY] = ATMOS_AUTO
         return params
     }
 
@@ -700,13 +699,14 @@ internal object DesktopAddonSource {
      * container and carries its only claim in words like `Hi-Res FLAC (DASH)`.
      */
     private fun formatOf(answer: DesktopAddonStream, url: String, tier: String): DesktopStreamFormat {
-        val codec = answer.statedCodec?.takeIf { it in AUDIO_CODECS }
+        // Checked first: an Atmos answer typed audio/mp4 would otherwise be read as plain "mp4".
+        val atmos = answer.isDolbyAtmos && answer.statedCodec !in setOf("flac", "alac") &&
+            answer.statedContainer != "flac"
+        val codec = if (atmos) "eac3-joc" else answer.statedCodec?.takeIf { it in AUDIO_CODECS }
             ?: answer.statedContainer?.takeIf { it in SELF_DESCRIBING_CONTAINERS }
             ?: answer.mimeType?.substringAfterLast('/')?.substringBefore(';')?.trim()
                 ?.lowercase(Locale.ROOT)?.takeIf { it in AUDIO_CODECS }
-            ?: if (answer.isDolbyAtmos) {
-                "eac3-joc"
-            } else if (DesktopModuleSource.qualityTier(answer.qualityText) == DesktopModuleSource.LOSSLESS) {
+            ?: if (DesktopModuleSource.qualityTier(answer.qualityText) == DesktopModuleSource.LOSSLESS) {
                 "flac"
             } else {
                 url.substringBefore('?').substringAfterLast('.')

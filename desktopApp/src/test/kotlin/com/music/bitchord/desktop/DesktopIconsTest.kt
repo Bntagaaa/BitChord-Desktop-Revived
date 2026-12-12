@@ -54,6 +54,7 @@ class DesktopIconsTest {
             "Player.RepeatOne" to DesktopIcons.Player.RepeatOne,
             "Player.Infinity" to DesktopIcons.Player.Infinity,
             "Player.Queue" to DesktopIcons.Player.Queue,
+            "Player.NowPlayingDetails" to DesktopIcons.Player.NowPlayingDetails,
             "Player.QueueMusic" to DesktopIcons.Player.QueueMusic,
             "Player.Lyrics" to DesktopIcons.Player.Lyrics,
             "Player.LyricsOutline" to DesktopIcons.Player.LyricsOutline,
@@ -175,6 +176,24 @@ class DesktopIconsTest {
         assertEquals(24f, more.viewportHeight)
         assertEquals(1, more.root.size)
         assertNotSame(SfStyleIcons.MoreHorizontal, more)
+    }
+
+    @Test
+    fun suppliedPipAndNowPlayingDetailsIconsPreserveGeometry() {
+        val pip = DesktopIcons.Window.PictureInPicture
+        val details = DesktopIcons.Player.NowPlayingDetails
+        assertNotSame(SfStyleIcons.PictureInPicture, pip)
+        assertNotSame(DesktopIcons.Status.Info, details)
+        assertEquals(2591f, pip.viewportWidth)
+        assertEquals(2095f, pip.viewportHeight)
+        assertEquals(2358f, details.viewportWidth)
+        assertEquals(1841f, details.viewportHeight)
+        for (vector in listOf(pip, details)) {
+            assertValidVector(vector.name, vector)
+            assertEquals(1, vector.root.size)
+            assertEquals(vector.viewportWidth / vector.viewportHeight,
+                vector.defaultWidth.value / vector.defaultHeight.value, 0.001f)
+        }
     }
 
     @Test

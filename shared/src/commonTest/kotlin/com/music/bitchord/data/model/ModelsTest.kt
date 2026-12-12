@@ -40,4 +40,12 @@ class ModelsTest {
         val albums = HomeShelf("Albums & singles", (1..10).map { album("a$it") })
         assertEquals(listOf(listenAgain), listOf(listenAgain).withoutRepeatsOf(listOf(recents, albums)))
     }
+
+    @Test
+    fun listenAgainUsesPlaylistStyleCardsLayout() {
+        val items = listOf(album("mix1"), song("s1"), song("s2"))
+        assertEquals(ShelfLayout.CARDS, shelfLayoutFor("Listen again", items, fromList = false))
+        assertEquals(ShelfLayout.CARDS, shelfLayoutFor("Listen again", listOf(song("s1")), fromList = true))
+        assertEquals(ShelfLayout.LIST, shelfLayoutFor("Quick picks", listOf(song("s1")), fromList = true))
+    }
 }

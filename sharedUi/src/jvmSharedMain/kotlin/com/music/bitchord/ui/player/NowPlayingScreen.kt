@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
+import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.icons.SfStyleIcons
 
 import com.music.bitchord.data.settings.PlayerLayout
@@ -38,7 +41,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
@@ -1615,6 +1617,7 @@ fun NowPlayingScreen(
             onOpenOutput = openAnchoredAudioOutput,
             onListenTogether = onListenTogether,
             onOpenListenTogetherMembers = openListenTogetherMembers,
+            audioOutputOpen = showAudioOutput,
         )
         // Keep the current output caption visible in every state.
         Spacer(Modifier.height(18.dp))
@@ -1984,7 +1987,7 @@ fun NowPlayingScreen(
                         DesktopVideoQueue(queue, queueIndex, autoplayEnabled, controlsLocked,
                             onJumpTo, onRemoveFromQueue, onMoveInQueue, onClearQueue,
                             onDragActiveChange = onQueueDragActiveChange,
-                            modifier = Modifier.fillMaxSize())
+                            modifier = Modifier.fillMaxSize(), isPlaying = isPlaying)
                     },
                     panelActions = playerActions,
                 )
@@ -2194,7 +2197,7 @@ fun NowPlayingScreen(
                             }
                             // With a panel up the sleeve is the way back to
                             // the player, as the portrait thumbnail is.
-                            .clickable(
+                            .plainClickable(
                                 enabled = panelOpen,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -2285,6 +2288,7 @@ fun NowPlayingScreen(
                         onRemove = onRemoveFromQueue,
                         onMove = onMoveInQueue,
                         onClear = onClearQueue,
+                        isPlaying = isPlaying.takeIf { LocalDesktopCompactHeadings.current },
                         onDragActiveChange = onQueueDragActiveChange,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -2338,6 +2342,7 @@ fun NowPlayingScreen(
                             },
                             onOpenQuality = { showVideoQuality = true },
                             onOpenOutput = openAnchoredAudioOutput,
+                            audioOutputOpen = showAudioOutput,
                             background = landscapeBackground,
                             artwork = landscapeArtworkSlot,
                             video = {
@@ -2397,6 +2402,7 @@ fun NowPlayingScreen(
                             onToggleLyrics = toggleLyrics,
                             onToggleQueue = toggleQueue,
                             onOpenOutput = openAnchoredAudioOutput,
+                            audioOutputOpen = showAudioOutput,
                             background = landscapeBackground,
                             artwork = landscapeArtworkSlot,
                             header = { compact, active ->
@@ -4054,6 +4060,7 @@ fun NowPlayingScreen(
                                     onRemove = onRemoveFromQueue,
                                     onMove = onMoveInQueue,
                                     onClear = onClearQueue,
+                                    isPlaying = isPlaying.takeIf { LocalDesktopCompactHeadings.current },
                                     onScrollingChange = { queueScrolling = it },
                                     onDragActiveChange = onQueueDragActiveChange,
                                     collapsePlayerOnScroll = true,

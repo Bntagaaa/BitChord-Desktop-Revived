@@ -1,5 +1,9 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.Switch
+import com.music.bitchord.ui.cursor.TextButton
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 
 import androidx.compose.animation.core.Spring
@@ -7,7 +11,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -351,6 +352,7 @@ private fun TonePad(x: Int, y: Int, onChange: (Int, Int) -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = panelInset(22.dp))
             .height(200.dp)
+            .handCursor()
             .pointerInput(steps) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -507,6 +509,7 @@ private fun BandFader(value: Float, onChange: (Float) -> Unit) {
         Modifier
             .width(30.dp)
             .height(150.dp)
+            .handCursor()
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -635,6 +638,7 @@ private fun BalanceControl(balance: Float, onChange: (Float) -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(KNOB_RADIUS * 2 + 8.dp)
+                .handCursor()
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)

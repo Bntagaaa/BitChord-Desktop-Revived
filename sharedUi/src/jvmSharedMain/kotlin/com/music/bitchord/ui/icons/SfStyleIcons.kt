@@ -211,6 +211,23 @@ object SfStyleIcons {
         }
     }
 
+    val ShelfPlay: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "shelf_play",
+            defaultWidth = 12.dp,
+            defaultHeight = 14.dp,
+            viewportWidth = 1493f,
+            viewportHeight = 1680f,
+        ).apply {
+            addPath(
+                pathData = PathParser().parsePathString(
+                    "M0 1534C0 1633 57 1680 125 1680C155 1680 186 1670 217 1654L1382 973C1465 925 1493 892 1493 840C1493 787 1465 755 1382 707L217 26C186 9 155 0 125 0C57 0 0 47 0 146Z",
+                ).toNodes(),
+                fill = ink,
+            )
+        }.build()
+    }
+
     val Pause: ImageVector by lazy {
         vector("sf_pause") {
             strokePath(fill = ink) {

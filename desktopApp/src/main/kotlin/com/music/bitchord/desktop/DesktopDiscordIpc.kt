@@ -1,7 +1,8 @@
 package com.music.bitchord.desktop
 
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -42,12 +43,12 @@ internal class DesktopDiscordIpc private constructor(
          * canary — can run at once, and sandboxed builds put theirs inside
          * their own runtime directory rather than at the top of it.
          */
-        fun connect(applicationId: String): DesktopDiscordIpc? {
-            for (candidate in candidates()) {
+        fun connect(applicationId: String, paths: List<String> = candidates()): DesktopDiscordIpc? {
+            for (candidate in paths) {
                 val ipc = runCatching { open(candidate) }.getOrNull() ?: continue
                 val ready = runCatching {
                     ipc.send(OP_HANDSHAKE, """{"v":1,"client_id":"$applicationId"}""")
-                    ipc.read() != null
+                    ipc.readReady()
                 }.getOrDefault(false)
                 if (ready) return ipc
                 ipc.close()
@@ -60,7 +61,12 @@ internal class DesktopDiscordIpc private constructor(
                 DesktopDiscordIpc(null, RandomAccessFile(path, "rw"))
             } else {
                 val socket = SocketChannel.open(StandardProtocolFamily.UNIX)
-                socket.connect(UnixDomainSocketAddress.of(path))
+                try {
+                    socket.connect(UnixDomainSocketAddress.of(path))
+                } catch (failure: Exception) {
+                    socket.close()
+                    throw failure
+                }
                 DesktopDiscordIpc(socket, null)
             }
 
@@ -109,16 +115,17 @@ internal class DesktopDiscordIpc private constructor(
         }
     }
 
-    private fun read(): String? {
+    private fun readReady(): Boolean {
         val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-        if (!fill(header)) return null
+        if (!fill(header)) return false
         header.flip()
-        header.int
+        if (header.int != OP_FRAME) return false
         val length = header.int
-        if (length <= 0 || length > 1 shl 20) return null
+        if (length <= 0 || length > 1 shl 20) return false
         val body = ByteBuffer.allocate(length)
-        if (!fill(body)) return null
-        return String(body.array(), Charsets.UTF_8)
+        if (!fill(body)) return false
+        val response = Json.parseToJsonElement(String(body.array(), Charsets.UTF_8)) as? JsonObject ?: return false
+        return response["cmd"] == JsonPrimitive("DISPATCH") && response["evt"] == JsonPrimitive("READY")
     }
 
     private fun fill(buffer: ByteBuffer): Boolean {

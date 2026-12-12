@@ -1,0 +1,10 @@
+<!-- BitChord Symbols 27: person.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1852"
+    android:viewportHeight="1852">
+    <group android:translateX="52.5" android:translateY="0">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M245 1852H1502C1668 1852 1747 1802 1747 1692C1747 1430 1416 1051 874 1051C331 1051 0 1430 0 1692C0 1802 79 1852 245 1852ZM198 1701C172 1701 161 1694 161 1673C161 1508 415 1202 874 1202C1332 1202 1586 1508 1586 1673C1586 1694 1576 1701 1550 1701ZM874 926C1112 926 1306 715 1306 457C1306 201 1113 0 874 0C637 0 442 205 442 459C442 716 636 926 874 926ZM874 775C728 775 603 636 603 459C603 285 726 151 874 151C1023 151 1145 282 1145 457C1145 634 1021 775 874 775Z" />
+    </group>
+</vector>

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.VideoShelfCard
 import kotlin.test.*
 
@@ -40,5 +41,44 @@ class DesktopVideoCardsTest {
             onNodeWithTag("home-video-art-video", useUnmergedTree = true).performMouseInput { click() }
             runOnIdle { assertTrue(assertNotNull(clicked).isVideo); assertEquals("video", clicked?.videoId) }
         } finally { DesktopVideoBeta.enabled.value = previous }
+    }
+
+    @Test fun videoActionsAppearInsideArtworkAndHideOverCaption() = runDesktopComposeUiTest(width = 900, height = 500) {
+        val video = ShelfItem("Music video", "Artist · 10 views", null, "video", null, isVideo = true)
+        var playCount = 0
+        var menuCount = 0
+        setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDesktopCompactHeadings provides true) {
+                    VideoShelfCard(video, onClick = { playCount++ }, onLongPress = { menuCount++ })
+                }
+            }
+        }
+
+        val cover = onNodeWithTag("home-video-art-video", useUnmergedTree = true)
+        val play = onNodeWithContentDescription("Play", useUnmergedTree = true)
+        val more = onNodeWithContentDescription("More", useUnmergedTree = true)
+        play.assertDoesNotExist()
+        more.assertDoesNotExist()
+
+        cover.performMouseInput { moveTo(center) }
+        val artworkBounds = cover.fetchSemanticsNode().boundsInRoot
+        val playBounds = play.fetchSemanticsNode().boundsInRoot
+        val moreBounds = more.fetchSemanticsNode().boundsInRoot
+        assertTrue(artworkBounds.contains(playBounds.center))
+        assertTrue(artworkBounds.contains(moreBounds.center))
+        assertTrue(playBounds.center.x < artworkBounds.center.x && playBounds.center.y > artworkBounds.center.y)
+        assertTrue(moreBounds.center.x > artworkBounds.center.x && moreBounds.center.y > artworkBounds.center.y)
+        assertEquals(playBounds.center.y, moreBounds.center.y, 1f)
+        play.performMouseInput { click() }
+        more.performMouseInput { click() }
+        runOnIdle {
+            assertEquals(1, playCount)
+            assertEquals(1, menuCount)
+        }
+
+        onNodeWithText("Music video", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        play.assertDoesNotExist()
+        more.assertDoesNotExist()
     }
 }

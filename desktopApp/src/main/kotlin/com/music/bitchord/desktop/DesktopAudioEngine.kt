@@ -108,7 +108,7 @@ internal fun remixInterleavedChannels(
 }
 
 class DesktopPlaybackEngine internal constructor(
-    private val onEnded: () -> Unit,
+    private val onEnded: (Song) -> Unit,
     private val onCrossfaded: (Song) -> Unit,
     private val sink: DesktopAudioOutput,
     private val analysisSource: ((String) -> TrackAnalysis)? = null,
@@ -117,7 +117,7 @@ class DesktopPlaybackEngine internal constructor(
     private val resolveSource: suspend (Song, String, String?, Boolean) -> Result<DesktopLiveResolution>,
 ) {
     constructor(
-        onEnded: () -> Unit,
+        onEnded: (Song) -> Unit,
         onCrossfaded: (Song) -> Unit = {},
         onNotice: (String) -> Unit = { DesktopPlayerHost.showMessage(it) },
     ) : this(
@@ -1983,6 +1983,10 @@ class DesktopPlaybackEngine internal constructor(
 
     /** End of a track. */
     private fun finishTrack(track: Track) {
+        // A decoder can report EOF after a crossfade already promoted the
+        // incoming track. Finishing that stale deck would run the queue on a
+        // second time and book the new track as the one that just ended.
+        if (track !== current) return
         val incoming = upcoming
         if (incoming != null && !DesktopSleepTimer.afterTrack.value && !DesktopListenTogether.state.value.inParty) {
             if ((fadeRemaining > 0 || displaySwitched) && !isDspBypassActive()) promoteUpcoming()
@@ -2022,7 +2026,7 @@ class DesktopPlaybackEngine internal constructor(
         _state.update {
             it.copy(isPlaying = false, positionMs = it.durationMs, positionSampledAtNanos = System.nanoTime())
         }
-        onEnded()
+        onEnded(track.song)
     }
 
     private fun promoteUpcoming() {
