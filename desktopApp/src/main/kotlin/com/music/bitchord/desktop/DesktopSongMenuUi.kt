@@ -563,6 +563,7 @@ internal data class DesktopCollectionMenuActions(
     val playlistStale: Boolean = false,
     /** Throws the whole-collection download away; offered when one exists. */
     val onRemovePlaylistDownload: (() -> Unit)? = null,
+    val onAlbumInfo: (() -> Unit)? = null,
 )
 
 @Composable
@@ -612,6 +613,9 @@ internal fun DesktopCollectionContextMenu(
         actions.onShare?.let { share ->
             DesktopMenuRow(DesktopIcons.Actions.Share, "Share") { onDismiss(); share() }
         }
+        actions.onAlbumInfo?.let { info ->
+            DesktopMenuRow(DesktopIcons.Status.Info, DesktopStrings["album_info", "Album Info"]) { onDismiss(); info() }
+        }
         if (actions.onRename != null || actions.onDelete != null) {
             DesktopMenuDivider()
             actions.onRename?.let { rename ->
@@ -619,6 +623,51 @@ internal fun DesktopCollectionContextMenu(
             }
             actions.onDelete?.let { delete ->
                 DesktopMenuRow(DesktopIcons.Actions.Delete, "Delete playlist") { onDismiss(); delete() }
+            }
+        }
+    }
+}
+
+/** Album information is available from the release overflow menu. */
+@Composable
+internal fun DesktopAlbumInfoDialog(
+    title: String,
+    artist: String,
+    metadata: String,
+    description: String?,
+    releaseDate: String?,
+    copyright: String?,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 480.dp) {
+            DesktopDialogHeading(DesktopStrings["album_info", "Album Info"])
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = DesktopForeground)
+                if (artist.isNotBlank()) Text(artist, style = MaterialTheme.typography.bodyLarge, color = DesktopForeground)
+                if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
+                releaseDate?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary) }
+                description?.let {
+                    HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = DesktopForeground)
+                }
+                copyright?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary) }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(DesktopStrings["done", "Done"], color = DesktopAccent)
+                }
             }
         }
     }
