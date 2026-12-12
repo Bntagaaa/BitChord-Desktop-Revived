@@ -52,6 +52,8 @@
     <string name="d_open_listenbrainz">Otwórz ListenBrainz</string>
     <string name="d_open_spotify">Otwórz Spotify</string>
     <string name="d_output_precision">Precyzja wyjścia</string>
+    <string name="d_windows_audio_configuration">Konfiguracja dźwięku w systemie Windows</string>
+    <string name="d_windows_audio_configuration_summary">WASAPI, ASIO i odtwarzanie bit-perfect</string>
     <string name="d_paste_a_cookie_instead">Wklej zamiast tego ciasteczko</string>
     <string name="d_paste_the_cookie_header_for_music_youtube_com">Wklej nagłówek Cookie dla music.youtube.com.</string>
     <string name="d_playback_speed">Prędkość odtwarzania</string>

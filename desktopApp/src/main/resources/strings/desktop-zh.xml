@@ -52,6 +52,8 @@
     <string name="d_open_listenbrainz">打开 ListenBrainz</string>
     <string name="d_open_spotify">打开 Spotify</string>
     <string name="d_output_precision">输出精度</string>
+    <string name="d_windows_audio_configuration">Windows 音频配置</string>
+    <string name="d_windows_audio_configuration_summary">WASAPI、ASIO 和位完美播放</string>
     <string name="d_paste_a_cookie_instead">改为粘贴 Cookie</string>
     <string name="d_paste_the_cookie_header_for_music_youtube_com">粘贴 music.youtube.com 的 Cookie 标头。</string>
     <string name="d_playback_speed">播放速度</string>
