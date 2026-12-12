@@ -549,16 +549,27 @@ private fun adjustMiniPlayerVolume(
 @Composable
 private fun DesktopMiniPlayerFallbackMenu(hasSong: Boolean, actions: DesktopMiniPlayerMenuActions, buttonSize: Dp) {
     var open by remember { mutableStateOf(false) }
+    val anchorId = remember { Any() }
+    var buttonBounds by remember { mutableStateOf<Rect?>(null) }
+    val buttonModifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInRoot() }
     Box {
         if (hasSong) {
-            DesktopMoreButton(onClick = { open = true }, modifier = Modifier.size(buttonSize),
-                tint = miniPlayerActionTint(open))
+            DesktopMoreButton(
+                onClick = { open = true },
+                modifier = buttonModifier.size(buttonSize),
+                tint = miniPlayerActionTint(open),
+            )
         } else {
-            DesktopToolbarButton(onClick = { open = true }, size = buttonSize) {
+            DesktopToolbarButton(onClick = { open = true }, size = buttonSize, modifier = buttonModifier) {
                 Icon(DesktopIcons.Settings.Tune, "Player options", tint = miniPlayerActionTint(open), modifier = Modifier.size(18.dp))
             }
         }
-        if (open) DesktopMenuSurface(onDismiss = { open = false }) {
+        if (open) DesktopMenuSurface(
+            onDismiss = { open = false },
+            anchor = buttonBounds,
+            overlayAnchor = true,
+            anchorId = anchorId,
+        ) {
             DesktopMiniPlayerMenuItems(actions, onDismiss = { open = false })
         }
     }
