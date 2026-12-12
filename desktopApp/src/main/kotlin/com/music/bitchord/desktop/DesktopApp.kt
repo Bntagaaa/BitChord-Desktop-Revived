@@ -1,5 +1,15 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.cursor.IconButton
+import com.music.bitchord.ui.cursor.OutlinedButton
+import com.music.bitchord.ui.cursor.Switch
+import com.music.bitchord.ui.cursor.TextButton
+import com.music.bitchord.ui.cursor.clickable
+import com.music.bitchord.ui.cursor.selectable
+import com.music.bitchord.ui.cursor.toggleable
+import androidx.compose.foundation.clickable as plainClickable
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.lazy.LazyListState
@@ -30,7 +40,6 @@ import com.music.bitchord.ui.components.LocalShelfCollectionPlayback
 import com.music.bitchord.ui.components.ShelfArtwork
 import com.music.bitchord.ui.components.shelfCollectionPlay
 import com.music.bitchord.ui.components.contextClick
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import com.music.bitchord.ui.components.trackColumnWidth
@@ -108,7 +117,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -154,7 +162,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -162,17 +169,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -181,12 +185,10 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -222,7 +224,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -5361,7 +5362,8 @@ internal fun BitChordDesktopApp(
                                     ) {
                                         when (page) {
                                             DesktopSettingsPage.EQUALIZER -> DesktopEqualizerDialog(onDismiss = ::goBack)
-                                            DesktopSettingsPage.AUDIO_OUTPUT -> DesktopAudioOutputPage(onBack = ::goBack)
+                                            DesktopSettingsPage.AUDIO_OUTPUT -> DesktopAudioOutputPage()
+                                            DesktopSettingsPage.WINDOWS_AUDIO_CONFIGURATION -> DesktopWindowsAudioConfigurationPage()
                                             DesktopSettingsPage.LISTEN_TOGETHER -> DesktopListenTogetherDialog(
                                                 autoplayEnabled = autoplay,
                                                 onDismiss = ::goBack,
@@ -7518,7 +7520,7 @@ internal fun DesktopFrame(
                                 Modifier
                                     .fillMaxSize()
                                     .background(Color.Black.copy(alpha = 0.26f))
-                                    .clickable(
+                                    .plainClickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                     ) { onSidebarDrawerOpenChange(false) },
@@ -10686,7 +10688,7 @@ internal fun DesktopBareSlider(
                 drawTick = { _, _ -> },
             )
         },
-        modifier = modifier,
+        modifier = modifier.handCursor(),
     )
 }
 

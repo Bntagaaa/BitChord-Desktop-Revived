@@ -1,8 +1,11 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.TextButton
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -239,7 +241,7 @@ internal fun DesktopFlyoutCard(
         // keyboard focus on a decorative panel that will be removed when the flyout closes.
         Box(
             Modifier.matchParentSize().focusProperties { canFocus = false }
-                .clickable(
+                .plainClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onBackgroundClick,
@@ -254,7 +256,7 @@ internal fun DesktopFlyoutBackdrop(onDismiss: () -> Unit, blockScroll: Boolean =
     Box(
         Modifier.fillMaxSize().background(DesktopScrim)
             .focusProperties { canFocus = false }
-            .clickable(
+            .plainClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onDismiss,
@@ -334,7 +336,7 @@ internal fun DesktopDropdownMenuItem(
         text = text,
         onClick = onClick,
         trailingIcon = trailingIcon,
-        modifier = Modifier.height(40.dp),
+        modifier = Modifier.height(40.dp).handCursor(),
         contentPadding = PaddingValues(horizontal = 12.dp),
     )
 }
@@ -360,7 +362,7 @@ internal fun DesktopDialogFrame(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.5f))
                 .focusProperties { canFocus = false }
-                .clickable(
+                .plainClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss,
@@ -381,7 +383,7 @@ internal fun DesktopDialogFrame(
                 Modifier
                     .matchParentSize()
                     .focusProperties { canFocus = false }
-                    .clickable(
+                    .plainClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},

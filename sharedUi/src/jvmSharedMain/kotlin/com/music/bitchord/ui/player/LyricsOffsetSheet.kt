@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.IconButton
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -9,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,7 +102,7 @@ internal fun LyricsOffsetSheet(
             .fillMaxSize()
             .containSheetGestures()
             .background(ScrimColor.copy(alpha = ScrimColor.alpha * scrimAlpha))
-            .clickable(
+            .plainClickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onDismiss,
@@ -132,7 +133,7 @@ internal fun LyricsOffsetSheet(
                                 .background(Color(0xFF121212).copy(alpha = 0.9f))
                         },
                     )
-                    .clickable(
+                    .plainClickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
                         onClick = {},

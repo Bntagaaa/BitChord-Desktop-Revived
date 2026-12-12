@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.components
 
+import com.music.bitchord.ui.cursor.handCursor
+import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.SfStyleIcons
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 
@@ -28,7 +31,6 @@ import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -82,7 +84,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -307,12 +308,12 @@ fun ShelfArtwork(
                     }
                     if (onMore == null) {
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text(playLabel) }, onClick = {
+                            DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(playLabel) }, onClick = {
                                 menuOpen = false
                                 onPlay()
                             })
                             if (onOpen != null) {
-                                DropdownMenuItem(text = { Text(stringResource(Res.string.card_open)) }, onClick = {
+                                DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(stringResource(Res.string.card_open)) }, onClick = {
                                     menuOpen = false
                                     onOpen()
                                 })

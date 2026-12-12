@@ -52,6 +52,8 @@
     <string name="d_open_listenbrainz">פתח את ListenBrainz</string>
     <string name="d_open_spotify">פתח את Spotify</string>
     <string name="d_output_precision">דיוק הפלט</string>
+    <string name="d_windows_audio_configuration">הגדרות שמע של Windows</string>
+    <string name="d_windows_audio_configuration_summary">WASAPI, ASIO והשמעה ללא שינוי של הביטים</string>
     <string name="d_paste_a_cookie_instead">הדבק עוגייה במקום זאת</string>
     <string name="d_paste_the_cookie_header_for_music_youtube_com">הדבק את כותרת ה-Cookie עבור music.youtube.com.</string>
     <string name="d_playback_speed">מהירות ההשמעה</string>

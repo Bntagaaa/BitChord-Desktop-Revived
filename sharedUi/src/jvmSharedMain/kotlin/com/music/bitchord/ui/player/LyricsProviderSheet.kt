@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import com.music.bitchord.ui.icons.BitChordIcons
 
 import com.music.bitchord.ui.icons.SfStyleIcons
@@ -13,7 +15,6 @@ import androidx.compose.foundation.border
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import dev.chrisbanes.haze.HazeTint
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,7 +83,7 @@ internal fun LyricsProviderSheet(
     if (!drawerFollowsListScroll) {
         PlayerBackHandler(enabled = true, onBack = onDismiss)
         BoxWithConstraints(modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().clickable(
+            Box(Modifier.fillMaxSize().plainClickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
                 onClick = onDismiss,
             ))

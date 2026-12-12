@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.foundation.clickable as plainClickable
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.icons.SfStyleIcons
 
@@ -39,7 +41,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
@@ -2196,7 +2197,7 @@ fun NowPlayingScreen(
                             }
                             // With a panel up the sleeve is the way back to
                             // the player, as the portrait thumbnail is.
-                            .clickable(
+                            .plainClickable(
                                 enabled = panelOpen,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
