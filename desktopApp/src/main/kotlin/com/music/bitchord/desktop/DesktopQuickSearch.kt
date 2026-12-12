@@ -274,6 +274,7 @@ private fun QuickSearchRow(item: SearchResult, active: Boolean, onHover: () -> U
             px = ROW_ART_PX,
             hoverMode = if (song != null) ArtworkHoverMode.DARKEN_AND_PLAY else ArtworkHoverMode.DARKEN_ONLY,
             hovered = active,
+            isPlaying = song?.hasActivePlayback() == true,
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

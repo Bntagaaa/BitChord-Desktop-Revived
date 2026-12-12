@@ -255,6 +255,7 @@ private fun ChartRow(row: DesktopReplayRow, circular: Boolean, playable: Boolean
                 px = ROW_ART_PX,
                 hoverMode = if (playable) ArtworkHoverMode.DARKEN_AND_PLAY else ArtworkHoverMode.DARKEN_ONLY,
                 hovered = rowHovered,
+                isPlaying = playable && hasActivePlayback(row.key, row.title, row.subtitle),
             )
         } else {
             InitialTile(row.title, 48.dp, shape)

@@ -4,9 +4,16 @@ import com.music.bitchord.ui.cursor.handCursor
 import com.music.bitchord.ui.cursor.Button
 import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.SfStyleIcons
+import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 
 import org.jetbrains.compose.resources.painterResource
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,7 +38,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.InfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
@@ -152,26 +159,23 @@ enum class ArtworkHoverMode {
     DARKEN_AND_PLAY,
 }
 
-/**
- * Darkens only the artwork when its parent row/card is hovered, with an optional
- * Play glyph that fades in for track rows. The surrounding surface stays clear.
- */
+val LocalReduceTrackMotion = staticCompositionLocalOf { false }
+
+/** Draws a hover affordance or the live playback indicator over the artwork. */
 @Composable
 fun ArtworkHover(
     modifier: Modifier = Modifier,
     shape: Shape,
     mode: ArtworkHoverMode,
     hovered: Boolean? = null,
+    isPlaying: Boolean = false,
+    playIconHeight: Dp = 16.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val locallyHovered by interaction.collectIsHoveredAsState()
     val isHovered = hovered ?: locallyHovered
-    val progress by animateFloatAsState(
-        targetValue = if (isHovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 170),
-        label = "artwork-hover",
-    )
+    val progress = trackHoverProgress(isHovered)
 
     Box(
         modifier = modifier
@@ -180,19 +184,63 @@ fun ArtworkHover(
     ) {
         content()
         Box(
-            Modifier
-                .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.38f * progress)),
+            Modifier.matchParentSize().drawWithContent {
+                drawRect(Color.Black.copy(alpha = 0.38f * progress.value))
+            },
         )
-        if (mode == ArtworkHoverMode.DARKEN_AND_PLAY) {
+        if (isPlaying) {
+            TrackPlayingBars(Modifier.align(Alignment.Center))
+        } else if (mode == ArtworkHoverMode.DARKEN_AND_PLAY) {
             Icon(
-                imageVector = SfStyleIcons.Play,
+                imageVector = SfStyleIcons.ShelfPlay,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(26.dp)
-                    .alpha(progress),
+                    .size(playIconHeight * (1493f / 1680f), playIconHeight)
+                    .graphicsLayer {
+                        alpha = progress.value
+                        scaleX = 0.9f + 0.1f * progress.value
+                        scaleY = scaleX
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun trackHoverProgress(hovered: Boolean) = animateFloatAsState(
+    targetValue = if (hovered) 1f else 0f,
+    animationSpec = tween(durationMillis = if (LocalReduceTrackMotion.current) 0 else 150),
+    label = "track-hover",
+)
+
+@Composable
+fun TrackNumber(
+    number: Int,
+    hovered: Boolean,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    numberColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    indicatorColor: Color = MaterialTheme.colorScheme.onSurface,
+    numberStyle: TextStyle = MaterialTheme.typography.bodySmall,
+) {
+    val progress = trackHoverProgress(hovered)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (isPlaying) {
+            TrackPlayingBars(tint = indicatorColor, onArtwork = false)
+        } else {
+            Text(
+                number.toString(),
+                modifier = Modifier.graphicsLayer { alpha = 1f - progress.value },
+                color = numberColor,
+                style = numberStyle,
+            )
+            Icon(
+                SfStyleIcons.ShelfPlay,
+                contentDescription = null,
+                tint = indicatorColor,
+                modifier = Modifier.size(11.dp, 13.dp).graphicsLayer { alpha = progress.value },
             )
         }
     }
@@ -222,6 +270,7 @@ fun ShelfArtwork(
     onMore: (() -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
     showMore: Boolean = true,
+    isPlaying: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -236,6 +285,7 @@ fun ShelfArtwork(
     Box(modifier.clip(shape).hoverable(interaction)) {
         content()
         Box(Modifier.matchParentSize().background(Color(0xFF282828).copy(alpha = shade)))
+        if (isPlaying) TrackPlayingBars(Modifier.align(Alignment.Center))
         if (hovered || menuOpen) {
             Box(
                 Modifier.align(Alignment.BottomStart).padding(8.dp).size(30.dp)
@@ -745,6 +795,8 @@ private fun SongRowContent(
     // has no match: shown, but not something a tap or a menu can act on.
     val matching = song.isMatchPending
     val unavailable = song.isMatchMissing
+    val desktop = LocalDesktopCompactHeadings.current
+    val showPlayingOnArtwork = (desktop || searchPlayingStyle) && isCurrent && isPlaying
     val gutter = desktopPageGutter()
     Row(
         modifier = modifier
@@ -765,8 +817,10 @@ private fun SongRowContent(
                 Modifier.width(TRACK_NUMBER_WIDTH).height(52.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (searchPlayingStyle && isCurrent && isPlaying) {
-                    SearchPlayingBars()
+                if (desktop) {
+                    TrackNumber(trackNumber, rowHovered, isCurrent && isPlaying, numberColor = subtitleColor)
+                } else if (searchPlayingStyle && isCurrent && isPlaying) {
+                    TrackPlayingBars()
                 } else if (isCurrent) {
                     Icon(
                         imageVector = if (isPlaying) SfStyleIcons.GraphicEq else SfStyleIcons.Play,
@@ -790,7 +844,8 @@ private fun SongRowContent(
                     .thumbnailBorder(RoundedCornerShape(8.dp)),
                 shape = RoundedCornerShape(8.dp),
                 mode = ArtworkHoverMode.DARKEN_AND_PLAY,
-                hovered = rowHovered,
+                hovered = rowHovered && !matching && !unavailable,
+                isPlaying = showPlayingOnArtwork,
             ) {
                 val remoteUrl = com.music.bitchord.ui.player.rememberRemoteArtworkUrl(song)
                 RetryableAsyncImage(
@@ -800,9 +855,6 @@ private fun SongRowContent(
                     contentScale = if (landscapeArtwork) ContentScale.Crop else ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
                 )
-                if (searchPlayingStyle && isCurrent && isPlaying) {
-                    SearchPlayingBars(Modifier.align(Alignment.Center))
-                }
             }
         }
         // A number is followed by the page gutter again, so the gap from the
@@ -839,7 +891,7 @@ private fun SongRowContent(
                 modifier = Modifier.size(20.dp),
             )
         }
-        if (isCurrent && trackNumber == null && !searchPlayingStyle) {
+        if (isCurrent && trackNumber == null && !searchPlayingStyle && !desktop) {
             Spacer(Modifier.width(8.dp))
             Icon(
                 imageVector = if (isPlaying) SfStyleIcons.GraphicEq else SfStyleIcons.Play,
@@ -921,48 +973,55 @@ fun Modifier.hangIntoGutter(outset: Dp): Modifier = layout { measurable, constra
 
 
 @Composable
-fun SearchPlayingBars(modifier: Modifier = Modifier) {
-    val heights = listOf(0.38f, 0.78f, 0.52f).mapIndexed { index, minimum ->
-        val transition = rememberInfiniteTransition(label = "search playing bar $index")
-        val height by transition.animateFloat(
-            initialValue = minimum,
-            targetValue = 1f - (index * 0.12f),
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 520 + index * 130
-                    minimum at 0
-                    1f at (260 + index * 50)
-                    minimum at durationMillis
-                },
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "search bar height $index",
-        )
-        height
-    }
-    // The plate is a fixed square so only the bars move, never the box around them.
+fun TrackPlayingBars(
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    onArtwork: Boolean = true,
+) {
+    val reducedMotion = LocalReduceTrackMotion.current
+    val transition = if (reducedMotion) null else rememberInfiniteTransition(label = "track-playing")
+    val label = stringResource(Res.string.now_playing)
     Box(
         modifier = modifier
             .size(24.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = 0.52f)),
+            .semantics { contentDescription = label }
+            .then(
+                if (onArtwork) Modifier.background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(6.dp))
+                else Modifier,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.height(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            heights.forEach { height ->
-                Box(
-                    Modifier
-                        .width(3.dp)
-                        .height(14.dp * height)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White),
-                )
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            PlayingBar(0.38f, 520, transition, tint)
+            PlayingBar(0.78f, 650, transition, tint)
+            PlayingBar(0.52f, 780, transition, tint)
         }
+    }
+}
+
+@Composable
+private fun PlayingBar(minHeight: Float, period: Int, transition: InfiniteTransition?, tint: Color) {
+    val height = transition?.animateFloat(
+        initialValue = minHeight,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = period
+                minHeight at 0
+                1f at (period / 2)
+                minHeight at period
+            },
+        ),
+        label = "bar-$period",
+    )
+    Canvas(Modifier.size(3.dp, 14.dp)) {
+        val barHeight = size.height * (height?.value ?: minHeight)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(0f, size.height - barHeight),
+            size = Size(size.width, barHeight),
+            cornerRadius = CornerRadius(size.width / 2),
+        )
     }
 }
 
