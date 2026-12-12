@@ -109,7 +109,6 @@ import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
-import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.desktopPageGutter
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
@@ -724,6 +723,7 @@ private fun SearchTopResultSection(
         SearchSectionHeading("Top result", Modifier.offset(x = -gutter))
         TopResultCard(
             song = song,
+            isPlaying = isPlaying && song.isSameTrackAs(currentSong),
             onPlay = onPlay,
             onPlaylist = onPlaylist,
             onLongPress = onLongPress,
@@ -771,6 +771,7 @@ private fun SearchAllSongsSection(
 @Composable
 private fun TopResultCard(
     song: Song,
+    isPlaying: Boolean,
     onPlay: () -> Unit,
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
@@ -799,6 +800,8 @@ private fun TopResultCard(
             shape = RoundedCornerShape(9.dp),
             mode = ArtworkHoverMode.DARKEN_AND_PLAY,
             hovered = hovered,
+            isPlaying = isPlaying,
+            playIconHeight = 22.dp,
         ) {
             RetryableAsyncImage(
                 url = song.thumbnailUrl?.artworkAt(ROW_ART_PX),
@@ -1037,6 +1040,7 @@ private fun TypeaheadSongRow(
             shape = RoundedCornerShape(8.dp),
             mode = ArtworkHoverMode.DARKEN_AND_PLAY,
             hovered = rowHovered,
+            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableAsyncImage(
                 url = song.artworkAt(ROW_ART_PX),
@@ -1044,7 +1048,6 @@ private fun TypeaheadSongRow(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -1148,16 +1151,13 @@ private fun RecentSearchEntityRow(
             shape = RoundedCornerShape(8.dp),
             mode = if (entity.entityType == EntityType.TRACK) ArtworkHoverMode.DARKEN_AND_PLAY else ArtworkHoverMode.DARKEN_ONLY,
             hovered = rowHovered,
+            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableAsyncImage(
                 url = entity.artworkUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            if (isCurrent && isPlaying) {
-                SearchPlayingBars(Modifier.align(Alignment.Center))
-
-            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -1214,6 +1214,7 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
             shape = artworkShape,
             mode = ArtworkHoverMode.DARKEN_ONLY,
             hovered = rowHovered,
+            isPlaying = isCurrent && isPlaying,
         ) {
             RetryableAsyncImage(
                 url = item.thumbnailUrl.artworkAt(ROW_ART_PX),

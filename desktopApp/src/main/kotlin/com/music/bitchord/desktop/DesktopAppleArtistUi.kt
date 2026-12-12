@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.screens.appleHeadingText
+import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.DESKTOP_SECTION_BOTTOM_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 
@@ -274,7 +275,14 @@ internal fun DesktopAppleSongRow(
                 .clickable(onClick = onClick).contextClick(onOpenMenu),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DesktopArtwork(song.thumbnailUrl, Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)), px = 160)
+            DesktopArtwork(
+                song.thumbnailUrl,
+                Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)),
+                px = 160,
+                hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                hovered = hovered,
+                isPlaying = song.hasActivePlayback(),
+            )
             Column(Modifier.weight(1f).padding(start = 16.dp, end = 8.dp)) {
                 Text(song.title, color = DesktopAppleText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = DesktopAppleSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -288,13 +296,6 @@ internal fun DesktopAppleSongRow(
         HorizontalDivider(Modifier.padding(start = 56.dp), thickness = 0.5.dp, color = Color.White.copy(alpha = 0.1f))
     }
 }
-
-/** One line of a song shelf: the compact row Apple stacks four to a column. */
-internal data class AppleSongLine(
-    val title: String,
-    val subtitle: String,
-    val artworkUrl: String?,
-)
 
 /**
  * Apple's song shelf — "Best New Songs", a chart, an artist's top songs: the
@@ -311,7 +312,7 @@ internal data class AppleSongLine(
 @Composable
 internal fun DesktopAppleSongGrid(
     title: String,
-    lines: List<AppleSongLine>,
+    lines: List<ShelfItem>,
     onPlay: (Int) -> Unit,
     onOpenMenu: (Int) -> Unit,
     chevron: Boolean = false,
@@ -347,7 +348,8 @@ internal fun DesktopAppleSongGrid(
                         AppleSongGridLine(
                             title = line.title,
                             subtitle = line.subtitle,
-                            artworkUrl = line.artworkUrl,
+                            artworkUrl = line.thumbnailUrl,
+                            isPlaying = line.hasActivePlayback(),
                             height = rowHeight,
                             showTopDivider = rowIdx == 0,
                             showDivider = rowIdx < column.lastIndex,
@@ -366,6 +368,7 @@ private fun AppleSongGridLine(
     title: String,
     subtitle: String,
     artworkUrl: String?,
+    isPlaying: Boolean,
     height: Dp,
     showTopDivider: Boolean = false,
     showDivider: Boolean = false,
@@ -383,14 +386,14 @@ private fun AppleSongGridLine(
                 .clickable(onClick = onClick).contextClick(onOpenMenu),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(40.dp)) {
-                DesktopArtwork(artworkUrl, Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)), px = 160)
-                if (hovered) {
-                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
-                        Icon(DesktopIcons.Player.Play, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
+            DesktopArtwork(
+                artworkUrl,
+                Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)),
+                px = 160,
+                hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                hovered = hovered,
+                isPlaying = isPlaying,
+            )
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(
                     title,
@@ -453,6 +456,7 @@ internal fun DesktopAppleTopSongs(
                                 title = song.title,
                                 subtitle = song.albumName ?: song.artist,
                                 artworkUrl = song.thumbnailUrl,
+                                isPlaying = song.hasActivePlayback(),
                                 height = 52.dp,
                                 showTopDivider = rowIdx == 0,
                                 showDivider = rowIdx < column.lastIndex,
@@ -510,7 +514,7 @@ internal fun DesktopAppleShelf(
     if (songGrid) {
         DesktopAppleSongGrid(
             shelf.title,
-            shelf.items.map { AppleSongLine(it.title, it.subtitle, it.thumbnailUrl) },
+            shelf.items,
             onPlay = { onItemClick(shelf.items[it], shelf.title) },
             onOpenMenu = { i -> onItemMenu?.invoke(shelf.items[i]) },
             chevron = more != null,
@@ -533,6 +537,8 @@ internal fun DesktopAppleShelf(
                             .desktopHoverFill().clickable { onItemClick(item, shelf.title) }
                             .then(if (onItemMenu == null) Modifier else Modifier.contextClick { onItemMenu(item) }),
                         px = if (item.isVideo) null else 400,
+                        hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY.takeIf { item.videoId != null },
+                        isPlaying = item.hasActivePlayback(),
                     )
                     Text(item.title, fontSize = 13.sp, color = DesktopAppleText, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         textAlign = if (circles) TextAlign.Center else TextAlign.Start,

@@ -19,6 +19,9 @@ import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_TOP_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHoverMode
+import com.music.bitchord.ui.components.LocalReduceTrackMotion
+import com.music.bitchord.ui.components.TrackNumber
+import com.music.bitchord.ui.screens.matchesCurrentlyPlaying
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
@@ -4250,6 +4253,8 @@ internal fun BitChordDesktopApp(
         CompositionLocalProvider(
             LocalContentColor provides DesktopForeground,
             LocalNowPlaying provides selectedSong,
+            LocalPlayingTrack provides playback.song.takeIf { playback.isPlaying },
+            LocalReduceTrackMotion provides DesktopAppearanceSettings.reduceAnimation.value,
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,
             LocalDesktopSmoothScrollEnabled provides !DesktopAppearanceSettings.reduceAnimation.value,
@@ -4729,6 +4734,7 @@ internal fun BitChordDesktopApp(
                                 onClear = ::clearQueue,
                                 modifier = Modifier.fillMaxSize(),
                                 showTitle = false,
+                                isPlaying = playback.isPlaying,
                             )
                             DesktopSidePanel.DETAILS -> DesktopNowPlayingDetailsPanel(
                                 song = current,
@@ -5817,6 +5823,8 @@ internal fun BitChordDesktopApp(
                             pullState = rememberPullToRefreshState(),
                             contentPadding = sharedPagePadding,
                             title = "Home",
+                            currentSong = playback.song,
+                            isPlaying = playback.isPlaying,
                             signedIn = true,
                             onItemLongPress = { item ->
                                 if (item.videoId != null) {
@@ -8475,7 +8483,7 @@ private fun DesktopArtistTopSongs(
                 items(songs.withIndex().chunked(ARTIST_SONGS_PER_COLUMN)) { column ->
                     Column(Modifier.width(columnWidth)) {
                         column.forEachIndexed { rowIdx, (index, song) ->
-                            val isCurrent = currentSong?.videoId == song.videoId
+                            val isCurrent = currentSong?.videoId == song.videoId || song.isSameTrackAs(currentSong)
                             CompactTrackRow(
                                 title = song.title,
                                 subtitle = song.albumName?.takeIf(String::isNotBlank) ?: song.artist,
@@ -9165,8 +9173,9 @@ private fun DesktopLibrarySongContent(
                         DesktopArtwork(
                             song.thumbnailUrl,
                             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)),
-                            hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                            hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
                             hovered = artworkHovered,
+                            isPlaying = song.hasActivePlayback(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
@@ -9863,6 +9872,12 @@ private fun DesktopCompactCollectionTrackRow(
     val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
     val highlight = hovered || focused
+    val isPlaying = song.hasActivePlayback()
+    val rowFill by animateColorAsState(
+        targetValue = if (highlight) DesktopForeground.copy(alpha = 0.08f) else Color.Transparent,
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 110),
+        label = "compact-collection-row-hover",
+    )
     DesktopCompactCollectionTrackColumns(
         artist = song.artist.takeIf { trackNumber == null },
         album = song.albumName.orEmpty(),
@@ -9871,7 +9886,7 @@ private fun DesktopCompactCollectionTrackRow(
             .onFocusChanged { focused = it.hasFocus }
             .focusGroup()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (highlight) DesktopForeground.copy(alpha = 0.08f) else Color.Transparent)
+            .background(rowFill)
             .desktopNoHoverClickable(hoverHighlight = false, onClick = onPlay)
             .height(if (trackNumber == null) 54.dp else 46.dp),
         songContent = {
@@ -9883,24 +9898,17 @@ private fun DesktopCompactCollectionTrackRow(
                         px = ROW_ART_PX,
                         hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
                         hovered = highlight,
+                        isPlaying = isPlaying,
                     )
                 } else {
-                    Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
-                        if (highlight) {
-                            Icon(
-                                DesktopIcons.Player.Play,
-                                contentDescription = null,
-                                tint = DesktopForeground,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        } else {
-                            Text(
-                                trackNumber.toString(),
-                                color = DesktopSecondary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
+                    TrackNumber(
+                        trackNumber,
+                        hovered = highlight,
+                        isPlaying = isPlaying,
+                        modifier = Modifier.width(32.dp),
+                        numberColor = DesktopSecondary,
+                        indicatorColor = DesktopForeground,
+                    )
                 }
                 Spacer(Modifier.width(PlaylistTrackArtworkGap))
                 val titleStyle = desktopCompactTrackTitleStyle()
@@ -9997,6 +10005,7 @@ private fun DesktopCollectionSongRow(
             px = ROW_ART_PX,
             hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
             hovered = rowHovered,
+            isPlaying = song.hasActivePlayback(),
         )
         Spacer(Modifier.width(12.dp))
         Text(
@@ -10081,6 +10090,23 @@ private fun DesktopCollectionSongRow(
 
 /** The track playing, for rows that want to say so. */
 private val LocalNowPlaying = compositionLocalOf<Song?> { null }
+
+private val LocalPlayingTrack = compositionLocalOf<Song?> { null }
+
+@Composable
+internal fun Song.hasActivePlayback(): Boolean {
+    val playing = LocalPlayingTrack.current ?: return false
+    return videoId == playing.videoId || isSameTrackAs(playing)
+}
+
+@Composable
+internal fun ShelfItem.hasActivePlayback(): Boolean = matchesCurrentlyPlaying(LocalPlayingTrack.current)
+
+@Composable
+internal fun hasActivePlayback(videoId: String, title: String, artist: String?): Boolean {
+    val playing = LocalPlayingTrack.current ?: return false
+    return videoId == playing.videoId || (title == playing.title && artist == playing.artist)
+}
 
 /** Whether this row is the track being played, for the now-playing highlight. */
 @Composable
@@ -10401,6 +10427,7 @@ internal fun DesktopShelfCard(
             onPlay = shelfCollectionPlay(item, open),
             onMore = onMore,
             onOpen = open.takeIf { item.browseId != null },
+            isPlaying = item.hasActivePlayback(),
         ) {
             DesktopArtwork(item.thumbnailUrl, Modifier.fillMaxSize())
         }
@@ -10474,6 +10501,7 @@ private fun DesktopSongRow(
             px = ROW_ART_PX,
             hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
             hovered = rowHovered,
+            isPlaying = song.hasActivePlayback(),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

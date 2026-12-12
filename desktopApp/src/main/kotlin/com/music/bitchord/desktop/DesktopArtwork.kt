@@ -156,6 +156,7 @@ fun DesktopArtwork(
     px: Int? = null,
     hoverMode: ArtworkHoverMode? = null,
     hovered: Boolean? = null,
+    isPlaying: Boolean = false,
 ) {
     val sized = if (px != null) url.artworkAt(px) else url
     var attempt by remember(sized, url) { mutableIntStateOf(0) }
@@ -204,6 +205,7 @@ fun DesktopArtwork(
             shape = RectangleShape,
             mode = hoverMode,
             hovered = hovered,
+            isPlaying = isPlaying,
         ) {
             if (painter == null) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF2B2B35)))

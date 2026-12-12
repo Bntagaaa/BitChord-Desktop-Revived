@@ -108,7 +108,7 @@ import com.music.bitchord.ui.components.hangIntoGutter
 import com.music.bitchord.ui.components.NUMBERED_ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SongRow
-import com.music.bitchord.ui.components.SearchPlayingBars
+import com.music.bitchord.ui.components.TrackPlayingBars
 import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.TopBarContentGap
@@ -631,7 +631,7 @@ private fun SongGridCard(
                 )
             }
             if (isCurrent && searchPlayingStyle && isPlaying) {
-                SearchPlayingBars(Modifier.align(Alignment.Center))
+                TrackPlayingBars(Modifier.align(Alignment.Center))
             } else if (isCurrent) {
                 Icon(
                     Icons.Rounded.GraphicEq,

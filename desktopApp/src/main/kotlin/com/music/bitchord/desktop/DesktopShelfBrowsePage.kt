@@ -173,6 +173,7 @@ private fun DesktopBrowseGridCard(
             onPlay = shelfCollectionPlay(item, onClick),
             onMore = onLongPress.takeIf { item.videoId != null },
             onOpen = onClick.takeIf { item.browseId != null },
+            isPlaying = item.hasActivePlayback(),
         ) {
             RetryableAsyncImage(
                 url = if (video) item.thumbnailUrl else item.thumbnailUrl.artworkAt(CARD_ART_PX),
