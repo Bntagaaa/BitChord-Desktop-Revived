@@ -430,6 +430,7 @@ private fun ScrobblingSection(
         }
         PanelSwitchRow(
             title = "Custom server",
+            icon = vectorResource(Res.drawable.integration_cloud),
             subtitle = if (customUrl.isNotBlank()) customUrl else "Enter an address to enable",
             checked = customEnabled,
             onCheckedChange = { checked ->
@@ -441,6 +442,7 @@ private fun ScrobblingSection(
             IntegrationRule()
             PanelActionRow(
                 title = "Custom server token",
+                icon = vectorResource(Res.drawable.integration_key),
                 subtitle = if (customToken.isNotBlank()) "Token saved" else "No token set",
                 destructive = false,
                 onClick = {
