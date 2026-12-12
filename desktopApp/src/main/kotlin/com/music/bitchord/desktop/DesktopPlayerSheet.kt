@@ -215,7 +215,7 @@ internal fun DesktopPlayerSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            if (fullscreen) DesktopIcons.Window.ExitFullscreen else DesktopIcons.Window.Fullscreen,
+                            if (fullscreen) DesktopIcons.PlayerSheet.ExitFullscreen else DesktopIcons.PlayerSheet.Fullscreen,
                             "Toggle fullscreen",
                             tint = Color.White.copy(alpha = if (fsHovered) 0.98f else 0.90f),
                             modifier = Modifier.size(18.dp),

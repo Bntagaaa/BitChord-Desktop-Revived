@@ -6,8 +6,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.desktop.DesktopPhoneMenuIcons
@@ -142,6 +145,56 @@ object DesktopIcons {
         val ExitFullscreen: ImageVector get() = SfStyleIcons.FullscreenExit
         val ExpandLess: ImageVector get() = SfStyleIcons.ChevronUp
         val ExpandMore: ImageVector get() = SfStyleIcons.ChevronDown
+    }
+
+    /** Window controls specific to the expanded desktop player, not the mini-player. */
+    object PlayerSheet {
+        private const val NORTH_WEST_ARROW = "M183 631 154 154 633 182H716C769 182 810 145 810 92C810 38 770 0 716 0H161C59 0 0 59 0 161V715C0 768 39 808 92 808C145 808 183 769 183 715ZM213 97C125 15 18 127 97 212L426 560L734 870C751 888 773 896 797 896C854 896 896 859 896 802C896 776 887 752 869 734L560 425Z"
+        private const val SOUTH_EAST_ARROW = "M1722 1276 1751 1754 1273 1725H1189C1136 1725 1095 1762 1095 1816C1095 1870 1136 1908 1189 1908H1744C1846 1908 1906 1849 1906 1747V1192C1906 1140 1867 1099 1813 1099C1761 1099 1722 1139 1722 1192ZM1693 1810C1781 1892 1888 1781 1808 1695L1479 1348L1172 1038C1155 1020 1132 1012 1108 1012C1052 1012 1009 1049 1009 1105C1009 1132 1019 1156 1037 1174L1345 1482Z"
+        private const val PIP_PATH = "M314 1632H1054V1471H316C216 1471 161 1417 161 1313V319C161 215 216 161 316 161H1770C1869 161 1925 215 1925 319V898H2086V310C2086 104 1981 0 1773 0H314C104 0 0 104 0 310V1322C0 1528 104 1632 314 1632ZM1295 2095H2278C2486 2095 2591 1991 2591 1785V1137C2591 931 2486 827 2278 827H1295C1086 827 981 930 981 1137V1785C981 1991 1086 2095 1295 2095ZM1297 1934C1197 1934 1142 1880 1142 1776V1145C1142 1041 1197 988 1297 988H2275C2374 988 2430 1041 2430 1145V1776C2430 1880 2374 1934 2275 1934Z"
+
+        private fun glyph(
+            name: String,
+            width: Float,
+            height: Float,
+            block: ImageVector.Builder.() -> Unit,
+        ): ImageVector = ImageVector.Builder(
+            name = name,
+            defaultWidth = 24.dp,
+            defaultHeight = (24f * height / width).dp,
+            viewportWidth = width,
+            viewportHeight = height,
+        ).apply(block).build()
+
+        private fun ImageVector.Builder.svgPath(data: String) {
+            addPath(
+                pathData = PathParser().parsePathString(data).toNodes(),
+                fill = SolidColor(Color.Black),
+            )
+        }
+
+        val PictureInPicture: ImageVector by lazy {
+            glyph("player_sheet_pip", 2591f, 2095f) { svgPath(PIP_PATH) }
+        }
+
+        val Fullscreen: ImageVector by lazy {
+            glyph("player_sheet_fullscreen", 1906f, 1908f) {
+                svgPath(NORTH_WEST_ARROW + SOUTH_EAST_ARROW)
+            }
+        }
+
+        val ExitFullscreen: ImageVector by lazy {
+            glyph("player_sheet_exit_fullscreen", 1906f, 1908f) {
+                // Both supplied fullscreen SVGs are identical. Rotate each arrow in place
+                // to retain a distinct, inward-facing exit state in the same visual style.
+                group(rotate = 180f, pivotX = 448f, pivotY = 448f) {
+                    svgPath(NORTH_WEST_ARROW)
+                }
+                group(rotate = 180f, pivotX = 1457.5f, pivotY = 1460f) {
+                    svgPath(SOUTH_EAST_ARROW)
+                }
+            }
+        }
     }
 
     object Settings {
