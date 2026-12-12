@@ -19,6 +19,7 @@ import com.music.bitchord.ui.components.DESKTOP_SECTION_HEADER_TOP_PADDING
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHoverMode
+import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
 import com.music.bitchord.ui.components.desktopVideoCardWidth
@@ -48,7 +49,9 @@ import com.music.bitchord.ui.screens.LocalArtworkScrolling
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopSmoothScrollEnabled
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
+import com.music.bitchord.ui.screens.desktopCompactTrackTitleStyle
 import com.music.bitchord.ui.screens.desktopTopScrollFade
+import com.music.bitchord.ui.screens.CompactTrackDivider
 import com.music.bitchord.ui.screens.CompactTrackRow
 import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.screens.LibraryGridPage
@@ -96,6 +99,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -2544,13 +2548,18 @@ internal fun BitChordDesktopApp(
 
     /** The "…" a song row hangs off, built the same way on every page that offers one. */
     @Composable
-    fun songMenu(song: Song) = DesktopSongMenuAnchor(
+    fun songMenu(
+        song: Song,
+        buttonTint: Color = DesktopForeground.copy(alpha = 0.75f),
+        onRemoveFromPlaylist: (() -> Unit)? = null,
+    ) = DesktopSongMenuAnchor(
         song = song,
         liked = song.videoId in likedIds,
-        actions = songActionsFor(song),
+        actions = songActionsFor(song).copy(onRemoveFromPlaylist = onRemoveFromPlaylist),
         onToggleLike = { toggleLike(song) },
         onRevertToOriginal = null,
         onUpgradeQuality = null,
+        buttonTint = buttonTint,
     )
 
     /** Replay counts artists by name, so the page has to be found from the name alone. */
@@ -5714,11 +5723,11 @@ internal fun BitChordDesktopApp(
                             onLibraryChanged = ::reloadLibrary,
                             onStartMix = ::startRadio,
                             onQueueSongs = ::enqueueSongs,
-                            songMenu = { track, index ->
+                            songMenu = { track, index, tint, onRemove ->
                                 if (track.unresolvedSpotifyTrack() == null) {
-                                    songMenu(track)
+                                    songMenu(track, tint, onRemove)
                                 } else {
-                                    DesktopSpotifyPendingSongMenu {
+                                    DesktopSpotifyPendingSongMenu(buttonTint = tint) {
                                         openedCollection?.let { collection ->
                                             playSpotifyOrYoutubeSongs(
                                                 collection.songs, index, collectionSource(collection),
@@ -9254,7 +9263,7 @@ private fun DesktopCollectionPage(
     onLibraryChanged: () -> Unit,
     onStartMix: (Song) -> Unit,
     onQueueSongs: (List<Song>, Boolean) -> Unit,
-    songMenu: @Composable (Song, Int) -> Unit,
+    songMenu: @Composable (Song, Int, Color, (() -> Unit)?) -> Unit,
     animatedCanvas: Boolean,
     onToggleLike: (Song) -> Unit,
     onDownload: (Song) -> Unit,
@@ -9270,6 +9279,8 @@ private fun DesktopCollectionPage(
     contentPadding: PaddingValues,
 ) {
     val songs = collection.songs
+    val isPlaylist = collection.type == BrowseType.PLAYLIST
+    val isAlbum = collection.type == BrowseType.ALBUM
     // The phone's "search this list": a filter over the rows already loaded.
     var searching by remember(collection.browseId) { mutableStateOf(false) }
     var listQuery by remember(collection.browseId) { mutableStateOf("") }
@@ -9464,7 +9475,7 @@ private fun DesktopCollectionPage(
                                 Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
                                 Text(
                                     credit,
-                                    color = DesktopAccent,
+                                    color = if (isPlaylist) DesktopForeground else DesktopAccent,
                                     style = if (compactCollectionHeader) {
                                         MaterialTheme.typography.titleMedium.copy(
                                             fontSize = if (stacked) 16.sp else 20.sp,
@@ -9677,28 +9688,42 @@ private fun DesktopCollectionPage(
                     )
                 }
             }
-            itemsIndexed(shownSongs, key = { _, (index, song) -> "${song.videoId}-$index" }) { position, (index, song) ->
-                DesktopCollectionSongRow(
-                    // Striped by place on screen, not track number, so a filtered list still
-                    // alternates.
-                    striped = position % 2 == 1,
-                    song = song,
-                    collectionType = collection.type,
-                    liked = song.videoId in likedIds,
-                    onClick = { _ -> onPlaySongs(songs, index) },
-                    // Spotify placeholder ids cannot be liked, added or downloaded through
-                    // YouTube Music. Those actions appear once a track has been matched.
-                    onToggleLike = onToggleLike.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onDownload = onDownload.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onAddToPlaylist = onAddToPlaylist.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    downloaded = song.videoId in downloadedIds,
-                    downloadInProgress = song.videoId in downloadInProgress,
-                    number = index + 1,
-                    onRemove = onRemoveFromPlaylist?.takeIf { song.setVideoId != null },
-                    menu = { songMenu(song, index) },
-                )
+            if (shownSongs.isNotEmpty()) {
+                when {
+                    isPlaylist -> item(key = "playlist-track-header") { DesktopPlaylistTrackHeader() }
+                    isAlbum -> item(key = "album-track-start") {
+                        CompactTrackDivider(Modifier.padding(horizontal = CollectionTrackInset))
+                    }
+                }
             }
-            if (collection.type == BrowseType.ALBUM && (songs.isNotEmpty() || appleAlbumInfo != null)) {
+            itemsIndexed(shownSongs, key = { _, (index, song) -> "${song.videoId}-$index" }) { position, (index, song) ->
+                val onRemove = onRemoveFromPlaylist?.takeIf { song.setVideoId != null }
+                if (isPlaylist || isAlbum) {
+                    DesktopCompactCollectionTrackRow(
+                        song = song,
+                        trackNumber = if (isAlbum) index + 1 else null,
+                        onPlay = { onPlaySongs(songs, index) },
+                        showDivider = position < shownSongs.lastIndex || collection.continuation != null,
+                        menu = { tint -> songMenu(song, index, tint, onRemove?.let { { it(song) } }) },
+                    )
+                } else {
+                    DesktopCollectionSongRow(
+                        striped = position % 2 == 1,
+                        song = song,
+                        liked = song.videoId in likedIds,
+                        onClick = { _ -> onPlaySongs(songs, index) },
+                        onToggleLike = onToggleLike.takeUnless { song.unresolvedSpotifyTrack() != null },
+                        onDownload = onDownload.takeUnless { song.unresolvedSpotifyTrack() != null },
+                        onAddToPlaylist = onAddToPlaylist.takeUnless { song.unresolvedSpotifyTrack() != null },
+                        downloaded = song.videoId in downloadedIds,
+                        downloadInProgress = song.videoId in downloadInProgress,
+                        number = index + 1,
+                        onRemove = onRemove,
+                        menu = { songMenu(song, index, DesktopForeground.copy(alpha = 0.75f), null) },
+                    )
+                }
+            }
+            if (isAlbum && (songs.isNotEmpty() || appleAlbumInfo != null)) {
                 item(key = "collection-album-footer") {
                     Column(
                         modifier = Modifier
@@ -9753,6 +9778,139 @@ private fun DesktopCollectionPage(
     }
 }
 
+private val CollectionTrackInset = 8.dp
+private val PlaylistTrackArtworkSize = 40.dp
+private val PlaylistTrackArtworkGap = 10.dp
+
+@Composable
+private fun DesktopCompactCollectionTrackColumns(
+    artist: String? = null,
+    album: String = "",
+    modifier: Modifier = Modifier,
+    header: Boolean = false,
+    songContent: @Composable () -> Unit,
+    timeContent: @Composable () -> Unit,
+) {
+    val style = if (header) MaterialTheme.typography.labelSmall else desktopCompactTrackTitleStyle()
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = CollectionTrackInset),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(0.37f).padding(end = 12.dp)) { songContent() }
+        if (artist != null) {
+            Text(
+                artist, Modifier.weight(0.26f).padding(end = 12.dp),
+                color = DesktopSecondary, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                album, Modifier.weight(0.37f).padding(end = 12.dp),
+                color = DesktopSecondary, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(Modifier.width(56.dp), contentAlignment = Alignment.CenterEnd) { timeContent() }
+    }
+}
+
+@Composable
+private fun DesktopPlaylistTrackHeader() {
+    DesktopCompactCollectionTrackColumns(
+        artist = DesktopStrings["artist", "Artist"].replaceFirstChar { it.titlecase() },
+        album = DesktopStrings["album", "Album"].replaceFirstChar { it.titlecase() },
+        modifier = Modifier.height(32.dp),
+        header = true,
+        songContent = {
+            Text("Song", color = DesktopSecondary, style = MaterialTheme.typography.labelSmall)
+        },
+        timeContent = {
+            Text("Time", color = DesktopSecondary, style = MaterialTheme.typography.labelSmall)
+        },
+    )
+    CompactTrackDivider(Modifier.padding(horizontal = CollectionTrackInset))
+}
+
+@Composable
+private fun DesktopCompactCollectionTrackRow(
+    song: Song,
+    trackNumber: Int?,
+    onPlay: () -> Unit,
+    showDivider: Boolean,
+    menu: @Composable (Color) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
+    val highlight = hovered || focused
+    DesktopCompactCollectionTrackColumns(
+        artist = song.artist.takeIf { trackNumber == null },
+        album = song.albumName.orEmpty(),
+        modifier = Modifier
+            .hoverable(interaction)
+            .onFocusChanged { focused = it.hasFocus }
+            .focusGroup()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (highlight) DesktopForeground.copy(alpha = 0.08f) else Color.Transparent)
+            .desktopNoHoverClickable(hoverHighlight = false, onClick = onPlay)
+            .height(if (trackNumber == null) 54.dp else 46.dp),
+        songContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (trackNumber == null) {
+                    DesktopArtwork(
+                        song.thumbnailUrl,
+                        Modifier.size(PlaylistTrackArtworkSize).clip(RoundedCornerShape(5.dp)),
+                        px = ROW_ART_PX,
+                        hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                        hovered = highlight,
+                    )
+                } else {
+                    Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
+                        if (highlight) {
+                            Icon(
+                                DesktopIcons.Player.Play,
+                                contentDescription = null,
+                                tint = DesktopForeground,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        } else {
+                            Text(
+                                trackNumber.toString(),
+                                color = DesktopSecondary,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(PlaylistTrackArtworkGap))
+                val titleStyle = desktopCompactTrackTitleStyle()
+                ExplicitSongTitle(
+                    song = song,
+                    style = if (song.isNowPlaying()) titleStyle.copy(fontWeight = FontWeight.SemiBold) else titleStyle,
+                    color = DesktopForeground,
+                    badgeColor = DesktopSecondary,
+                )
+            }
+        },
+        timeContent = {
+            if (!highlight) {
+                Text(
+                    song.durationText ?: "—",
+                    color = DesktopSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+            }
+            menu(if (highlight) DesktopForeground else Color.Transparent)
+        },
+    )
+    if (showDivider) {
+        val dividerStart = if (trackNumber == null) {
+            CollectionTrackInset + PlaylistTrackArtworkSize + PlaylistTrackArtworkGap
+        } else {
+            CollectionTrackInset
+        }
+        CompactTrackDivider(Modifier.padding(start = dividerStart, end = CollectionTrackInset))
+    }
+}
+
 /**
  * The width of a collection row's action cluster, fixed so the duration column lines up down the
  * table whichever rows can be removed.
@@ -9763,7 +9921,6 @@ private fun collectionActionsWidth(hasRemove: Boolean): Dp =
 @Composable
 private fun DesktopCollectionSongRow(
     song: Song,
-    collectionType: BrowseType,
     liked: Boolean,
     onClick: (Song) -> Unit,
     onToggleLike: ((Song) -> Unit)?,
@@ -9811,17 +9968,14 @@ private fun DesktopCollectionSongRow(
             style = MaterialTheme.typography.labelSmall,
         )
         Spacer(Modifier.width(12.dp))
-        // No sleeve on an album's rows.
-        if (collectionType != BrowseType.ALBUM) {
-            DesktopArtwork(
-                song.thumbnailUrl,
-                Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)),
-                px = ROW_ART_PX,
-                hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
-                hovered = rowHovered,
-            )
-            Spacer(Modifier.width(12.dp))
-        }
+        DesktopArtwork(
+            song.thumbnailUrl,
+            Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)),
+            px = ROW_ART_PX,
+            hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+            hovered = rowHovered,
+        )
+        Spacer(Modifier.width(12.dp))
         Text(
             song.title,
             Modifier.weight(0.42f),
@@ -9837,16 +9991,13 @@ private fun DesktopCollectionSongRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // Every row of an album is on that album; the column would only repeat the page's title.
-        if (collectionType != BrowseType.ALBUM) {
-            Text(
-                song.albumName ?: "—",
-                Modifier.weight(0.25f).padding(horizontal = 8.dp),
-                color = DesktopSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            song.albumName ?: "—",
+            Modifier.weight(0.25f).padding(horizontal = 8.dp),
+            color = DesktopSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             song.durationText ?: "—",
             Modifier.width(58.dp),

@@ -112,6 +112,7 @@ internal data class DesktopSongActions(
     val onShare: (Song) -> Unit,
     val onRemoveHistory: ((Song) -> Unit)? = null,
     val onSwitchMediaVersion: (() -> Unit)? = null,
+    val onRemoveFromPlaylist: (() -> Unit)? = null,
 )
 
 /** The "…" beside the player's heart, and the menu it opens. */
@@ -124,10 +125,11 @@ internal fun DesktopSongMenuAnchor(
     onRevertToOriginal: (() -> Unit)?,
     onUpgradeQuality: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    buttonTint: Color = DesktopForeground.copy(alpha = 0.75f),
 ) {
     var open by remember(song.videoId) { mutableStateOf(false) }
     Box(modifier) {
-        DesktopMoreButton(onClick = { open = true })
+        DesktopMoreButton(onClick = { open = true }, tint = buttonTint)
         if (open) {
             DesktopSongMenuFor(
                 song = song,
@@ -189,6 +191,7 @@ internal fun DesktopSongMenuFor(
         onSwitchMediaVersion = actions.onSwitchMediaVersion?.let { { it(); close() } },
         onDismiss = close,
         onRemoveHistory = actions.onRemoveHistory?.let { remove -> { remove(song); close() } },
+        onRemoveFromPlaylist = actions.onRemoveFromPlaylist?.let { remove -> { remove(); close() } },
         miniPlayerActions = miniPlayerActions,
         onAutomixOverview = onAutomixOverview?.let { { it(); close() } },
         showSleepTimer = showSleepTimer,
@@ -224,6 +227,7 @@ internal fun DesktopSongMenu(
     onShare: () -> Unit,
     onDismiss: () -> Unit,
     onRemoveHistory: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
     onSwitchMediaVersion: (() -> Unit)? = null,
     miniPlayerActions: DesktopMiniPlayerMenuActions? = null,
     onAutomixOverview: (() -> Unit)? = null,
@@ -366,6 +370,14 @@ internal fun DesktopSongMenu(
                     DesktopMenuDivider()
                 }
 
+                onRemoveFromPlaylist?.let { remove ->
+                    DesktopMenuRow(
+                        DesktopIcons.Actions.RemoveCircle,
+                        DesktopStrings["d_remove_from_playlist", "Remove from playlist"],
+                        onClick = remove,
+                    )
+                    DesktopMenuDivider()
+                }
                 onRemoveHistory?.let { remove ->
                     DesktopMenuRow(DesktopIcons.Player.SleepTimer, "Remove from history", onClick = remove)
                     DesktopMenuDivider()
@@ -634,10 +646,13 @@ internal fun DesktopPlaylistDownloadRowMenu(
 
 /** An unmatched Spotify row offers a real resolution action, not broken YouTube verbs. */
 @Composable
-internal fun DesktopSpotifyPendingSongMenu(onResolveAndPlay: () -> Unit) {
+internal fun DesktopSpotifyPendingSongMenu(
+    buttonTint: Color = DesktopForeground.copy(alpha = 0.75f),
+    onResolveAndPlay: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
-        DesktopMoreButton(onClick = { open = true })
+        DesktopMoreButton(onClick = { open = true }, tint = buttonTint)
         if (open) {
             DesktopMenuSurface(onDismiss = { open = false }) {
                 DesktopMenuRow(DesktopIcons.Player.Play, "Find & play on YouTube Music") {
