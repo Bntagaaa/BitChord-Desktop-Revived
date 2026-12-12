@@ -1615,6 +1615,7 @@ fun NowPlayingScreen(
             onOpenOutput = openAnchoredAudioOutput,
             onListenTogether = onListenTogether,
             onOpenListenTogetherMembers = openListenTogetherMembers,
+            audioOutputOpen = showAudioOutput,
         )
         // Keep the current output caption visible in every state.
         Spacer(Modifier.height(18.dp))
@@ -2338,6 +2339,7 @@ fun NowPlayingScreen(
                             },
                             onOpenQuality = { showVideoQuality = true },
                             onOpenOutput = openAnchoredAudioOutput,
+                            audioOutputOpen = showAudioOutput,
                             background = landscapeBackground,
                             artwork = landscapeArtworkSlot,
                             video = {
@@ -2397,6 +2399,7 @@ fun NowPlayingScreen(
                             onToggleLyrics = toggleLyrics,
                             onToggleQueue = toggleQueue,
                             onOpenOutput = openAnchoredAudioOutput,
+                            audioOutputOpen = showAudioOutput,
                             background = landscapeBackground,
                             artwork = landscapeArtworkSlot,
                             header = { compact, active ->

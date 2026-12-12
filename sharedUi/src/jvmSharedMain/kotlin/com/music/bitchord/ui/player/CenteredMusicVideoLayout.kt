@@ -248,6 +248,7 @@ internal fun CenteredMusicVideoLayout(
     onClosePane: () -> Unit,
     onOpenQuality: () -> Unit,
     onOpenOutput: (Rect?) -> Unit = {},
+    audioOutputOpen: Boolean = false,
     background: @Composable (Modifier) -> Unit,
     artwork: @Composable (Modifier) -> Unit,
     video: @Composable BoxScope.() -> Unit,
@@ -381,7 +382,7 @@ internal fun CenteredMusicVideoLayout(
                         .testTag(if (videoReady) "centered-video-bottom-left" else "centered-bottom-left"),
                 ) {
                     BottomGlyph(
-                        icon = BitChordIcons.LyricsQuote,
+                        icon = if (desktopGlass && pane == PlayerPane.Lyrics) BitChordIcons.LyricsQuoteFilled else BitChordIcons.LyricsQuote,
                         contentDescription = stringResource(
                             if (pane == PlayerPane.Lyrics) Res.string.close_lyrics else Res.string.open_lyrics,
                         ),
@@ -401,7 +402,7 @@ internal fun CenteredMusicVideoLayout(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass)
+                    AirPlayOutputButton(onOutput = onOpenOutput, glass = desktopGlass, outputOpen = audioOutputOpen)
                     if (volume != null) {
                         val muted = volumeLevel() <= 0f
                         BottomGlyph(
@@ -414,7 +415,7 @@ internal fun CenteredMusicVideoLayout(
                         )
                     }
                     BottomGlyph(
-                        icon = BitChordIcons.Queue,
+                        icon = if (desktopGlass && pane == PlayerPane.Queue) BitChordIcons.QueueFilled else BitChordIcons.Queue,
                         contentDescription = stringResource(Res.string.up_next),
                         onClick = onToggleQueue,
                         highlighted = pane == PlayerPane.Queue,
