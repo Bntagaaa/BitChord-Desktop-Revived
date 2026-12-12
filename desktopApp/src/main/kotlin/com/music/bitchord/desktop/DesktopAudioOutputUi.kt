@@ -109,17 +109,12 @@ internal fun DesktopAudioOutputMenu(
     if (LocalDesktopMenuPortal.current == null) return
 
     val cast by DesktopPlayerHost.castState.collectAsState()
-    val mode by DesktopAudioOutputSettings.mode.collectAsState()
-    val bitPerfect by DesktopAudioOutputSettings.bitPerfect.collectAsState()
     val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
     val phoneConnect by PhoneConnectController.state.collectAsState()
     val hostState by DesktopConnectHost.state.collectAsState()
     val diagResult by CrossControlDiagnosticsManager.result.collectAsState()
     val openConnect = DesktopPlayerHost.onOpenConnect
     val pairedPhones = phoneConnect.devices.filter { it.paired }
-    val remote by PhoneConnectController.remote.collectAsState()
-    val remoteActive = remote.active
-    val panelScope = rememberCoroutineScope()
 
     DisposableEffect(Unit) {
         val stop = PhoneConnectController.discover()
@@ -133,78 +128,17 @@ internal fun DesktopAudioOutputMenu(
     DesktopMenuSurface(
         onDismiss = onDismiss,
         anchor = anchor,
-        maxHeight = if (DesktopPlatform.isWindows) 520.dp else 460.dp,
+        maxHeight = 460.dp,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                DesktopStrings["audio_output", "Audio output"],
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = DesktopForeground,
-            )
-            if (DesktopPlatform.isWindows) {
-                Text(
-                    activeOutput.shortSummary(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (activeOutput.isFallbackToShared) Color(0xFFFF9F0A) else DesktopSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        Text(
+            DesktopStrings["audio_output", "Audio output"],
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 5.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = DesktopForeground,
+        )
         AudioOutputSectionLabel("THIS DEVICE")
-        if (DesktopPlatform.isWindows) {
-            CompactOutputModeStrip(
-                mode = mode,
-                onSelect = { chosen ->
-                    if (remoteActive) PhoneConnectController.selectLocalOutput()
-                    DesktopAudioOutputSettings.selectMode(chosen)
-                },
-            )
-            if (activeOutput.isFallbackToShared) {
-                FallbackNoticeBanner(
-                    reason = activeOutput.fallbackReason.orEmpty(),
-                    compact = true,
-                    onRetry = { DesktopAudioOutputSettings.requestRetry() },
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-        if (DesktopPlatform.isWindows && mode == DesktopOutputMode.ASIO) {
-            AsioDriverRows(
-                page = false,
-                onDismiss = onDismiss,
-                onOpenPanel = { driverId ->
-                    panelScope.launch(Dispatchers.IO) {
-                        DesktopWindowsNativeAudio.openAsioPanel(driverId).onFailure { err ->
-                            DesktopPlayerHost.showMessage(err.message ?: "Unable to open ASIO control panel")
-                        }
-                    }
-                },
-            )
-        } else {
-            AudioOutputDeviceRows(onDismiss)
-        }
-        if (DesktopPlatform.isWindows && mode.isExclusiveHardware) {
-            AudioOutputMenuDivider()
-            AudioOutputMenuRow(
-                name = DesktopStrings["d_bit_perfect_mode", "Bit-perfect mode"],
-                description = when {
-                    !bitPerfect -> "EQ and effects allowed"
-                    activeOutput.bitPerfectActive -> "Verified bit-perfect (exact rate, depth & unity gain)"
-                    !activeOutput.bitPerfectIssue.isNullOrBlank() -> "DSP bypassed · ${activeOutput.bitPerfectIssue}"
-                    else -> "DSP bypassed on hardware path"
-                },
-                icon = DesktopIcons.Audio.HighQuality,
-                chosen = bitPerfect,
-            ) {
-                DesktopAudioOutputSettings.setBitPerfect(!bitPerfect)
-            }
-        }
+        AudioOutputChoices(page = false, onDismiss = onDismiss)
         if (pairedPhones.isNotEmpty() || openConnect != null) {
             AudioOutputMenuDivider()
             AudioOutputSectionLabel("CROSS CONTROL")
@@ -272,166 +206,154 @@ internal fun DesktopAudioOutputMenu(
 }
 
 @Composable
-internal fun DesktopAudioOutputPage(onBack: () -> Unit) {
+internal fun DesktopAudioOutputPage() {
     val scroll = rememberScrollState()
-    val mode by DesktopAudioOutputSettings.mode.collectAsState()
-    val bitPerfect by DesktopAudioOutputSettings.bitPerfect.collectAsState()
-    val lockVolume by DesktopAudioOutputSettings.lockVolume.collectAsState()
-    val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
-    val panelScope = rememberCoroutineScope()
-
     DesktopSettingsPageFrame {
         DesktopSettingsPageTitle(DesktopSettingsPage.AUDIO_OUTPUT.title)
-        Column(
-            Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            if (DesktopPlatform.isWindows) {
-                DesktopSettingsGroup {
-                    DesktopSettingsControl(
-                        title = DesktopStrings["d_output_mode", "Output mode"],
-                        subtitle = when (mode) {
-                            DesktopOutputMode.SHARED -> "Routes through the Windows mixer so other apps remain audible."
-                            DesktopOutputMode.WASAPI_EXCLUSIVE -> "Direct exclusive DAC access. Bypasses Windows mixer and mutes other apps."
-                            DesktopOutputMode.ASIO -> "Direct Steinberg ASIO hardware driver path with dedicated low-latency buffers."
-                        },
-                        icon = DesktopIcons.Audio.HighQuality,
-                    ) {
-                        DesktopSettingsSegmentedControl(
-                            options = DesktopOutputMode.entries,
-                            selected = mode,
-                            label = { it.displayName() },
-                            onSelect = { chosen ->
-                                if (PhoneConnectController.remote.value.active) {
-                                    PhoneConnectController.selectLocalOutput()
-                                }
-                                DesktopAudioOutputSettings.selectMode(chosen)
-                            },
-                        )
-                    }
-                }
-
-                DesktopSettingsGroup {
-                    val activeSubtitle = buildString {
-                        append(activeOutput.shortSummary())
-                        if (activeOutput.isHardwareOpen && activeOutput.bufferMs > 0) {
-                            append(" · ${activeOutput.bufferMs} ms DAC")
-                            if (activeOutput.ringMs > 0) append(" / ${activeOutput.ringMs} ms ring")
-                        }
-                        if (activeOutput.effectiveMode.isExclusiveHardware &&
-                            !activeOutput.bitPerfectActive &&
-                            !activeOutput.bitPerfectIssue.isNullOrBlank()
-                        ) {
-                            append(" · ${activeOutput.bitPerfectIssue}")
-                        }
-                    }
-                    DesktopSettingsRow(
-                        title = "Active output",
-                        subtitle = activeSubtitle,
-                        icon = DesktopIcons.Audio.GraphicEq,
-                        value = activeOutput.deviceName.takeIf { it.isNotBlank() },
-                    )
-                    if (activeOutput.isFallbackToShared) {
-                        DesktopSettingsDivider(insetForIcon = true)
-                        FallbackNoticeBanner(
-                            reason = activeOutput.fallbackReason.orEmpty(),
-                            compact = false,
-                            onRetry = { DesktopAudioOutputSettings.requestRetry() },
-                        )
-                    }
-                }
-            }
-
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 28.dp)) {
             DesktopSettingsGroup {
-                if (DesktopPlatform.isWindows && mode == DesktopOutputMode.ASIO) {
-                    AsioDriverRows(
-                        page = true,
-                        onDismiss = {},
-                        onOpenPanel = { driverId ->
-                            panelScope.launch(Dispatchers.IO) {
-                                DesktopWindowsNativeAudio.openAsioPanel(driverId).onFailure { err ->
-                                    DesktopPlayerHost.showMessage(err.message ?: "Unable to open ASIO control panel")
-                                }
-                            }
-                        },
-                    )
-                } else {
-                    AudioOutputDeviceRows(onBack, page = true)
-                }
-            }
-
-            if (DesktopPlatform.isWindows) {
-                DesktopSettingsGroup {
-                    DesktopSettingsRow(
-                        title = DesktopStrings["d_bit_perfect_mode", "Bit-perfect mode"],
-                        subtitle = when {
-                            activeOutput.bitPerfectActive ->
-                                "Verified bit-perfect — exact sample rate, channels, bit depth, and unity gain with all DSP bypassed."
-                            bitPerfect && activeOutput.effectiveMode.isExclusiveHardware && !activeOutput.bitPerfectIssue.isNullOrBlank() ->
-                                "DSP bypassed, but not bit-perfect: ${activeOutput.bitPerfectIssue}."
-                            else ->
-                                "Bypass all DSP, transitions, and resampling effects whenever hardware matches source format at unity gain."
-                        },
-                        icon = DesktopIcons.Audio.HighQuality,
-                        checked = bitPerfect,
-                        onClick = { DesktopAudioOutputSettings.setBitPerfect(!bitPerfect) },
-                    )
-                    DesktopSettingsDivider(insetForIcon = true)
-                    DesktopSettingsRow(
-                        title = DesktopStrings["d_lock_exclusive_volume", "Lock volume at 100%"],
-                        subtitle = if (activeOutput.lockVolumeActive) {
-                            "Active — outputting unity 100% digital gain. Control loudness on your DAC or amplifier."
-                        } else {
-                            "Bypass app volume attenuation in WASAPI Exclusive and ASIO modes for unscaled bit-perfect output."
-                        },
-                        icon = DesktopIcons.Settings.Lock,
-                        checked = lockVolume,
-                        onClick = { DesktopAudioOutputSettings.setLockVolume(!lockVolume) },
-                    )
-                }
+                AudioOutputChoices(page = true)
             }
         }
     }
 }
 
 @Composable
-private fun CompactOutputModeStrip(
-    mode: DesktopOutputMode,
-    onSelect: (DesktopOutputMode) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(DesktopForeground.copy(alpha = 0.06f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        DesktopOutputMode.entries.forEach { entry ->
-            val selected = entry == mode
-            val label = when (entry) {
-                DesktopOutputMode.SHARED -> "Shared"
-                DesktopOutputMode.WASAPI_EXCLUSIVE -> "Exclusive"
-                DesktopOutputMode.ASIO -> "ASIO"
+private fun AudioOutputChoices(page: Boolean, onDismiss: () -> Unit = {}) {
+    val mode by DesktopAudioOutputSettings.mode.collectAsState()
+    if (DesktopPlatform.isWindows && mode == DesktopOutputMode.ASIO) {
+        AsioDriverRows(page, onDismiss)
+    } else {
+        AudioOutputDeviceRows(page, onDismiss)
+    }
+}
+
+@Composable
+internal fun DesktopWindowsAudioConfigurationPage() {
+    val scroll = rememberScrollState()
+    val mode by DesktopAudioOutputSettings.mode.collectAsState()
+    val bitPerfect by DesktopAudioOutputSettings.bitPerfect.collectAsState()
+    val lockVolume by DesktopAudioOutputSettings.lockVolume.collectAsState()
+    val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
+
+    DesktopSettingsPageFrame {
+        DesktopSettingsPageTitle(DesktopSettingsPage.WINDOWS_AUDIO_CONFIGURATION.title)
+        Column(
+            Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            DesktopSettingsGroup {
+                DesktopSettingsControl(
+                    title = DesktopStrings["d_output_mode", "Output mode"],
+                    subtitle = when (mode) {
+                        DesktopOutputMode.SHARED -> "Routes through the Windows mixer so other apps remain audible."
+                        DesktopOutputMode.WASAPI_EXCLUSIVE -> "Direct exclusive DAC access. Bypasses Windows mixer and mutes other apps."
+                        DesktopOutputMode.ASIO -> "Direct Steinberg ASIO hardware driver path with dedicated low-latency buffers."
+                    },
+                    icon = DesktopIcons.Audio.HighQuality,
+                ) {
+                    DesktopSettingsSegmentedControl(
+                        options = DesktopOutputMode.entries,
+                        selected = mode,
+                        label = { it.displayName() },
+                        onSelect = { chosen ->
+                            if (PhoneConnectController.remote.value.active) {
+                                PhoneConnectController.selectLocalOutput()
+                            }
+                            DesktopAudioOutputSettings.selectMode(chosen)
+                        },
+                    )
+                }
             }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (selected) DesktopForeground.copy(alpha = 0.16f) else Color.Transparent)
-                    .clickable { if (!selected) onSelect(entry) }
-                    .padding(vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) DesktopForeground else DesktopSecondary,
-                    maxLines = 1,
+
+            DesktopSettingsGroup {
+                val activeSubtitle = buildString {
+                    append(activeOutput.shortSummary())
+                    if (activeOutput.isHardwareOpen && activeOutput.bufferMs > 0) {
+                        append(" · ${activeOutput.bufferMs} ms DAC")
+                        if (activeOutput.ringMs > 0) append(" / ${activeOutput.ringMs} ms ring")
+                    }
+                    if (activeOutput.effectiveMode.isExclusiveHardware &&
+                        !activeOutput.bitPerfectActive &&
+                        !activeOutput.bitPerfectIssue.isNullOrBlank()
+                    ) {
+                        append(" · ${activeOutput.bitPerfectIssue}")
+                    }
+                }
+                DesktopSettingsRow(
+                    title = "Active output",
+                    subtitle = activeSubtitle,
+                    icon = DesktopIcons.Audio.GraphicEq,
+                    value = activeOutput.deviceName.takeIf { it.isNotBlank() },
+                )
+                if (activeOutput.isFallbackToShared) {
+                    DesktopSettingsDivider(insetForIcon = true)
+                    FallbackNoticeBanner(
+                        reason = activeOutput.fallbackReason.orEmpty(),
+                        onRetry = { DesktopAudioOutputSettings.requestRetry() },
+                    )
+                }
+            }
+
+            DesktopSettingsGroup {
+                DesktopSettingsRow(
+                    title = DesktopStrings["d_bit_perfect_mode", "Bit-perfect mode"],
+                    subtitle = when {
+                        activeOutput.bitPerfectActive ->
+                            "Verified bit-perfect — exact sample rate, channels, bit depth, and unity gain with all DSP bypassed."
+                        bitPerfect && activeOutput.effectiveMode.isExclusiveHardware && !activeOutput.bitPerfectIssue.isNullOrBlank() ->
+                            "DSP bypassed, but not bit-perfect: ${activeOutput.bitPerfectIssue}."
+                        else ->
+                            "Bypass all DSP, transitions, and resampling effects whenever hardware matches source format at unity gain."
+                    },
+                    icon = DesktopIcons.Audio.HighQuality,
+                    checked = bitPerfect,
+                    onClick = { DesktopAudioOutputSettings.setBitPerfect(!bitPerfect) },
+                )
+                DesktopSettingsDivider(insetForIcon = true)
+                DesktopSettingsRow(
+                    title = DesktopStrings["d_lock_exclusive_volume", "Lock volume at 100%"],
+                    subtitle = if (activeOutput.lockVolumeActive) {
+                        "Active — outputting unity 100% digital gain. Control loudness on your DAC or amplifier."
+                    } else {
+                        "Bypass app volume attenuation in WASAPI Exclusive and ASIO modes for unscaled bit-perfect output."
+                    },
+                    icon = DesktopIcons.Settings.Lock,
+                    checked = lockVolume,
+                    onClick = { DesktopAudioOutputSettings.setLockVolume(!lockVolume) },
                 )
             }
+            if (mode == DesktopOutputMode.ASIO) {
+                AsioControlPanel()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AsioControlPanel() {
+    val panelTarget = effectiveAsioDriverId(rememberAsioDrivers())
+    val scope = rememberCoroutineScope()
+    DesktopSettingsGroup {
+        if (panelTarget == null) {
+            DesktopSettingsRow(
+                title = "No ASIO drivers found",
+                subtitle = "Install your DAC's ASIO driver or switch to WASAPI Exclusive",
+                icon = DesktopIcons.Status.Info,
+            )
+        } else {
+            DesktopSettingsRow(
+                title = DesktopStrings["asio_control_panel", "Open ASIO control panel"],
+                subtitle = "Configure buffer size and sample rate in the vendor driver window",
+                icon = DesktopIcons.Settings.Sliders,
+                onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        DesktopWindowsNativeAudio.openAsioPanel(panelTarget).onFailure { error ->
+                            DesktopPlayerHost.showMessage(error.message ?: "Unable to open ASIO control panel")
+                        }
+                    }
+                },
+            )
         }
     }
 }
@@ -439,17 +361,13 @@ private fun CompactOutputModeStrip(
 @Composable
 private fun FallbackNoticeBanner(
     reason: String,
-    compact: Boolean,
     onRetry: () -> Unit,
 ) {
     val warningColor = Color(0xFFFF9F0A)
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(
-                horizontal = if (compact) 12.dp else 16.dp,
-                vertical = if (compact) 4.dp else 10.dp,
-            )
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(warningColor.copy(alpha = 0.12f))
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -474,7 +392,7 @@ private fun FallbackNoticeBanner(
                     reason,
                     style = MaterialTheme.typography.bodySmall,
                     color = DesktopSecondary,
-                    maxLines = if (compact) 2 else 3,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -486,15 +404,27 @@ private fun FallbackNoticeBanner(
 }
 
 @Composable
-private fun AsioDriverRows(
-    page: Boolean,
-    onDismiss: () -> Unit,
-    onOpenPanel: (String) -> Unit,
-) {
+private fun rememberAsioDrivers(): List<DesktopAudioDevice> {
+    val changes by DesktopAudioDevices.changes.collectAsState()
+    return remember(changes) { DesktopAudioDevices.asioDrivers() }
+}
+
+@Composable
+private fun effectiveAsioDriverId(drivers: List<DesktopAudioDevice>): String? {
     val selected by DesktopAudioOutputSettings.asioDevice.collectAsState()
     val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
-    val changes by DesktopAudioDevices.changes.collectAsState()
-    val drivers = remember(changes) { DesktopAudioDevices.asioDrivers() }
+    return selected
+        .takeIf { it.isNotBlank() }
+        ?.let { id -> drivers.firstOrNull { it.id.equals(id, ignoreCase = true) }?.id }
+        ?: activeOutput.deviceId
+            .takeIf { activeOutput.effectiveMode == DesktopOutputMode.ASIO && it.isNotBlank() }
+            ?.let { id -> drivers.firstOrNull { it.id.equals(id, ignoreCase = true) }?.id }
+        ?: drivers.firstOrNull()?.id
+}
+
+@Composable
+private fun AsioDriverRows(page: Boolean, onDismiss: () -> Unit) {
+    val drivers = rememberAsioDrivers()
     val remote by PhoneConnectController.remote.collectAsState()
     val remoteActive = remote.active
 
@@ -511,13 +441,7 @@ private fun AsioDriverRows(
         return
     }
 
-    val effectiveSelectedId = selected
-        .takeIf { it.isNotBlank() }
-        ?.let { id -> drivers.firstOrNull { it.id.equals(id, ignoreCase = true) }?.id }
-        ?: activeOutput.deviceId
-            .takeIf { activeOutput.effectiveMode == DesktopOutputMode.ASIO && it.isNotBlank() }
-            ?.let { id -> drivers.firstOrNull { it.id.equals(id, ignoreCase = true) }?.id }
-        ?: drivers.first().id
+    val effectiveSelectedId = effectiveAsioDriverId(drivers)
 
     drivers.forEachIndexed { index, driver ->
         val chosen = !remoteActive && driver.id.equals(effectiveSelectedId, ignoreCase = true)
@@ -536,31 +460,10 @@ private fun AsioDriverRows(
             }
         }
     }
-
-    if (page) DesktopSettingsDivider(insetForIcon = true) else AudioOutputMenuDivider()
-    val panelTarget = effectiveSelectedId
-    val panelTitle = DesktopStrings["asio_control_panel", "Open ASIO control panel"]
-    if (page) {
-        DesktopSettingsRow(
-            title = panelTitle,
-            subtitle = "Configure buffer size and sample rate in the vendor driver window",
-            icon = DesktopIcons.Settings.Sliders,
-            onClick = { onOpenPanel(panelTarget) },
-        )
-    } else {
-        AudioOutputMenuRow(
-            name = panelTitle,
-            icon = DesktopIcons.Settings.Sliders,
-            arrow = true,
-        ) {
-            onDismiss()
-            onOpenPanel(panelTarget)
-        }
-    }
 }
 
 @Composable
-private fun AudioOutputDeviceRows(onDismiss: () -> Unit, page: Boolean = false) {
+private fun AudioOutputDeviceRows(page: Boolean, onDismiss: () -> Unit) {
     val selected by DesktopAudioDevices.selected.collectAsState()
     val changes by DesktopAudioDevices.changes.collectAsState()
     val remote by PhoneConnectController.remote.collectAsState()

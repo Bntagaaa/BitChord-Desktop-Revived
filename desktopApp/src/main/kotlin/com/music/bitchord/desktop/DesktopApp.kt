@@ -5354,7 +5354,8 @@ internal fun BitChordDesktopApp(
                                     ) {
                                         when (page) {
                                             DesktopSettingsPage.EQUALIZER -> DesktopEqualizerDialog(onDismiss = ::goBack)
-                                            DesktopSettingsPage.AUDIO_OUTPUT -> DesktopAudioOutputPage(onBack = ::goBack)
+                                            DesktopSettingsPage.AUDIO_OUTPUT -> DesktopAudioOutputPage()
+                                            DesktopSettingsPage.WINDOWS_AUDIO_CONFIGURATION -> DesktopWindowsAudioConfigurationPage()
                                             DesktopSettingsPage.LISTEN_TOGETHER -> DesktopListenTogetherDialog(
                                                 autoplayEnabled = autoplay,
                                                 onDismiss = ::goBack,
