@@ -37,6 +37,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -54,6 +55,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Spacer
@@ -841,6 +843,7 @@ fun NowPlayingScreen(
 
     val syncedLyricsSetting by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
     val syncedLyricsEnabled = syncedLyricsSetting && !classicDesktopVideo
+    val hideLyricsPreview by PlayerSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
     // A lambda, not a value: read by the lyric strip and panel in scopes of
     // their own, so a tick recomposes them and not the player around them.
@@ -2257,7 +2260,7 @@ fun NowPlayingScreen(
                         )
                     }
                 }
-                val landscapeLyricStrip: (@Composable () -> Unit)? = if (syncedLyricsEnabled) {
+                val landscapeLyricStrip: (@Composable () -> Unit)? = if (syncedLyricsEnabled && !hideLyricsPreview) {
                     {
                         Box(
                             modifier = Modifier.fillMaxWidth().height(lyricSlotHeight),
@@ -4120,14 +4123,24 @@ fun NowPlayingScreen(
                     //
                     // Switched off in Settings it goes entirely, rather than sitting
                     // there saying no lyrics were found: none were looked for. It is
-                    // accompanied by a dedicated lyrics button in the bottom row. Its
-                    // one-line slot remains, invisibly, so opening lyrics cannot grow
-                    // the half-player merely to make room for the source label.
+                    // accompanied by a dedicated lyrics button in the bottom row. The
+                    // settings switch counts synced lyrics being off as hidden too,
+                    // so the slot collapses in either case and the scrubber sits where
+                    // the line was; opening the lyrics panel grows the deck back to
+                    // make room for the source label.
+                    val lyricsPreviewHidden = hideLyricsPreview || !syncedLyricsEnabled
+                    val lyricSlot by animateDpAsState(
+                        targetValue = if (lyricsPreviewHidden && !lyricsOpen) 0.dp else lyricSlotHeight,
+                        label = "lyricSlot",
+                    )
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(lyricSlotHeight),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(lyricSlot)
+                            .then(if (lyricSlot < lyricSlotHeight) Modifier.clipToBounds() else Modifier),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (!lyricsOpen && syncedLyricsEnabled) {
+                        if (!lyricsOpen && !lyricsPreviewHidden) {
                             CurrentLyricStrip(
                                 lines = lyricsTranslation.displayedLyrics,
                                 trackKey = song.videoId,
@@ -4141,17 +4154,6 @@ fun NowPlayingScreen(
                                 // the queue behind it the same way the "Up next" glyph
                                 // closes lyrics behind the queue.
                                 onClick = openLyrics,
-                            )
-                        }
-                        if (!lyricsOpen && !syncedLyricsEnabled) {
-                            Text(
-                                text = "\u00A0",
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .offset(y = 6.dp)
-                                    .padding(vertical = 4.dp),
                             )
                         }
                         if (lyricsOpen) {

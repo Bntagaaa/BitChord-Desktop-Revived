@@ -586,7 +586,14 @@ internal fun DesktopSettingsScreen(
         // Nothing to choose between while the feature is off, and the sources are
         // third-party services reached on the listener's connection.
         if (syncedLyrics || searching) {
+            val hideLyricsPreview by DesktopAppearanceSettings.hideLyricsPreview.collectAsState()
             val animateLyricsWhileUnfocused by DesktopAppearanceSettings.animateLyricsWhileUnfocused.collectAsState()
+            if (syncedLyrics) toggle(
+                "Hide Lyrics Preview",
+                "Hides the lyrics line on the main player screen",
+                hideLyricsPreview,
+                DesktopAppearanceSettings::setHideLyricsPreview,
+            )
             if (syncedLyrics) toggle(
                 "Continue lyrics animation when unfocused",
                 "Keep synced lyrics moving on a visible second monitor. May use more CPU/GPU; stops when minimized or hidden.",
