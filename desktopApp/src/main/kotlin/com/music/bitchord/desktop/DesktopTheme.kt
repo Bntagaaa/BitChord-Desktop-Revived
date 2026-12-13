@@ -83,6 +83,7 @@ internal object DesktopTheme {
             accent = resolvedAccent,
             onAccent = resolvedOnAccent,
             navAccent = resolvedAccent,
+            switchAccent = resolvedAccent,
         )
     }
 
@@ -149,6 +150,7 @@ internal data class DesktopThemePalette(
     val subtleFill: Color,
     val stripedRow: Color,
     val navAccent: Color,
+    val switchAccent: Color,
     val navSelectedSurface: Color,
     val sidebarSurface: Color,
     val chromeSurface: Color,
@@ -181,6 +183,7 @@ internal val DARK_PALETTE = DesktopThemePalette(
     subtleFill = Color(0x14FFFFFF),
     stripedRow = Color(0x0AFFFFFF),
     navAccent = Color(0xFFFA586A),
+    switchAccent = Color(0xFF30D158),
     navSelectedSurface = Color(0xFF2D2D2D),
     sidebarSurface = Color(0xFF0D0D0F),
     chromeSurface = Color(0xFF0D0D0F),
@@ -225,6 +228,7 @@ internal val LIGHT_PALETTE = DesktopThemePalette(
     subtleFill = Color(0x111D2636),
     stripedRow = Color(0x0D1D2636),
     navAccent = Color(0xFFCD3659),
+    switchAccent = Color(0xFF34C759),
     navSelectedSurface = Color(0xFFDDDDDD),
     sidebarSurface = Color(0xFFE9ECF2),
     chromeSurface = Color(0xFFF0F2F6),

@@ -50,6 +50,7 @@ class DesktopSystemAccentTest {
         )
         assertEquals(DARK_PALETTE.accent, disabled.accent)
         assertEquals(DARK_PALETTE.navAccent, disabled.navAccent)
+        assertEquals(DARK_PALETTE.switchAccent, disabled.switchAccent)
 
         val enabledDark = DesktopTheme.resolvePalette(
             choice = DesktopThemeMode.DARK,
@@ -60,6 +61,7 @@ class DesktopSystemAccentTest {
         )
         assertEquals(accent, enabledDark.accent)
         assertEquals(accent, enabledDark.navAccent)
+        assertEquals(accent, enabledDark.switchAccent)
 
         val brightYellow = Color(0xFFFFEE55)
         val enabledLight = DesktopTheme.resolvePalette(
@@ -71,5 +73,24 @@ class DesktopSystemAccentTest {
         )
         assertTrue(enabledLight.accent.red < brightYellow.red)
         assertEquals(enabledLight.accent, enabledLight.navAccent)
+        assertEquals(enabledLight.accent, enabledLight.switchAccent)
+
+        val fallbackDark = DesktopTheme.resolvePalette(
+            choice = DesktopThemeMode.DARK,
+            osDark = true,
+            pitchBlack = false,
+            useSystemAccent = true,
+            systemAccent = null,
+        )
+        assertEquals(DARK_PALETTE.switchAccent, fallbackDark.switchAccent)
+
+        val fallbackLight = DesktopTheme.resolvePalette(
+            choice = DesktopThemeMode.LIGHT,
+            osDark = false,
+            pitchBlack = false,
+            useSystemAccent = true,
+            systemAccent = null,
+        )
+        assertEquals(LIGHT_PALETTE.switchAccent, fallbackLight.switchAccent)
     }
 }

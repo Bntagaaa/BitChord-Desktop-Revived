@@ -261,7 +261,7 @@ internal fun DesktopSettingsSwitch(
     )
     val dark = DesktopTheme.isDark
     val track by animateColorAsState(
-        if (checked) Color(if (dark) 0xFF30D158 else 0xFF34C759).copy(alpha = trackOpacity)
+        if (checked) DesktopTheme.palette.switchAccent.copy(alpha = trackOpacity)
         else Color(0xFF8E8E93).copy(alpha = (if (dark) 0.36f else 0.22f) * trackOpacity),
         animationSpec = if (reduceMotion) snap() else spring(),
         label = "Settings switch track",
