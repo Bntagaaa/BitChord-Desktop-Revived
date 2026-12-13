@@ -4697,6 +4697,12 @@ internal fun BitChordDesktopApp(
                                 }
                             }
                         } else null,
+                        onOpenArtist = current?.artist?.takeIf { it.isNotBlank() }?.let { artistName ->
+                            {
+                                releaseShortcutTextFocus()
+                                openArtistByName(artistName)
+                            }
+                        },
                     )
                 },
                 trailing = {
@@ -7141,6 +7147,7 @@ private fun DesktopBottomChrome(
     onToggleLike: (() -> Unit)?,
     songMenu: (@Composable (DesktopMiniPlayerMenuActions) -> Unit)?,
     hiddenBehindPlayer: Boolean = false,
+    onOpenArtist: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -7184,6 +7191,7 @@ private fun DesktopBottomChrome(
                 liked = liked,
                 onToggleLike = onToggleLike,
                 songMenu = songMenu,
+                onOpenArtist = onOpenArtist,
             )
         }
         if (compact) DesktopFloatingNavigation(destination, settingsOpen, onDestinationSelected)

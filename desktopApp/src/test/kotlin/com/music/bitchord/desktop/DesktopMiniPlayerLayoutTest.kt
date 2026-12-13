@@ -83,10 +83,12 @@ class DesktopMiniPlayerLayoutTest {
             val progress = onNodeWithTag("mini-player-progress", useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot
             val tools = onNodeWithTag("mini-player-actions").fetchSemanticsNode().boundsInRoot
-            val persistentLabels = listOf("More options", "Like", "Picture in picture", "Now playing details")
+            val persistentLabels = listOf("Picture in picture", "Now playing details")
             val replacedLabels = listOf(DesktopStrings["audio_output", "Audio output"], "Lyrics", "Queue")
             val speaker = onNodeWithTag("mini-player-volume-button")
             val speakerBounds = speaker.fetchSemanticsNode().boundsInRoot
+            val moreBounds = onNodeWithContentDescription("More options").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(moreBounds.right <= track.right + 1f && moreBounds.right < tools.left)
             val originalBounds = (persistentLabels + replacedLabels).associateWith { label ->
                 onNodeWithContentDescription(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             }
@@ -163,6 +165,10 @@ class DesktopMiniPlayerLayoutTest {
                 }
             }
             val slider = onNodeWithTag("mini-player-seek")
+            onNodeWithText("0:30").assertDoesNotExist()
+            onNodeWithText("-1:30").assertDoesNotExist()
+
+            slider.performMouseInput { enter(center) }
             onNodeWithText("0:30").assertIsDisplayed()
             onNodeWithText("-1:30").assertIsDisplayed()
 
@@ -188,6 +194,11 @@ class DesktopMiniPlayerLayoutTest {
                 assertEquals(2, events.seeks.size)
                 assertTrue(events.seeks.last() in 89_000L..91_000L)
             }
+
+            // Moving upward off the bottom scrub zone dismisses the overlay immediately.
+            onNodeWithTag("mini-player-track").performMouseInput { moveTo(Offset(center.x, 4f)) }
+            onNodeWithText("0:30").assertDoesNotExist()
+            onNodeWithText("-1:30").assertDoesNotExist()
 
             slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
             runOnIdle {
@@ -319,6 +330,8 @@ class DesktopMiniPlayerLayoutTest {
             runOnIdle { events.muted = true }
             assertContainsTint(onNodeWithContentDescription("Unmute"), Color.White)
 
+            onNodeWithTag("mini-player-track").performMouseInput { enter(center) }
+            mainClock.advanceTimeBy(200)
             val labels = listOf("Shuffle", "Repeat Off", "Like", "Picture in picture", "Now playing details",
                 DesktopStrings["audio_output", "Audio output"], "Lyrics", "Queue", "More options")
             labels.forEach { label ->
@@ -449,6 +462,8 @@ class DesktopMiniPlayerLayoutTest {
                             "Long title must retain a visible bounded track section at ${variant.width}dp")
                         val title = onNodeWithText(song.title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                         assertTrue(title.left >= track.left && title.right <= track.right + 1f)
+                        onNodeWithContentDescription("Like").assertDoesNotExist()
+                        onNodeWithTag("mini-player-track").performMouseInput { enter(center) }
                         onNodeWithContentDescription("Like").assertIsDisplayed()
                         onNodeWithContentDescription("More options").assertIsDisplayed()
                         onNodeWithContentDescription(DesktopStrings["audio_output", "Audio output"]).assertIsDisplayed()
@@ -466,6 +481,21 @@ class DesktopMiniPlayerLayoutTest {
             artwork.delete()
         }
     }
+
+    @Test
+    fun artistHitboxOpensArtistWithoutExpandingPlayer() =
+        runDesktopComposeUiTest(width = 840, height = 160) {
+            val events = PlayerEvents()
+            setContent {
+                MaterialTheme(colorScheme = desktopColorScheme()) {
+                    PlayerFixture(events, withArtistClick = true)
+                }
+            }
+            onNodeWithTag("mini-player-artist", useUnmergedTree = true).performMouseInput { click(center) }
+            runOnIdle { assertEquals(listOf("artist"), events.actions) }
+            onNodeWithTag("mini-player-artwork", useUnmergedTree = true).performMouseInput { click(center) }
+            runOnIdle { assertEquals(listOf("artist", "expand"), events.actions) }
+        }
 
     private data class Variant(val width: Int, val scale: Float, val light: Boolean = false, val empty: Boolean = false) {
         val filename: String get() = "${width}dp-${(scale * 100).roundToInt()}pct-${if (light) "light" else "dark"}${if (empty) "-empty" else ""}.png"
@@ -489,7 +519,7 @@ class DesktopMiniPlayerLayoutTest {
     }
 
     @Composable
-    private fun PlayerFixture(events: PlayerEvents, song: Song? = longSong, withSongMenu: Boolean = true) {
+    private fun PlayerFixture(events: PlayerEvents, song: Song? = longSong, withSongMenu: Boolean = true, withArtistClick: Boolean = false) {
         var menuOpen by remember { mutableStateOf(false) }
         val menu: (@Composable (DesktopMiniPlayerMenuActions) -> Unit)? = if (song != null && withSongMenu) {
             { miniActions ->
@@ -522,6 +552,7 @@ class DesktopMiniPlayerLayoutTest {
             liked = events.liked, onToggleLike = { events.liked = !events.liked }, songMenu = menu,
             muted = events.muted, onToggleMute = { events.muted = !events.muted },
             pipOpen = events.pipOpen, audioOutputOpen = events.audioOutputOpen,
+            onOpenArtist = if (withArtistClick) ({ events.actions += "artist" }) else null,
         )
     }
 

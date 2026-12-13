@@ -4,9 +4,15 @@ import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.cursor.toggleable
 import com.music.bitchord.desktop.icons.DesktopIcons
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,9 +56,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -156,10 +167,9 @@ internal fun DesktopMiniPlayer(
     onBoundsChanged: ((Rect) -> Unit)? = null,
     hiddenBehindPlayer: Boolean = false,
     onSeek: ((Long) -> Unit)? = null,
+    onOpenArtist: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
-    val dockInteraction = remember { MutableInteractionSource() }
-    val dockHovered by dockInteraction.collectIsHoveredAsState()
     val foreground = DesktopForeground
     val dockSurface = if (!hiddenBehindPlayer && DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.FLOATING_PLAYER)) {
         Modifier.desktopBarGlass(shape, DesktopBlurArea.FLOATING_PLAYER)
@@ -200,7 +210,6 @@ internal fun DesktopMiniPlayer(
                 Color.Transparent,
                 Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.055f else 0.025f),
             )))
-            .hoverable(dockInteraction)
             .testTag("mini-player"),
         shape = shape,
         color = Color.Transparent,
@@ -274,15 +283,18 @@ internal fun DesktopMiniPlayer(
                         onSeek = onSeek,
                         showArtwork = showArtwork,
                         hiddenBehindPlayer = hiddenBehindPlayer,
-                        dockHovered = dockHovered,
+                        liked = liked,
+                        onToggleLike = onToggleLike,
+                        songMenu = songMenu,
+                        menuActions = menuActions,
                         onExpand = onExpand,
+                        onOpenArtist = onOpenArtist,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 DesktopMiniPlayerTools(
-                    song = song, liked = liked, onToggleLike = onToggleLike, songMenu = songMenu,
-                    actions = menuActions, buttonSize = toolSize, volume = volume,
+                    song = song, actions = menuActions, buttonSize = toolSize, volume = volume,
                     onVolumeChange = onVolumeChange,
                     onOpenAudioOutput = onOpenAudioOutput,
                     muted = muted, onToggleMute = onToggleMute,
@@ -298,6 +310,7 @@ internal fun DesktopMiniPlayer(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun DesktopMiniPlayerTrack(
     song: Song,
@@ -306,144 +319,339 @@ private fun DesktopMiniPlayerTrack(
     onSeek: ((Long) -> Unit)?,
     showArtwork: Boolean,
     hiddenBehindPlayer: Boolean,
-    dockHovered: Boolean,
+    liked: Boolean,
+    onToggleLike: (() -> Unit)?,
+    songMenu: (@Composable (DesktopMiniPlayerMenuActions) -> Unit)?,
+    menuActions: DesktopMiniPlayerMenuActions,
     onExpand: () -> Unit,
+    onOpenArtist: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val artistInteraction = remember { MutableInteractionSource() }
+    val artistHovered by artistInteraction.collectIsHoveredAsState()
     val foreground = DesktopForeground
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            Modifier.fillMaxWidth().height(32.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onExpand)
-                .semantics { contentDescription = "Expand player" }
-                .testTag("mini-player-track"),
-            verticalAlignment = Alignment.CenterVertically,
+    val reduceAnim by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val animMs = if (reduceAnim) 0 else 170
+
+    var trackHovered by remember { mutableStateOf(false) }
+    var artworkHovered by remember { mutableStateOf(false) }
+
+    val seek = onSeek.takeUnless { hiddenBehindPlayer || durationMs <= 0 }
+    key(song.videoId, durationMs, seek != null) {
+        val scrub = rememberPlayerScrub(song.videoId, position, durationMs)
+        val scrubInteraction = remember { MutableInteractionSource() }
+        val scrubFocused by scrubInteraction.collectIsFocusedAsState()
+        var scrubHovered by remember { mutableStateOf(false) }
+        var scrubDragging by remember { mutableStateOf(false) }
+        val scrubActive = seek != null && (scrubHovered || scrubDragging || scrubFocused)
+
+        val shown = scrub.shown(position.positionMs, durationMs)
+        val elapsedMs = (shown.toDouble() * durationMs).roundToLong()
+        val finishSeek = {
+            scrubDragging = false
+            scrub.release { seek?.invoke((it.toDouble() * durationMs).roundToLong()) }
+        }
+        val seekTo = { fraction: Float ->
+            scrub.drag(fraction.coerceIn(0f, 1f))
+            finishSeek()
+        }
+
+        val blurRadius by animateDpAsState(
+            targetValue = if (scrubActive) 8.dp else 0.dp,
+            animationSpec = tween(animMs),
+            label = "miniPlayerTrackBlur",
+        )
+        val normalAlpha by animateFloatAsState(
+            targetValue = if (scrubActive) 0.62f else 1f,
+            animationSpec = tween(animMs),
+            label = "miniPlayerTrackAlpha",
+        )
+        val artScale by animateFloatAsState(
+            targetValue = if (!scrubActive && (artworkHovered || focused)) 1.06f else 1f,
+            animationSpec = tween(if (reduceAnim) 0 else 180),
+            label = "miniPlayerArtZoom",
+        )
+
+        BoxWithConstraints(
+            modifier
+                .height(48.dp)
+                .onPointerEvent(PointerEventType.Enter) { trackHovered = true }
+                .onPointerEvent(PointerEventType.Exit) {
+                    trackHovered = false
+                    artworkHovered = false
+                },
         ) {
-            if (showArtwork) {
-                val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
-                Box(Modifier.trackArtSize(32.dp, song.isVideo).clip(RoundedCornerShape(6.dp)).testTag("mini-player-artwork")) {
-                    DesktopAutoMixArtwork(song, ROW_ART_PX, Modifier.fillMaxSize())
-                    if (videoBetaEnabled && song.isVideo && !hiddenBehindPlayer) {
-                        DesktopMusicVideoSurface(
-                            id = song.videoId,
-                            fit = false,
-                            onRendered = {},
-                            modifier = Modifier.fillMaxSize().testTag("mini-player-video"),
-                            showFailure = false,
-                            compact = true,
+            val trackWidth = maxWidth
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (blurRadius > 0.25.dp) Modifier.blur(blurRadius, BlurredEdgeTreatment.Unbounded) else Modifier)
+                    .graphicsLayer { alpha = normalAlpha },
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            enabled = !scrubActive,
+                            role = Role.Button,
+                            onClick = onExpand,
                         )
+                        .semantics { contentDescription = "Expand player" }
+                        .testTag("mini-player-track"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showArtwork) {
+                        val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
+                        Box(
+                            Modifier
+                                .trackArtSize(38.dp, song.isVideo)
+                                .clip(RoundedCornerShape(6.dp))
+                                .onPointerEvent(PointerEventType.Enter) { artworkHovered = true }
+                                .onPointerEvent(PointerEventType.Exit) { artworkHovered = false }
+                                .testTag("mini-player-artwork"),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = artScale
+                                        scaleY = artScale
+                                    },
+                            ) {
+                                DesktopAutoMixArtwork(song, ROW_ART_PX, Modifier.fillMaxSize())
+                                if (videoBetaEnabled && song.isVideo && !hiddenBehindPlayer) {
+                                    DesktopMusicVideoSurface(
+                                        id = song.videoId,
+                                        fit = false,
+                                        onRendered = {},
+                                        modifier = Modifier.fillMaxSize().testTag("mini-player-video"),
+                                        showFailure = false,
+                                        compact = true,
+                                    )
+                                }
+                            }
+                            if (!scrubActive && (artworkHovered || focused)) {
+                                Box(
+                                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(DesktopIcons.Navigation.OpenInFull, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(9.dp))
                     }
-                    if (dockHovered || focused) {
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
-                            Icon(DesktopIcons.Navigation.OpenInFull, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = song.title,
+                                color = foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontSize = 14.sp,
+                                lineHeight = 17.sp,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            AnimatedVisibility(
+                                visible = onToggleLike != null && (trackHovered || liked),
+                                enter = fadeIn(tween(if (reduceAnim) 0 else 140)),
+                                exit = fadeOut(tween(if (reduceAnim) 0 else 140)),
+                            ) {
+                                if (onToggleLike != null) {
+                                    Box(
+                                        Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .desktopHoverWash()
+                                            .toggleable(liked, role = Role.Checkbox, onValueChange = { onToggleLike() }),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,
+                                            contentDescription = if (liked) DesktopStrings["remove_from_liked", "Remove from Liked Music"] else DesktopStrings["like", "Like"],
+                                            tint = miniPlayerActionTint(liked),
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        val artistBoxColor = if (artistHovered && onOpenArtist != null) {
+                            foreground.copy(alpha = if (DesktopTheme.isDark) 0.12f else 0.08f)
+                        } else {
+                            Color.Transparent
+                        }
+                        Box(
+                            Modifier
+                                .offset(x = (-4).dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(artistBoxColor)
+                                .then(
+                                    if (onOpenArtist != null) {
+                                        Modifier
+                                            .hoverable(artistInteraction)
+                                            .clickable(
+                                                interactionSource = artistInteraction,
+                                                indication = null,
+                                                role = Role.Button,
+                                                onClick = onOpenArtist,
+                                            )
+                                            .testTag("mini-player-artist")
+                                    } else Modifier,
+                                )
+                                .padding(horizontal = 4.dp),
+                        ) {
+                            Text(
+                                text = song.artist,
+                                color = if (artistHovered && onOpenArtist != null) foreground else foreground.copy(alpha = 0.66f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                    }
+                    Box(Modifier.padding(start = 4.dp).size(32.dp), contentAlignment = Alignment.Center) {
+                        if (songMenu != null) {
+                            songMenu(menuActions)
+                        } else if (menuActions.hasOverflow) {
+                            DesktopMiniPlayerFallbackMenu(true, menuActions, 32.dp)
                         }
                     }
                 }
-                Spacer(Modifier.width(9.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(song.title, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 13.sp, lineHeight = 15.sp)
-                Text(song.artist, color = foreground.copy(alpha = 0.66f), maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.sp, lineHeight = 13.sp)
-            }
-        }
-        val seek = onSeek.takeUnless { hiddenBehindPlayer || durationMs <= 0 }
-        key(song.videoId, durationMs, seek != null) {
-            DesktopMiniPlayerTimeline(song.videoId, position, durationMs, seek)
-        }
-    }
-}
 
-@Composable
-private fun DesktopMiniPlayerTimeline(
-    trackId: String,
-    position: PlaybackPosition,
-    durationMs: Long,
-    onSeek: ((Long) -> Unit)?,
-) {
-    val scrub = rememberPlayerScrub(trackId, position, durationMs)
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val shown = scrub.shown(position.positionMs, durationMs)
-    val elapsedMs = (shown.toDouble() * durationMs).roundToLong()
-    val finishSeek = {
-        scrub.release { onSeek?.invoke((it.toDouble() * durationMs).roundToLong()) }
-    }
-    val seekTo = { fraction: Float ->
-        scrub.drag(fraction.coerceIn(0f, 1f))
-        finishSeek()
-    }
-
-    BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp).testTag("mini-player-progress")) {
-        val showTimes = durationMs > 0 && maxWidth >= 140.dp
-        val timeWidth = if (durationMs >= 6_000_000L) 52.dp else 38.dp
-        val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showTimes) {
-                val elapsedSeconds = elapsedMs / 1_000L
-                Text(
-                    text = remember(elapsedSeconds) { formatTime(elapsedMs) },
-                    modifier = Modifier.width(timeWidth),
-                    color = DesktopSecondary,
-                    style = timeStyle,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            DesktopThinSlider(
-                value = shown,
-                onValueChange = scrub::drag,
-                onValueChangeFinished = finishSeek,
-                onValueChangeCancelled = scrub::cancelDrag,
-                idleHeight = if (onSeek != null && (hovered || focused)) 7.dp else 5.dp,
-                activeHeight = 8.dp,
-                interactive = onSeek != null,
-                modifier = Modifier.weight(1f).height(20.dp).testTag("mini-player-seek")
-                    .then(if (onSeek != null) {
-                        Modifier.hoverable(interaction)
-                            .onKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isCtrlPressed ||
-                                    event.isMetaPressed || event.isShiftPressed
-                                ) return@onKeyEvent false
-                                val step = 5_000f / durationMs
-                                val next = when (event.key) {
-                                    Key.DirectionLeft, Key.DirectionDown -> shown - step
-                                    Key.DirectionRight, Key.DirectionUp -> shown + step
-                                    Key.MoveHome -> 0f
-                                    Key.MoveEnd -> 1f
-                                    else -> return@onKeyEvent false
+                // Idle read-only thin progress bar anchored at the bottom.
+                Box(Modifier.fillMaxWidth().height(10.dp), contentAlignment = Alignment.BottomCenter) {
+                    Canvas(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .graphicsLayer { alpha = if (scrubActive) 0f else 1f }
+                            .testTag("mini-player-progress")
+                            .semantics {
+                                if (durationMs > 0) {
+                                    progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
                                 }
-                                seekTo(next)
-                                true
-                            }
-                            .focusable(interactionSource = interaction)
-                    } else Modifier)
-                    .semantics {
-                        contentDescription = "Playback position"
-                        if (durationMs > 0) {
-                            progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
-                        }
-                        if (onSeek != null) setProgress { seekTo(it); true }
+                            },
+                    ) {
+                        val radius = CornerRadius(size.height / 2)
+                        drawRoundRect(foreground.copy(alpha = 0.16f), cornerRadius = radius)
+                        drawRoundRect(
+                            foreground.copy(alpha = 0.88f),
+                            size = Size(size.width * shown, size.height),
+                            cornerRadius = radius,
+                        )
+                    }
+                }
+            }
+
+            // Hover scrub overlay: timestamps right above the bottom seek bar.
+            if (scrubActive && durationMs > 0 && trackWidth >= 140.dp) {
+                val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, end = 2.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val elapsedSeconds = elapsedMs / 1_000L
+                    Text(
+                        text = remember(elapsedSeconds) { formatTime(elapsedMs) },
+                        color = foreground,
+                        style = timeStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    val remainingMs = durationMs - elapsedMs
+                    val remainingSeconds = remainingMs / 1_000L
+                    Text(
+                        text = remember(remainingSeconds) { "-" + formatTime(remainingMs) },
+                        color = foreground,
+                        style = timeStyle,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+
+            // Strict bottom hot-zone: moving up off this strip immediately closes scrubActive.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(if (scrubActive) 22.dp else 11.dp)
+                    .then(
+                        if (seek != null) {
+                            Modifier
+                                .onPointerEvent(PointerEventType.Enter) { scrubHovered = true }
+                                .onPointerEvent(PointerEventType.Exit) { scrubHovered = false }
+                        } else Modifier,
+                    ),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                DesktopThinSlider(
+                    value = shown,
+                    onValueChange = {
+                        scrubDragging = true
+                        scrub.drag(it)
                     },
-            )
-            if (showTimes) {
-                val remainingMs = durationMs - elapsedMs
-                val remainingSeconds = remainingMs / 1_000L
-                Text(
-                    text = remember(remainingSeconds) { "-" + formatTime(remainingMs) },
-                    modifier = Modifier.width(timeWidth),
-                    color = DesktopSecondary,
-                    style = timeStyle,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    softWrap = false,
+                    onValueChangeFinished = finishSeek,
+                    onValueChangeCancelled = {
+                        scrubDragging = false
+                        scrub.cancelDrag()
+                    },
+                    idleHeight = if (scrubActive) 7.dp else 2.dp,
+                    activeHeight = 8.dp,
+                    interactive = seek != null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (scrubActive) 12.dp else 11.dp)
+                        .graphicsLayer { alpha = if (scrubActive) 1f else 0f }
+                        .testTag("mini-player-seek")
+                        .then(
+                            if (seek != null) {
+                                Modifier
+                                    .onKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isCtrlPressed ||
+                                            event.isMetaPressed || event.isShiftPressed
+                                        ) return@onKeyEvent false
+                                        val step = 5_000f / durationMs
+                                        val next = when (event.key) {
+                                            Key.DirectionLeft, Key.DirectionDown -> shown - step
+                                            Key.DirectionRight, Key.DirectionUp -> shown + step
+                                            Key.MoveHome -> 0f
+                                            Key.MoveEnd -> 1f
+                                            else -> return@onKeyEvent false
+                                        }
+                                        seekTo(next)
+                                        true
+                                    }
+                                    .focusable(interactionSource = scrubInteraction)
+                            } else Modifier,
+                        )
+                        .semantics {
+                            contentDescription = "Playback position"
+                            if (durationMs > 0) {
+                                progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                            }
+                            if (seek != null) setProgress { seekTo(it); true }
+                        },
                 )
             }
         }
@@ -457,9 +665,6 @@ internal fun miniPlayerActionTint(active: Boolean): Color =
 @Composable
 private fun DesktopMiniPlayerTools(
     song: Song?,
-    liked: Boolean,
-    onToggleLike: (() -> Unit)?,
-    songMenu: (@Composable (DesktopMiniPlayerMenuActions) -> Unit)?,
     actions: DesktopMiniPlayerMenuActions,
     buttonSize: Dp,
     volume: Float,
@@ -477,22 +682,9 @@ private fun DesktopMiniPlayerTools(
     val showVolume = !muted && !awaitingSpeakerEnter && (volumeRequested || dragging)
     val duration = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 120
     Row(Modifier.height(40.dp).testTag("mini-player-actions"), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
-            if (song != null && songMenu != null) {
-                songMenu(actions)
-            } else if (actions.hasOverflow) {
-                DesktopMiniPlayerFallbackMenu(song != null, actions, buttonSize)
-            }
-        }
-        Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
-            if (song != null && onToggleLike != null) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).desktopHoverWash()
-                    .toggleable(liked, role = Role.Checkbox, onValueChange = { onToggleLike() }),
-                    contentAlignment = Alignment.Center) {
-                    Icon(if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,
-                        if (liked) DesktopStrings["remove_from_liked", "Remove from Liked Music"] else DesktopStrings["like", "Like"],
-                        tint = miniPlayerActionTint(liked), modifier = Modifier.size(19.dp))
-                }
+        if (song == null && actions.hasOverflow) {
+            Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+                DesktopMiniPlayerFallbackMenu(false, actions, buttonSize)
             }
         }
         if (!actions.secondaryInMenu) {

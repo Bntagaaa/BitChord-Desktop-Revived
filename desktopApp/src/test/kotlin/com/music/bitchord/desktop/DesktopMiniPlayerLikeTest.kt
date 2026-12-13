@@ -38,6 +38,8 @@ class DesktopMiniPlayerLikeTest {
                 )
             }
         }
+        onNodeWithContentDescription("Like").assertDoesNotExist()
+        onNodeWithTag("mini-player-track").performMouseInput { enter(center) }
         onNodeWithContentDescription("Like").assertIsDisplayed().assertIsOff().performMouseInput { click() }
         onNodeWithContentDescription("Remove from Liked Music").assertIsDisplayed().assertIsOn()
         onNodeWithContentDescription("More options").assertIsDisplayed().performMouseInput { click() }
