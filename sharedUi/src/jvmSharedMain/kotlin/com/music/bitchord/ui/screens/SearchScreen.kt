@@ -199,6 +199,7 @@ fun SearchScreen(
     landingSuggestionsEnabled: Boolean = true,
     /** Observes presses on the browse landing without consuming category clicks or scrolling. */
     onLandingOutsidePress: (() -> Unit)? = null,
+    signedIn: Boolean = true,
 ) {
     val currentOnLandingOutsidePress by rememberUpdatedState(onLandingOutsidePress)
     // Observe touches, but do not consume them: the same press can click a mood
@@ -295,7 +296,7 @@ fun SearchScreen(
             // that finds nothing would take away the control needed to leave it.
             // They are YouTube's categories, so the Library source has none.
             if (results != null && !suggesting && !searchingLibrary) {
-                SearchFilterTabs(filter = filter, onFilterChange = onFilterChange)
+                SearchFilterTabs(filter = filter, onFilterChange = onFilterChange, signedIn = signedIn)
             }
         }
 
@@ -1424,8 +1425,15 @@ private fun SearchBrowseCard(
  * text, and the gutter padding sits inside the scroll so it scrolls with them.
  */
 @Composable
-private fun SearchFilterTabs(filter: SearchFilter, onFilterChange: (SearchFilter) -> Unit) {
+private fun SearchFilterTabs(
+    filter: SearchFilter,
+    onFilterChange: (SearchFilter) -> Unit,
+    signedIn: Boolean = true,
+) {
     val haptics = rememberHaptics()
+    val visibleFilters = remember(signedIn) {
+        SearchFilter.entries.filter { !it.requiresAuth || signedIn }
+    }
     // Center the filter group under the desktop search field while keeping
     // horizontal scrolling on narrow windows.
     Box(
@@ -1439,7 +1447,7 @@ private fun SearchFilterTabs(filter: SearchFilter, onFilterChange: (SearchFilter
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SearchFilter.entries.forEach { entry ->
+            visibleFilters.forEach { entry ->
                 val selected = entry == filter
                 Box(
                     modifier = Modifier

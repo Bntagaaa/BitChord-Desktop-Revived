@@ -2760,6 +2760,13 @@ internal fun BitChordDesktopApp(
         searchJob = scope.launch {
             try {
                 restoreAccount.await()
+                if (request.filter.requiresAuth && !youtubeSignedIn) {
+                    searchSession.fail(
+                        request,
+                        DesktopStrings["d_sign_in_to_search_library", "Sign in to YouTube Music to search your library."],
+                    )
+                    return@launch
+                }
                 val result = DesktopMusicSources.search(request.query, request.filter)
                 currentCoroutineContext().ensureActive()
                 result.fold(
@@ -5891,7 +5898,13 @@ internal fun BitChordDesktopApp(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        destination == DesktopDestination.SEARCH -> SearchScreen(
+                        destination == DesktopDestination.SEARCH -> {
+                            LaunchedEffect(youtubeSignedIn) {
+                                if (!youtubeSignedIn && searchFilter.requiresAuth) {
+                                    searchFilter = SearchFilter.ALL
+                                }
+                            }
+                            SearchScreen(
                             query = query,
                             onQueryChange = ::editQuery,
                             filter = searchFilter,
@@ -6015,6 +6028,7 @@ internal fun BitChordDesktopApp(
                                     releaseShortcutTextFocus()
                                 }
                             },
+                            signedIn = youtubeSignedIn,
                             landingContentModifier = Modifier.hazeSource(fullSearchHaze),
                             landingPanelDecoration = Modifier.desktopSearchGlass(
                                 fullSearchHaze, RoundedCornerShape(14.dp), searchBlurReduced,
@@ -6038,6 +6052,7 @@ internal fun BitChordDesktopApp(
                                 )
                             },
                         )
+                        }
                         destination == DesktopDestination.SPOTIFY -> DesktopSpotifyLibraryPage(
                             playlists = spotifyPlaylists,
                             connected = spotifyCanvasCookie.isNotBlank(),
