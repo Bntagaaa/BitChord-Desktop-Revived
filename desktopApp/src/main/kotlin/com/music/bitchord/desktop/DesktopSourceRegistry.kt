@@ -3,6 +3,7 @@ package com.music.bitchord.desktop
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -18,8 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class DesktopLiveResolution(
     val stream: DesktopStream,
     /**
-     * The substitution search that had not finished when sound started, or null when nothing is
-     * outstanding.
+     * The substitution search playback can use for an upgrade, or null when it can skip it.
      */
     val pendingSubstitute: Deferred<DesktopStream?>? = null,
 )
@@ -337,87 +337,85 @@ internal object DesktopSourceRegistry {
                 "  asking for: " + DesktopTrackMatcher.queries(song).joinToString(" | ").ifBlank { "(nothing)" },
             )
         }
-        val lookup = scope.async {
-            withTimeoutOrNull(SUBSTITUTE_TIMEOUT_MS) { firstSubstitute(higher, song, quality) }
+        val live = raceLiveSources(
+            youtube = { youtube.resolve(song, quality).getOrNull() },
+            substitutes = higher.map { source -> suspend { openBest(source, song, quality) } },
+            preferLossless = ceiling(quality) == DesktopAudioQuality.LOSSLESS,
+        )
+        if (live.stream.sourceId != youtube.config.id) {
+            DesktopTrackLog.log(
+                "substituted: '${song.title}' served by ${sourceNameFor(live.stream)} over YouTube" +
+                    " at ${live.stream.format.summary.ifBlank { "an unstated format" }}",
+            )
+        } else if (live.pendingSubstitute?.isActive == true) {
+            DesktopTrackLog.log("'${song.title}' started on YouTube while the other sources keep looking")
         }
-        val fallback = scope.async { youtube.resolve(song, quality).getOrNull() }
+        live
+    }
+
+    /** Start on the first usable copy and keep the same lookups alive for a lossless upgrade. */
+    internal suspend fun raceLiveSources(
+        youtube: suspend () -> DesktopStream?,
+        substitutes: List<suspend () -> DesktopStream?>,
+        preferLossless: Boolean,
+    ): DesktopLiveResolution {
+        val firstCopy = CompletableDeferred<DesktopStream?>()
+        val lookup = scope.async {
+            try {
+                val timeout = if (preferLossless) UPGRADE_TIMEOUT_MS else SUBSTITUTE_TIMEOUT_MS
+                withTimeoutOrNull(timeout) {
+                    firstSubstitute(substitutes, preferLossless) { firstCopy.complete(it) }
+                }
+            } finally {
+                firstCopy.complete(null)
+            }
+        }
+        val fallback = scope.async { youtube() }
 
         var keepLookup = false
         try {
-            val quick: DesktopStream? = select {
-                lookup.onAwait { it }
-                // A YouTube leg that finished without a URL has not won anything.
-                fallback.onAwait { stream -> if (stream != null) null else lookup.await() }
+            val (quick, fromYouTube) = select {
+                firstCopy.onAwait { it to false }
+                fallback.onAwait { stream ->
+                    if (stream == null) firstCopy.await() to false else stream to true
+                }
             }
-
-            if (quick != null) {
-                DesktopTrackLog.log(
-                    "substituted: '${song.title}' served by ${sourceNameFor(quick)} over YouTube" +
-                        " at ${quick.format.summary.ifBlank { "an unstated format" }}",
-                )
-                // Winning the race is not the same as being the best copy.
-                return@runCatching DesktopLiveResolution(quick, betterThan(quick, higher, song, quality))
+            val stream = quick ?: fallback.await() ?: error("No enabled music source could play this track")
+            keepLookup = if (preferLossless) {
+                !stream.satisfiesLosslessPreference()
+            } else {
+                fromYouTube
             }
-
-            val youtubeStream = fallback.await()
-                ?: lookup.await()
-                ?: error("No enabled music source could play this track")
-            // Still running means it lost the race rather than ran out of answers.
-            val pending = lookup.takeIf { it.isActive }
-            keepLookup = pending != null
-            if (pending != null) {
-                DesktopTrackLog.log("'${song.title}' started on YouTube while the other sources keep looking")
-            }
-            DesktopLiveResolution(youtubeStream, pending)
+            // A lookup that completed while YouTube was being selected can already hold the upgrade.
+            return DesktopLiveResolution(stream, lookup.takeIf { keepLookup })
         } finally {
             fallback.cancel()
             if (!keepLookup) lookup.cancel()
         }
     }
 
-    /**
-     * A patient second look for a copy that beats the one now playing, or null when nothing could.
-     */
-    private fun betterThan(
-        playing: DesktopStream,
-        candidates: List<SourceAdapter>,
-        song: Song,
-        quality: String?,
-    ): Deferred<DesktopStream?>? {
-        if (playing.format.isLossless) return null
-        val winnerRank = configs().firstOrNull { it.id == playing.sourceId }?.kind?.rank
-            ?: DesktopSourceKind.YOUTUBE.rank
-        val better = candidates.filter { it.config.kind.rank < winnerRank }
-        if (better.isEmpty()) return null
-        DesktopTrackLog.log(
-            "still looking for a better copy of '${song.title}' from " +
-                better.joinToString { it.descriptor.name },
-        )
-        // The registry's own scope, like both legs of the race above: this outlives the call that
-        // started it by design.
-        return scope.async { withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(better, song, quality) } }
-    }
+    private fun DesktopStream.satisfiesLosslessPreference(): Boolean =
+        format.isLossless || format.isDolbyAtmos || isDolbyAtmos
 
-    /** The first usable stream from any of [sources], each asked in parallel. */
     private suspend fun firstSubstitute(
-        sources: List<SourceAdapter>,
-        song: Song,
-        quality: String?,
+        lookups: List<suspend () -> DesktopStream?>,
+        preferLossless: Boolean,
+        onCopy: (DesktopStream) -> Unit = {},
     ): DesktopStream? = coroutineScope {
-        val running = sources
-            .map { source ->
-                async { openBest(source, song, quality) }
-            }
-            .toMutableList()
+        val running = lookups.map { lookup -> async { lookup() } }.toMutableList()
+        var best: DesktopStream? = null
         try {
             while (running.isNotEmpty()) {
                 val done = select<Deferred<DesktopStream?>> {
                     running.forEach { candidate -> candidate.onAwait { candidate } }
                 }
                 running -= done
-                done.await()?.let { return@coroutineScope it }
+                val stream = done.await() ?: continue
+                onCopy(stream)
+                if (!preferLossless || stream.satisfiesLosslessPreference()) return@coroutineScope stream
+                best = betterOf(best, stream)
             }
-            null
+            best
         } finally {
             running.forEach { it.cancel() }
         }
@@ -433,9 +431,7 @@ internal object DesktopSourceRegistry {
     /**
      * A second look, asked from scratch once the first one has settled for nothing better.
      *
-     * The live race deliberately takes the first copy that beats YouTube, so a slower lossless
-     * source can still be searching when a lossy one wins — and a source that answered HTTP 502
-     * that minute may well answer properly now. Mirrors Android's `SourceResolver.upgradeFor`.
+     * A source that served a lossy copy or failed temporarily can return a lossless copy on retry.
      */
     suspend fun upgradeFor(
         song: Song,
@@ -448,17 +444,19 @@ internal object DesktopSourceRegistry {
         DesktopAddonSource.clearCompletedTrackCalls()
         val playingRank = configs().firstOrNull { it.id == playing?.sourceId }?.kind?.rank
             ?: DesktopSourceKind.YOUTUBE.rank
+        val wantsLossless = ceiling(quality) == DesktopAudioQuality.LOSSLESS
         val better = playbackAdapters(quality).filter {
             it.config.kind != DesktopSourceKind.YOUTUBE &&
                 it.config.id != excludedSourceId &&
-                it.config.kind.rank < playingRank
+                (it.config.kind.rank < playingRank || (wantsLossless && it.config.kind.supportsLossless))
         }
         if (better.isEmpty()) return null
         DesktopTrackLog.log(
             "asking ${better.joinToString { it.descriptor.name }} again for a better copy of " +
                 "'${song.title}'",
         )
-        return withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(better, song, quality) }
+        val lookups = better.map { source -> suspend { openBest(source, song, quality) } }
+        return withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(lookups, wantsLossless) }
     }
 
     /** Whether a stream a source handed back can actually be played here. */
@@ -556,12 +554,12 @@ internal object DesktopSourceRegistry {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** How long the live path waits on the sources before starting on whatever YouTube has. */
+    /** Lookup budget when a lossless upgrade was not requested. */
     private const val SUBSTITUTE_TIMEOUT_MS = 20_000L
 
     /**
-     * The patient second look's budget. Longer than the race's, because nobody is waiting on the
-     * first note by then and a cold addon routinely needs more than one call to settle.
+     * Lossless lookup budget. A cold addon can spend this on both search and stream requests
+     * while playback starts on the first available copy.
      */
     private const val UPGRADE_TIMEOUT_MS = 90_000L
 
