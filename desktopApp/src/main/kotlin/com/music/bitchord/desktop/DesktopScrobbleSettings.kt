@@ -34,6 +34,16 @@ internal object DesktopScrobbleSettings {
     private val _customUrl = text(KEY_CUSTOM_URL)
     private val _customToken = text(KEY_CUSTOM_TOKEN)
 
+    private val _resonanceEnabled = flag(KEY_RESONANCE_ENABLED, false)
+    private val _resonanceServer = text(KEY_RESONANCE_SERVER)
+    private val _resonanceUsername = text(KEY_RESONANCE_USERNAME)
+    private val _resonanceApiKey = text(KEY_RESONANCE_API_KEY)
+    private val _resonancePrimaryArtistOnly = flag(KEY_RESONANCE_PRIMARY_ARTIST, false)
+    private val _resonanceThresholdPercent = MutableStateFlow(
+        persistence.int(KEY_RESONANCE_THRESHOLD_PERCENT, DEFAULT_RESONANCE_THRESHOLD_PERCENT)
+            .coerceIn(MIN_RESONANCE_THRESHOLD_PERCENT, MAX_RESONANCE_THRESHOLD_PERCENT),
+    )
+
     private val _minDuration = MutableStateFlow(persistence.int(KEY_MIN_DURATION, DEFAULT_MIN_DURATION))
     private val _delayPercent = MutableStateFlow(persistence.float(KEY_DELAY_PERCENT, DEFAULT_DELAY_PERCENT))
     private val _delaySeconds = MutableStateFlow(persistence.int(KEY_DELAY_SECONDS, DEFAULT_DELAY_SECONDS))
@@ -52,6 +62,13 @@ internal object DesktopScrobbleSettings {
     val customEnabled: StateFlow<Boolean> = _customEnabled
     val customUrl: StateFlow<String> = _customUrl
     val customToken: StateFlow<String> = _customToken
+
+    val resonanceEnabled: StateFlow<Boolean> = _resonanceEnabled
+    val resonanceServer: StateFlow<String> = _resonanceServer
+    val resonanceUsername: StateFlow<String> = _resonanceUsername
+    val resonanceApiKey: StateFlow<String> = _resonanceApiKey
+    val resonancePrimaryArtistOnly: StateFlow<Boolean> = _resonancePrimaryArtistOnly
+    val resonanceThresholdPercent: StateFlow<Int> = _resonanceThresholdPercent
 
     val minDuration: StateFlow<Int> = _minDuration
     val delayPercent: StateFlow<Float> = _delayPercent
@@ -82,6 +99,42 @@ internal object DesktopScrobbleSettings {
     fun setCustomToken(value: String) {
         persistence.saveString(KEY_CUSTOM_TOKEN, value)
         _customToken.value = value
+    }
+
+    fun setResonanceEnabled(value: Boolean) = write(_resonanceEnabled, KEY_RESONANCE_ENABLED, value)
+
+    fun setResonanceServer(value: String) {
+        val normalized = value.trim().trimEnd('/')
+        persistence.saveString(KEY_RESONANCE_SERVER, normalized)
+        _resonanceServer.value = normalized
+    }
+
+    fun setResonanceUsername(value: String) {
+        val normalized = value.trim()
+        persistence.saveString(KEY_RESONANCE_USERNAME, normalized)
+        _resonanceUsername.value = normalized
+    }
+
+    fun setResonanceApiKey(value: String) {
+        persistence.saveString(KEY_RESONANCE_API_KEY, value)
+        _resonanceApiKey.value = value
+        if (value.isBlank()) DesktopResonanceOutbox.shared.clear()
+    }
+
+    fun setResonancePrimaryArtistOnly(value: Boolean) =
+        write(_resonancePrimaryArtistOnly, KEY_RESONANCE_PRIMARY_ARTIST, value)
+
+    fun setResonanceThresholdPercent(value: Int) {
+        val clamped = value.coerceIn(MIN_RESONANCE_THRESHOLD_PERCENT, MAX_RESONANCE_THRESHOLD_PERCENT)
+        persistence.saveInt(KEY_RESONANCE_THRESHOLD_PERCENT, clamped)
+        _resonanceThresholdPercent.value = clamped
+    }
+
+    fun clearResonance() {
+        setResonanceEnabled(false)
+        setResonanceServer("")
+        setResonanceUsername("")
+        setResonanceApiKey("")
     }
 
     fun setMinDuration(value: Int) {
@@ -136,6 +189,12 @@ internal object DesktopScrobbleSettings {
     private const val KEY_CUSTOM_ENABLED = "custom_scrobble_enabled"
     private const val KEY_CUSTOM_URL = "custom_scrobble_url"
     private const val KEY_CUSTOM_TOKEN = "custom_scrobble_token"
+    private const val KEY_RESONANCE_ENABLED = "resonance_enabled"
+    private const val KEY_RESONANCE_SERVER = "resonance_server"
+    private const val KEY_RESONANCE_USERNAME = "resonance_username"
+    private const val KEY_RESONANCE_API_KEY = "resonance_api_key"
+    private const val KEY_RESONANCE_PRIMARY_ARTIST = "resonance_primary_artist_only"
+    private const val KEY_RESONANCE_THRESHOLD_PERCENT = "resonance_threshold_percent"
     private const val KEY_MIN_DURATION = "scrobble_min_duration"
     private const val KEY_DELAY_PERCENT = "scrobble_delay_percent"
     private const val KEY_DELAY_SECONDS = "scrobble_delay_seconds"
@@ -143,6 +202,9 @@ internal object DesktopScrobbleSettings {
     const val DEFAULT_MIN_DURATION = 30
     const val DEFAULT_DELAY_PERCENT = 0.5f
     const val DEFAULT_DELAY_SECONDS = 180
+    const val DEFAULT_RESONANCE_THRESHOLD_PERCENT = 45
+    const val MIN_RESONANCE_THRESHOLD_PERCENT = 10
+    const val MAX_RESONANCE_THRESHOLD_PERCENT = 100
 }
 
 /**
