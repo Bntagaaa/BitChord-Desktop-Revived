@@ -55,15 +55,35 @@ import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.ui.icons.BitChordIcons
+import java.text.Normalizer
+import java.util.Locale
 
-/** Where a track goes: one of the account's playlists, a local one, or a new one. */
+private fun foldedPlaylistText(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
+
+/**
+ * Playlists whose name holds every word of [query] in any order, ignoring case and accents.
+ * Preserves the input order and returns [playlists] unchanged for a blank query.
+ */
+internal fun <T> filterPlaylists(playlists: List<T>, query: String, name: (T) -> String): List<T> {
+    val words = foldedPlaylistText(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return playlists
+    return playlists.filter { playlist ->
+        val title = foldedPlaylistText(name(playlist))
+        words.all { it in title }
+    }
+}
+
+/** Where a track or album goes: one of the account's playlists, a local one, or a new one. */
 @Composable
 internal fun DesktopPlaylistDialog(
     song: Song?,
+    songs: List<Song> = listOfNotNull(song),
+    headerSubtitle: String? = null,
     accountPlaylists: List<UserPlaylist>,
     localPlaylists: List<DesktopPlaylist>,
     signedIn: Boolean,
-    /** Whether [song] is something YouTube can be asked to hold. */
+    /** Whether [songs] can be sent to YouTube Music. */
     canUseAccount: Boolean,
     busy: Boolean,
     error: String?,
@@ -72,7 +92,8 @@ internal fun DesktopPlaylistDialog(
     onCreate: (String, PlaylistPrivacy) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var creating by remember { mutableStateOf(song == null) }
+    var creating by remember { mutableStateOf(songs.isEmpty()) }
+    var query by remember { mutableStateOf("") }
     val playlistListState = rememberLazyListState()
 
     DesktopDialogFrame(onDismiss = onDismiss) {
@@ -80,7 +101,7 @@ internal fun DesktopPlaylistDialog(
             NewPlaylistForm(
                 // Nowhere to go back to when the dialog opened onto the form; its own dismiss is
                 // the way out.
-                onBack = if (song == null) null else ({ creating = false }),
+                onBack = if (songs.isEmpty()) null else ({ creating = false }),
                 signedIn = signedIn && canUseAccount,
                 busy = busy,
                 error = error,
@@ -89,7 +110,7 @@ internal fun DesktopPlaylistDialog(
             return@DesktopDialogFrame
         }
 
-        DesktopDialogHeading("Add to playlist", song?.let { "${it.title} — ${it.artist}" }.orEmpty())
+        DesktopDialogHeading("Add to playlist", headerSubtitle ?: song?.let { "${it.title} — ${it.artist}" }.orEmpty())
         error?.let { DesktopDialogError(it) }
         DialogAction(BitChordIcons.Plus, "New playlist", enabled = !busy) { creating = true }
 
@@ -121,37 +142,95 @@ internal fun DesktopPlaylistDialog(
                 color = DesktopSecondary,
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
             )
-            else -> LazyColumn(
-                state = playlistListState,
-                modifier = Modifier.heightIn(max = 320.dp).desktopTopScrollFade(playlistListState),
-            ) {
-                if (account.isNotEmpty()) {
-                    item(key = "heading:account") { DesktopDialogSectionHeading("On your account") }
-                    items(account.size, key = { account[it].playlistId }) { index ->
-                        val playlist = account[index]
-                        DialogAction(
-                            BitChordIcons.Queue,
-                            playlist.title,
-                            subtitle = playlist.subtitle,
-                            enabled = !busy,
-                        ) { onPickAccount(playlist) }
-                    }
-                }
-                if (localPlaylists.isNotEmpty()) {
-                    item(key = "heading:local") { DesktopDialogSectionHeading("On this computer") }
-                    items(localPlaylists.size, key = { localPlaylists[it].id }) { index ->
-                        val playlist = localPlaylists[index]
-                        DialogAction(
-                            BitChordIcons.Queue,
-                            playlist.title,
-                            subtitle = "${playlist.songs.size} songs",
-                            enabled = !busy,
-                        ) { onPickLocal(playlist) }
+            else -> {
+                PlaylistSearchField(query = query, onQueryChange = { query = it })
+                val shownAccount = remember(account, query) { filterPlaylists(account, query) { it.title } }
+                val shownLocal = remember(localPlaylists, query) { filterPlaylists(localPlaylists, query) { it.title } }
+                if (shownAccount.isEmpty() && shownLocal.isEmpty() && query.isNotBlank()) {
+                    Text(
+                        "No playlists match \u201C${query.trim()}\u201D",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        state = playlistListState,
+                        modifier = Modifier.heightIn(max = 320.dp).desktopTopScrollFade(playlistListState),
+                    ) {
+                        if (shownAccount.isNotEmpty()) {
+                            item(key = "heading:account") { DesktopDialogSectionHeading("On your account") }
+                            items(shownAccount.size, key = { shownAccount[it].playlistId }) { index ->
+                                val playlist = shownAccount[index]
+                                DialogAction(
+                                    BitChordIcons.Queue,
+                                    playlist.title,
+                                    subtitle = playlist.subtitle,
+                                    enabled = !busy,
+                                ) { onPickAccount(playlist) }
+                            }
+                        }
+                        if (shownLocal.isNotEmpty()) {
+                            item(key = "heading:local") { DesktopDialogSectionHeading("On this computer") }
+                            items(shownLocal.size, key = { shownLocal[it].id }) { index ->
+                                val playlist = shownLocal[index]
+                                DialogAction(
+                                    BitChordIcons.Queue,
+                                    playlist.title,
+                                    subtitle = "${playlist.songs.size} songs",
+                                    enabled = !busy,
+                                ) { onPickLocal(playlist) }
+                            }
+                        }
                     }
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
+    }
+}
+
+/** Find a playlist: the search box over the picker's list. */
+@Composable
+private fun PlaylistSearchField(query: String, onQueryChange: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(DesktopForeground.copy(alpha = 0.08f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            BitChordIcons.Search,
+            contentDescription = null,
+            tint = DesktopSecondary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text("Find a playlist", style = MaterialTheme.typography.bodyMedium, color = DesktopSecondary)
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
+                cursorBrush = SolidColor(DesktopAccent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Box(
+                Modifier.size(22.dp).clip(CircleShape).clickable { onQueryChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(DesktopIcons.Actions.Close, "Clear search", tint = DesktopSecondary, modifier = Modifier.size(15.dp))
+            }
+        }
     }
 }
 
