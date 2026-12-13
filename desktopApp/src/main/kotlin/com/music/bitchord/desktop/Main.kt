@@ -73,6 +73,8 @@ fun main() {
         DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
     }
     val preferences = DesktopPersistence()
+    DesktopProxySettings.init()
+    publishProxyRoutes(preferences.sourceConfigs())
     DesktopWindowVisibility.configureTray(
         preferences.boolean("tray_icon", true),
         preferences.boolean("close_to_tray", true),

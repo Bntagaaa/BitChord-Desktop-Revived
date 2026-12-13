@@ -1,10 +1,12 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.Http
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.proxy.ProxyRouter
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -289,13 +291,24 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
         fetch<DesktopAddonSearchResponse>(endpoint(listOf("search"), mapOf("q" to PROBE_QUERY)))
             .map { it.tracks.size }
 
-    /** Tracks the addon holds for [query]. */
-    suspend fun search(query: String, tier: String): Result<List<DesktopAddonTrack>> {
+    /**
+     * Tracks the addon holds for [query].
+     *
+     * [title] and [artist], when known, go along as their own parameters beside `q` so an addon can
+     * distinguish recordings of a title several artists have sung.
+     */
+    suspend fun search(
+        query: String,
+        tier: String,
+        title: String = "",
+        artist: String = "",
+    ): Result<List<DesktopAddonTrack>> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return Result.success(emptyList())
-        val params = settingsFor(tier)
+        val params = settingsFor(tier) +
+            listOf("title" to title.trim(), "artist" to artist.trim()).filter { it.second.isNotEmpty() }
         // The parameters are in the key because they are in the request: the same query at a
-        // different quality is a different question.
+        // different quality or target metadata is a different question.
         return searches.get(keyOf(trimmed, params.toString())) {
             fetch<DesktopAddonSearchResponse>(endpoint(listOf("search"), params + ("q" to trimmed)))
         }.map { it.tracks }
@@ -446,13 +459,14 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
         }
 
         /** A ceiling on the whole call: the spec asks addons to answer in seconds, not minutes. */
-        private val http = HttpClient(CIO) {
+        private val http = HttpClient(OkHttp) {
+            engine { preconfigured = Http.transportClient }
             install(HttpTimeout) { requestTimeoutMillis = CALL_TIMEOUT_MS; socketTimeoutMillis = 60_000L }
         }
 
         /** A base URL from whatever the user pasted. */
         fun normalizeBase(raw: String): String {
-            val trimmed = raw.trim().trimEnd('/')
+            val trimmed = DesktopAddonUrlCodec.resolve(raw).trim().trimEnd('/')
             val lastSegment = trimmed.substringAfterLast('/', "")
             return if (lastSegment.endsWith(".json", ignoreCase = true) && trimmed.contains("://")) {
                 trimmed.dropLast(lastSegment.length).trimEnd('/')
@@ -576,11 +590,18 @@ internal object DesktopAddonSource {
         config: DesktopSourceConfig,
         query: String,
         limit: Int,
+        target: Song? = null,
     ): Result<List<SearchResult>> = runCatching {
         if (query.isBlank()) return@runCatching emptyList()
         refreshPolicy(config)
         val tracks = client(config)
-            .search(query, DesktopAddonClient.TIER_LOSSLESS)
+            .search(
+                query,
+                DesktopAddonClient.TIER_LOSSLESS,
+                // The track's own metadata, not the query's folded words.
+                title = target?.title.orEmpty(),
+                artist = target?.artist.orEmpty(),
+            )
             .getOrElse { return@runCatching emptyList() }
         tracks.asSequence()
             .filter { it.id.isNotBlank() && it.title.isNotBlank() }
@@ -616,7 +637,7 @@ internal object DesktopAddonSource {
     suspend fun matches(config: DesktopSourceConfig, song: Song): List<Song> {
         if (song.title.isBlank() || song.isVideo) return emptyList()
         for (query in DesktopTrackMatcher.queries(song)) {
-            val candidates = search(config, query, 25).getOrDefault(emptyList())
+            val candidates = search(config, query, 25, target = song).getOrDefault(emptyList())
                 .mapNotNull { (it as? SearchResult.Track)?.song }
             DesktopTrackMatcher.ranked(candidates, song).ifEmpty { null }?.let { return it }
         }
@@ -682,6 +703,7 @@ internal object DesktopAddonSource {
             )
             return null
         }
+        ProxyRouter.rememberStreamHost(config.id, url)
         return DesktopStream(
             url = url,
             format = formatOf(answer, url, tier),
@@ -777,7 +799,7 @@ internal sealed interface DesktopDetectedFormat {
 internal object DesktopSourceFormats {
 
     suspend fun identify(rawUrl: String): Result<DesktopDetectedFormat> = withContext(Dispatchers.IO) {
-        val url = rawUrl.trim().trimEnd('/')
+        val url = DesktopAddonUrlCodec.resolve(rawUrl).trim().trimEnd('/')
         val parsed = runCatching { Url(url) }.getOrNull()
         if (
             url.isBlank() || parsed == null || parsed.host.isBlank() ||
@@ -887,7 +909,8 @@ internal object DesktopSourceFormats {
         }
     }
 
-    private val http = HttpClient(CIO) {
+    private val http = HttpClient(OkHttp) {
+        engine { preconfigured = Http.transportClient }
         install(HttpTimeout) { requestTimeoutMillis = DesktopAddonClient.CALL_TIMEOUT_MS; socketTimeoutMillis = 60_000L }
     }
 }
