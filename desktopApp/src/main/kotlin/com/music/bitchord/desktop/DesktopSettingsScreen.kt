@@ -441,6 +441,14 @@ internal fun DesktopSettingsScreen(
                 else -> "Pause playback after a while"
             },
         ) { onSleepTimerCycle() }
+        val sleepTimerFadeOut by DesktopSleepTimer.fadeOutEnabled.collectAsState()
+        toggle(
+            DesktopStrings["sleep_timer_fade_out", "Fade out before pausing"],
+            DesktopStrings["sleep_timer_fade_out_subtitle", "Gradually lowers volume over the last 30 seconds"],
+            sleepTimerFadeOut,
+            DesktopSleepTimer::setFadeOutEnabled,
+            icon = DesktopIcons.Player.SleepTimer,
+        )
         toggle(
             DesktopStrings["spatial_audio", "Spatial audio"],
             if (bitPerfectBypass) {

@@ -112,10 +112,14 @@ internal fun DesktopBackgroundPlaybackHost(
     }
     LaunchedEffect(service) {
         while (isActive) {
-            delay(1_000L)
+            val remaining = DesktopSleepTimer.remainingMs()
+            delay(if (remaining != null && remaining <= DesktopSleepTimer.FADE_OUT_DURATION_MS) 200L else 1_000L)
             if (DesktopSleepTimer.isExpired()) {
+                service.engine.setSleepFadeMultiplier(1f)
                 DesktopSleepTimer.cancel()
                 service.engine.pause()
+            } else {
+                service.engine.setSleepFadeMultiplier(DesktopSleepTimer.currentFadeMultiplier())
             }
         }
     }

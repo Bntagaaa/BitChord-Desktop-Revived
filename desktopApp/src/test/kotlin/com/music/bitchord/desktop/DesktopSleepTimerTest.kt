@@ -16,8 +16,13 @@ import kotlin.test.assertTrue
  */
 class DesktopSleepTimerTest {
 
+    private val originalFadeOut = DesktopSleepTimer.fadeOutEnabled.value
+
     @AfterTest
-    fun tearDown() = DesktopSleepTimer.cancel()
+    fun tearDown() {
+        DesktopSleepTimer.cancel()
+        DesktopSleepTimer.setFadeOutEnabled(originalFadeOut)
+    }
 
     @Test
     fun nothingIsSetUntilSomethingStartsIt() {
@@ -71,5 +76,33 @@ class DesktopSleepTimerTest {
     fun everyPresetIsAUsableDuration() {
         assertEquals(listOf(15, 30, 45, 60), DesktopSleepTimer.presets)
         DesktopSleepTimer.presets.forEach { DesktopSleepTimer.start(it) }
+    }
+
+    @Test
+    fun `calculateFadeVolume keeps full volume when disabled or outside window`() {
+        assertEquals(1.0f, DesktopSleepTimer.calculateFadeVolume(45_000L, fadeOutEnabled = true), 0.001f)
+        assertEquals(1.0f, DesktopSleepTimer.calculateFadeVolume(30_000L, fadeOutEnabled = true), 0.001f)
+        assertEquals(1.0f, DesktopSleepTimer.calculateFadeVolume(15_000L, fadeOutEnabled = false), 0.001f)
+    }
+
+    @Test
+    fun `calculateFadeVolume fades linearly during last thirty seconds`() {
+        assertEquals(0.5f, DesktopSleepTimer.calculateFadeVolume(15_000L, fadeOutEnabled = true), 0.001f)
+        assertEquals(0.25f, DesktopSleepTimer.calculateFadeVolume(7_500L, fadeOutEnabled = true), 0.001f)
+        assertEquals(0.0f, DesktopSleepTimer.calculateFadeVolume(0L, fadeOutEnabled = true), 0.001f)
+        assertEquals(0.0f, DesktopSleepTimer.calculateFadeVolume(-100L, fadeOutEnabled = true), 0.001f)
+    }
+
+    @Test
+    fun `currentFadeMultiplier returns full gain when idle or fade disabled`() {
+        DesktopSleepTimer.cancel()
+        assertEquals(1.0f, DesktopSleepTimer.currentFadeMultiplier(), 0.001f)
+
+        DesktopSleepTimer.start(15)
+        DesktopSleepTimer.setFadeOutEnabled(false)
+        assertEquals(1.0f, DesktopSleepTimer.currentFadeMultiplier(), 0.001f)
+
+        DesktopSleepTimer.setFadeOutEnabled(true)
+        assertEquals(1.0f, DesktopSleepTimer.currentFadeMultiplier(), 0.001f)
     }
 }

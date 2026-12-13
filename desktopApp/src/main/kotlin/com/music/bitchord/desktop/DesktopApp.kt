@@ -2268,10 +2268,14 @@ internal fun BitChordDesktopApp(
     }
     LaunchedEffect(Unit) {
         while (currentCoroutineContext().isActive) {
-            delay(1_000L)
+            val remaining = DesktopSleepTimer.remainingMs()
+            delay(if (remaining != null && remaining <= DesktopSleepTimer.FADE_OUT_DURATION_MS) 200L else 1_000L)
             if (DesktopSleepTimer.isExpired()) {
+                playbackEngine.setSleepFadeMultiplier(1f)
                 DesktopSleepTimer.cancel()
                 playbackEngine.pause()
+            } else {
+                playbackEngine.setSleepFadeMultiplier(DesktopSleepTimer.currentFadeMultiplier())
             }
         }
     }
