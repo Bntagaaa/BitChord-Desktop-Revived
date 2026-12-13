@@ -55,4 +55,19 @@ internal class DesktopOverlays {
     fun toggleSidePanel(panel: DesktopSidePanel) {
         sidePanel = if (sidePanel == panel) null else panel
     }
+
+    /**
+     * Opens a Settings page in the underlying page layer, dismissing the expanded Now Playing
+     * overlay (and exiting OS fullscreen) when it would otherwise cover Settings.
+     * Returns true when a fresh Settings session is starting (previous [settingsPage] was null).
+     */
+    fun openSettingsPage(page: DesktopSettingsPage, exitFullscreen: () -> Unit): Boolean {
+        val startingSession = settingsPage == null
+        if (nowPlaying) {
+            exitFullscreen()
+            nowPlaying = false
+        }
+        settingsPage = page
+        return startingSession
+    }
 }
