@@ -131,7 +131,7 @@ internal fun List<DesktopSourceConfig>.inSourceOrder(): List<DesktopSourceConfig
 
 /** URL identity used to reject a second config for the same addon. */
 internal fun canonicalSourceUrl(raw: String): String {
-    val trimmed = raw.trim().trimEnd('/')
+    val trimmed = DesktopAddonUrlCodec.resolve(raw).trim().trimEnd('/')
     return runCatching {
         val uri = URI.create(trimmed)
         val scheme = uri.scheme?.lowercase() ?: return@runCatching trimmed
