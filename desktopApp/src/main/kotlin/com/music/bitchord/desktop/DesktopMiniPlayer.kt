@@ -450,6 +450,7 @@ private fun DesktopMiniPlayerTrack(
                     }
                     Column(Modifier.weight(1f)) {
                         Row(
+                            Modifier.height(18.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -472,7 +473,7 @@ private fun DesktopMiniPlayerTrack(
                                 if (onToggleLike != null) {
                                     Box(
                                         Modifier
-                                            .size(20.dp)
+                                            .size(18.dp)
                                             .clip(CircleShape)
                                             .desktopHoverWash()
                                             .toggleable(liked, role = Role.Checkbox, onValueChange = { onToggleLike() }),
@@ -482,7 +483,7 @@ private fun DesktopMiniPlayerTrack(
                                             imageVector = if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,
                                             contentDescription = if (liked) DesktopStrings["remove_from_liked", "Remove from Liked Music"] else DesktopStrings["like", "Like"],
                                             tint = miniPlayerActionTint(liked),
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     }
                                 }
