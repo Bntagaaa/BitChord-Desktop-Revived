@@ -271,6 +271,91 @@ internal fun DesktopListenBrainzTokenDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
+internal fun DesktopResonanceLoginDialog(onDismiss: () -> Unit) {
+    var server by remember { mutableStateOf(DesktopScrobbleSettings.resonanceServer.value) }
+    var username by remember { mutableStateOf(DesktopScrobbleSettings.resonanceUsername.value) }
+    var apiKey by remember { mutableStateOf(DesktopScrobbleSettings.resonanceApiKey.value) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    val canSave = !busy && server.isNotBlank() && username.isNotBlank() && apiKey.isNotBlank()
+
+    fun save() {
+        if (!canSave) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                val trimmedServer = server.trim()
+                val trimmedUser = username.trim()
+                val trimmedKey = apiKey.trim()
+                val ok = DesktopResonanceClient.checkCredentials(trimmedServer, trimmedUser, trimmedKey)
+                if (ok) {
+                    DesktopScrobbleSettings.setResonanceServer(trimmedServer)
+                    DesktopScrobbleSettings.setResonanceUsername(trimmedUser)
+                    DesktopScrobbleSettings.setResonanceApiKey(trimmedKey)
+                    DesktopScrobbleSettings.setResonanceEnabled(true)
+                    onDismiss()
+                } else {
+                    error = DesktopStrings[
+                        "resonance_invalid",
+                        "That server, username or API key was rejected. Check each one and try again.",
+                    ]
+                }
+            } catch (e: Exception) {
+                error = e.message ?: DesktopStrings["login_failed", "Could not sign in"]
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    DesktopDialogPanel(onDismiss = { if (!busy) onDismiss() }, maxWidth = 400) {
+        DialogHeading(
+            title = DesktopStrings["resonance_login", "Resonance"],
+            message = error ?: DesktopStrings[
+                "resonance_login_description",
+                "Enter your Resonance server, username and API key to enable scrobbling. Nothing is filled in for you — create the API key on your server first, then type each one in.",
+            ],
+            isError = error != null,
+        )
+        DialogField(
+            value = server,
+            onValueChange = { server = it },
+            placeholder = DesktopStrings["resonance_server_hint", "https://resonance.env.pm"],
+            enabled = !busy,
+            modifier = Modifier.focusRequester(focus),
+        )
+        Spacer(Modifier.height(8.dp))
+        DialogField(
+            value = username,
+            onValueChange = { username = it },
+            placeholder = DesktopStrings["username", "Username"],
+            enabled = !busy,
+        )
+        Spacer(Modifier.height(8.dp))
+        DialogField(
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            placeholder = DesktopStrings["resonance_api_key", "API key"],
+            enabled = !busy,
+            isPassword = true,
+            onSubmit = ::save,
+        )
+        DialogActions(
+            confirm = if (busy) DesktopStrings["checking", "Checking..."] else DesktopStrings["save", "Save"],
+            confirmEnabled = canSave,
+            busy = busy,
+            onConfirm = ::save,
+            onDismiss = { if (!busy) onDismiss() },
+        )
+    }
+}
+
+@Composable
 private fun DialogHeading(title: String?, message: String, isError: Boolean = false) {
     Column(
         Modifier.fillMaxWidth().padding(start = panelInset(22.dp), end = panelInset(22.dp), top = 20.dp, bottom = 14.dp),

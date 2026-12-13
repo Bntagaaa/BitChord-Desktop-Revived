@@ -67,6 +67,13 @@ object DesktopScrobbling {
     private var listenBrainzStartMs = 0L
     private var listenBrainzDurationMs = 0L
 
+    private var resonanceThresholdJob: Job? = null
+    private var resonanceThresholdFiredKey: Any? = null
+    private var lastResonancePlayingNowKey: Any? = null
+    private var currentPlaybackPositionMs = 0L
+    private var currentPlaybackDurationMs = 0L
+    private var livePositionProvider: (() -> Long)? = null
+
     private const val MIN_LISTEN_TIMESTAMP = 1_033_430_400L
 
     /** Whether this build can sign in at all — no key, no login. */
@@ -79,6 +86,19 @@ object DesktopScrobbling {
 
     val listenBrainzConfigured: Boolean
         get() = listenBrainzToken() != null && DesktopScrobbleSettings.listenBrainzEnabled.value
+
+    val resonanceConfigured: Boolean
+        get() = DesktopScrobbleSettings.resonanceEnabled.value &&
+            DesktopResonanceClient.isConfigured(
+                DesktopScrobbleSettings.resonanceServer.value,
+                DesktopScrobbleSettings.resonanceUsername.value,
+                DesktopScrobbleSettings.resonanceApiKey.value,
+            )
+
+    fun flushPendingResonance() {
+        if (!resonanceConfigured) return
+        scope.launch { DesktopResonanceOutbox.shared.flush() }
+    }
 
     private val apiKey: String?
         get() = property("bitchord.lastfm.key") ?: env("BITCHORD_LASTFM_API_KEY")
@@ -136,6 +156,7 @@ object DesktopScrobbling {
         submitIndependently(
             { if (lastFmConfigured) updateLastFm(song) },
             { submitListens(song, "playing_now", 0L, 0L, durationMs) },
+            { submitResonancePlayingNow(song, 0L, durationMs) },
         )
     }
 
@@ -148,6 +169,7 @@ object DesktopScrobbling {
         submitIndependently(
             { if (lastFmConfigured) submitLastFm(song, endMs / 1_000L) },
             { submitListens(song, "single", startedAt, endMs, song.durationMillis()) },
+            { submitResonanceFinished(song, startedAt, song.durationMillis()) },
         )
     }
 
@@ -164,17 +186,26 @@ object DesktopScrobbling {
             listenBrainzSong = null
             listenBrainzStartMs = 0L
             listenBrainzDurationMs = 0L
+            resonanceThresholdJob?.cancel()
+            resonanceThresholdJob = null
+            resonanceThresholdFiredKey = null
+            lastResonancePlayingNowKey = null
             Triple(song, startedAt, durationMs)
         }
-        if (!listenBrainzConfigured && !customConfigured) return
+        if (!listenBrainzConfigured && !customConfigured && !resonanceConfigured) return
         val endMs = System.currentTimeMillis()
         scope.launch {
             try {
-                submitListens(pending.first, "single", pending.second, endMs, pending.third)
+                if (listenBrainzConfigured || customConfigured) {
+                    submitListens(pending.first, "single", pending.second, endMs, pending.third)
+                }
             } catch (_: CancellationException) {
                 throw CancellationException()
             } catch (_: Exception) {
                 // A failed submit is not allowed to take the playback scope down.
+            }
+            if (resonanceConfigured) {
+                submitResonanceFinished(pending.first, pending.second, pending.third)
             }
         }
     }
@@ -189,6 +220,9 @@ object DesktopScrobbling {
             pauseTimerLocked()
             activeSongId = toVideoId
         }
+        if (resonanceThresholdFiredKey == fromVideoId) {
+            resonanceThresholdFiredKey = toVideoId
+        }
         val tracked = listenBrainzSong
         if (tracked?.videoId == fromVideoId) {
             listenBrainzSong = tracked.copy(videoId = toVideoId)
@@ -197,8 +231,11 @@ object DesktopScrobbling {
 
     /** Mirrors Android's thresholded scrobble timer and pause/resume semantics. */
     @Synchronized
-    fun onPlaybackStateChanged(state: DesktopPlaybackState) {
+    fun onPlaybackStateChanged(state: DesktopPlaybackState, positionProvider: (() -> Long)? = null) {
         val song = state.song ?: return
+        livePositionProvider = positionProvider ?: livePositionProvider
+        currentPlaybackPositionMs = state.positionMs.coerceAtLeast(0L)
+        currentPlaybackDurationMs = state.durationMs.takeIf { it > 0L } ?: song.durationMillis()
         if (song.videoId != activeSongId) {
             scrobbleJob?.cancel()
             activeSongId = song.videoId
@@ -206,10 +243,27 @@ object DesktopScrobbling {
             timerStartedAtMs = 0L
             remainingMs = 0L
             lastFmScrobbled = false
+            resonanceThresholdJob?.cancel()
+            resonanceThresholdJob = null
+            resonanceThresholdFiredKey = null
+            lastResonancePlayingNowKey = null
         }
         if (!state.isPlaying) {
             pauseTimerLocked()
+            resonanceThresholdJob?.cancel()
+            resonanceThresholdJob = null
+            lastResonancePlayingNowKey = null
             return
+        }
+        if (resonanceConfigured) {
+            val listenKey = song.resonanceListenKey()
+            if (lastResonancePlayingNowKey != listenKey) {
+                lastResonancePlayingNowKey = listenKey
+                val pos = currentPlaybackPositionMs
+                val dur = currentPlaybackDurationMs
+                scope.launch { submitResonancePlayingNow(song, pos, dur) }
+            }
+            scheduleResonanceThresholdLocked(song, currentPlaybackPositionMs, currentPlaybackDurationMs)
         }
         if (remainingMs == 0L && !lastFmScrobbled) {
             val durationMs = state.durationMs.takeIf { it > 0 } ?: song.durationMillis()
@@ -248,6 +302,8 @@ object DesktopScrobbling {
             if (isActive) {
                 scrobbleJob?.cancel()
                 timerStartedAtMs = 0L
+                resonanceThresholdJob?.cancel()
+                resonanceThresholdJob = null
             }
             val trackedStart = listenBrainzStartMs.takeIf { listenBrainzSong?.sameListen(song) == true }
             if (trackedStart != null) {
@@ -270,6 +326,7 @@ object DesktopScrobbling {
                         }
                     },
                     { submitListens(song, "single", startedAt, endMs, durationMs) },
+                    { submitResonanceFinished(song, startedAt, durationMs) },
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -340,6 +397,94 @@ object DesktopScrobbling {
 
     private fun String.forLastFm(): String =
         if (DesktopScrobbleSettings.lastfmPrimaryArtistOnly.value) primaryArtist() else this
+
+    private fun Song.resonanceListenKey(): Any = queueEntryId ?: videoId
+
+    private suspend fun submitResonancePlayingNow(song: Song, positionMs: Long, durationMs: Long) {
+        if (!resonanceConfigured) return
+        DesktopResonanceClient.submitPlayingNow(
+            server = DesktopScrobbleSettings.resonanceServer.value,
+            username = DesktopScrobbleSettings.resonanceUsername.value,
+            apiKey = DesktopScrobbleSettings.resonanceApiKey.value,
+            song = song,
+            positionMs = positionMs,
+            durationMsOverride = durationMs.takeIf { it > 0L },
+            primaryArtistOnly = DesktopScrobbleSettings.resonancePrimaryArtistOnly.value,
+        )
+    }
+
+    private suspend fun submitResonanceFinished(song: Song, startMs: Long, durationMs: Long?) {
+        if (!resonanceConfigured) return
+        val server = DesktopScrobbleSettings.resonanceServer.value
+        val username = DesktopScrobbleSettings.resonanceUsername.value
+        val apiKey = DesktopScrobbleSettings.resonanceApiKey.value
+        val account = DesktopResonanceOutbox.shared.accountFingerprint(server, username, apiKey)
+        if (account.isBlank()) return
+        val artist = if (DesktopScrobbleSettings.resonancePrimaryArtistOnly.value) {
+            song.artist.primaryArtist()
+        } else {
+            song.artist
+        }
+        val item = PendingResonanceListen(
+            account = account,
+            artist = artist,
+            track = song.title,
+            album = song.albumName,
+            durationMs = durationMs?.takeIf { it > 0L },
+            listenedAtSeconds = DesktopResonanceClient.clampListenedAt(startMs / 1_000L),
+        )
+        if (DesktopResonanceOutbox.shared.enqueue(item)) {
+            DesktopResonanceOutbox.shared.flush(server, username, apiKey, enabled = true)
+        }
+    }
+
+    private fun scheduleResonanceThresholdLocked(song: Song, positionMs: Long, durationMs: Long) {
+        if (!resonanceConfigured) return
+        val key = song.resonanceListenKey()
+        if (resonanceThresholdFiredKey == key) return
+        if (resonanceThresholdJob?.isActive == true) return
+        val thresholdMs = DesktopResonanceClient.thresholdMs(
+            durationMs,
+            DesktopScrobbleSettings.resonanceThresholdPercent.value,
+        )
+        if (thresholdMs < 0L) return
+        val remaining = thresholdMs - positionMs.coerceAtLeast(0L)
+        if (remaining <= 0L) {
+            fireResonanceThresholdLocked(song)
+            return
+        }
+        resonanceThresholdJob = scope.launch {
+            delay(remaining)
+            val fire = synchronized(this@DesktopScrobbling) {
+                val livePos = (livePositionProvider?.invoke() ?: currentPlaybackPositionMs).coerceAtLeast(0L)
+                if (!resonanceConfigured || activeSongId != song.videoId || resonanceThresholdFiredKey == key) {
+                    false
+                } else if (livePos >= thresholdMs) {
+                    resonanceThresholdFiredKey = key
+                    true
+                } else {
+                    false
+                }
+            }
+            if (fire) {
+                val startedAt = synchronized(this@DesktopScrobbling) {
+                    listenBrainzStartMs.takeIf { listenBrainzSong?.sameListen(song) == true }
+                        ?: activeStartedAtMs
+                }
+                submitResonanceFinished(song, startedAt, durationMs)
+            }
+        }
+    }
+
+    private fun fireResonanceThresholdLocked(song: Song) {
+        val key = song.resonanceListenKey()
+        if (resonanceThresholdFiredKey == key) return
+        resonanceThresholdFiredKey = key
+        val startedAt = listenBrainzStartMs.takeIf { listenBrainzSong?.sameListen(song) == true }
+            ?: activeStartedAtMs
+        val dur = currentPlaybackDurationMs
+        scope.launch { submitResonanceFinished(song, startedAt, dur) }
+    }
 
     private fun String.forListenBrainz(): String =
         if (DesktopScrobbleSettings.listenBrainzPrimaryArtistOnly.value) primaryArtist() else this

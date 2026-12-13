@@ -67,6 +67,7 @@ internal fun DesktopIntegrationsPage(
     onOpenDiscord: () -> Unit,
     onOpenLastfm: () -> Unit,
     onOpenListenBrainz: () -> Unit,
+    onOpenResonance: () -> Unit = {},
 ) {
     var editing by remember { mutableStateOf<DiscordField?>(null) }
     val local by DesktopDiscordRpc.localClient.collectAsState()
@@ -106,7 +107,7 @@ internal fun DesktopIntegrationsPage(
                 onClick = onOpenDiscord,
             )
         }
-        ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onEdit = { editing = it })
+        ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onOpenResonance, onEdit = { editing = it })
     }
     editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
 }
@@ -384,6 +385,7 @@ private fun DiscordSection(
 private fun ScrobblingSection(
     onOpenLastfm: () -> Unit,
     onOpenListenBrainz: () -> Unit,
+    onOpenResonance: () -> Unit,
     onEdit: (DiscordField) -> Unit,
 ) {
     val lastfmEnabled by DesktopScrobbleSettings.lastfmEnabled.collectAsState()
@@ -395,7 +397,10 @@ private fun ScrobblingSection(
 
     PanelGroup(
         header = "Scrobbling",
-        footer = "Scrobble your listens to Last.fm, ListenBrainz and your own server. Each one works on its own, so you can turn on several.",
+        footer = DesktopStrings[
+            "scrobbling_footer",
+            "Scrobble your listens to Last.fm, ListenBrainz and Resonance. Each one works on its own, so you can turn on several.",
+        ],
     ) {
         PanelSwitchRow(
             title = "ListenBrainz",
@@ -507,6 +512,55 @@ private fun ScrobblingSection(
                 subtitle = DesktopStrings["lastfm_now_playing_subtitle", "Update Last.fm with what you are listening to"],
                 checked = nowPlaying,
                 onCheckedChange = DesktopScrobbleSettings::setLastfmNowPlaying,
+            )
+        }
+        IntegrationRule()
+        val resonanceEnabled by DesktopScrobbleSettings.resonanceEnabled.collectAsState()
+        val resonanceServer by DesktopScrobbleSettings.resonanceServer.collectAsState()
+        val resonanceUsername by DesktopScrobbleSettings.resonanceUsername.collectAsState()
+        val resonanceApiKey by DesktopScrobbleSettings.resonanceApiKey.collectAsState()
+        val resonanceConfigured = DesktopResonanceClient.isConfigured(
+            resonanceServer,
+            resonanceUsername,
+            resonanceApiKey,
+        )
+        PanelSwitchRow(
+            title = DesktopStrings["resonance", "Resonance"],
+            icon = vectorResource(Res.drawable.integration_cloud),
+            subtitle = if (resonanceConfigured) {
+                DesktopStrings["signed_in_as", "Signed in as %1\$s"].replace("%1\$s", resonanceUsername)
+            } else {
+                DesktopStrings["resonance_enter_details", "Enter your server and API key"]
+            },
+            checked = resonanceEnabled,
+            onCheckedChange = { checked ->
+                if (checked && !resonanceConfigured) onOpenResonance()
+                else DesktopScrobbleSettings.setResonanceEnabled(checked)
+            },
+            onClick = {
+                if (resonanceConfigured) DesktopScrobbleSettings.clearResonance() else onOpenResonance()
+            },
+        )
+        if (resonanceEnabled && resonanceConfigured) {
+            val resonancePrimaryOnly by DesktopScrobbleSettings.resonancePrimaryArtistOnly.collectAsState()
+            val resonanceThreshold by DesktopScrobbleSettings.resonanceThresholdPercent.collectAsState()
+            IntegrationRule()
+            PanelSwitchRow(
+                title = DesktopStrings["scrobble_primary_artist_only", "Only scrobble primary artist"],
+                subtitle = DesktopStrings["scrobble_primary_artist_only_subtitle", "Use the first artist when a track credits multiple artists"],
+                checked = resonancePrimaryOnly,
+                onCheckedChange = DesktopScrobbleSettings::setResonancePrimaryArtistOnly,
+            )
+            IntegrationRule()
+            PanelSliderRow(
+                title = DesktopStrings["resonance_threshold", "Scrobble threshold"],
+                subtitle = DesktopStrings["resonance_threshold_subtitle", "Scrobble once this much of the track has played"],
+                readout = "$resonanceThreshold%",
+                value = resonanceThreshold.toFloat(),
+                range = DesktopScrobbleSettings.MIN_RESONANCE_THRESHOLD_PERCENT.toFloat()..
+                    DesktopScrobbleSettings.MAX_RESONANCE_THRESHOLD_PERCENT.toFloat(),
+                steps = 17,
+                onValueChange = { DesktopScrobbleSettings.setResonanceThresholdPercent(it.roundToInt()) },
             )
         }
     }
