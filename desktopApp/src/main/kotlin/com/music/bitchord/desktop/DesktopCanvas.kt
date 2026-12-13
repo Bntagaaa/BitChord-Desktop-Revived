@@ -139,6 +139,7 @@ object DesktopCanvasClient {
      * means no request, and a missing clip simply leaves the static album artwork.
      */
     suspend fun lookupSpotify(song: Song): DesktopCanvasArtwork? {
+        if (DesktopAppearanceSettings.disableSpotifyCanvas.value) return null
         if (DesktopSpotifyToken.cookie().isBlank()) return null
         if (song.videoId.isBlank() && (song.localUri != null || song.localPath != null)) return null
         val title = song.title.cleanedForCanvas()
@@ -153,9 +154,10 @@ object DesktopCanvasClient {
         }?.let { return it }
         // Only cache successful Spotify results. Authentication and Canvas endpoints are
         // external, so a timeout/401/temporary miss must not poison the next retry.
-        val key = "spotify|song|${song.videoId}|${title}|${artist}"
+        val key = "spotify|song|${song.videoId}|${title}|${artist}|disabled=${DesktopAppearanceSettings.disableSpotifyCanvas.value}"
         synchronized(cache) { cache[key]?.artwork }?.let { return it }
         return spotifyGate.withLock {
+            if (DesktopAppearanceSettings.disableSpotifyCanvas.value) return@withLock null
             synchronized(cache) { cache[key]?.artwork }?.let { return@withLock it }
             val found = withContext(Dispatchers.IO) {
                 try {
@@ -177,6 +179,7 @@ object DesktopCanvasClient {
     /** A canvas already worked out for [song], without going near the network. */
     fun cached(song: Song): DesktopCanvasArtwork? =
         synchronized(cache) { cache["song|${song.videoId}"]?.artwork }
+            ?.takeUnless { DesktopAppearanceSettings.disableSpotifyCanvas.value && it.source == DesktopCanvasSource.SPOTIFY }
 
     /** Pre-resolves metadata for the upcoming track without touching video decoders or frame RAM. */
     suspend fun prefetch(song: Song, warmMedia: Boolean = false, maxEdge: Int = DesktopCanvasDecoder.MAX_EDGE) {

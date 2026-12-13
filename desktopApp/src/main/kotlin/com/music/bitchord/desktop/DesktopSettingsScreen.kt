@@ -573,7 +573,15 @@ internal fun DesktopSettingsScreen(
             onAnimatedCanvasChange,
             icon = DesktopIcons.Settings.Animation,
         )
-        if (animatedCanvas || searching) {
+        val disableSpotifyCanvas by DesktopAppearanceSettings.disableSpotifyCanvas.collectAsState()
+        toggle(
+            "Disable Spotify Canvas",
+            "Turns off Spotify Canvas lookups and video loops",
+            disableSpotifyCanvas,
+            DesktopAppearanceSettings::setDisableSpotifyCanvas,
+            icon = DesktopIcons.Settings.VisibilityOff,
+        )
+        if ((animatedCanvas && !disableSpotifyCanvas) || searching) {
             navigationRow(
                 title = DesktopStrings["spotify_canvas_setup", "Spotify Canvas setup"],
                 subtitle = if (spotifyCanvasReady) {

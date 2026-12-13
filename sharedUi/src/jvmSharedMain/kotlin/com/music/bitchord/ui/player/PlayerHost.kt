@@ -181,6 +181,7 @@ private val DefaultPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
 private val DefaultDisableBlendEffects = MutableStateFlow(false)
 private val DefaultHideLyricsPreview = MutableStateFlow(false)
 private val DefaultShowTotalDuration = MutableStateFlow(false)
+private val DefaultDisableSpotifyCanvas = MutableStateFlow(false)
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 
 /** Final calibrated desktop menu glass: fixed 47% tint and 35 dp blur.
@@ -302,6 +303,7 @@ interface PlayerSettingsSource {
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>
     val meteredConnection: StateFlow<Boolean?>
     val preferUsbDac: StateFlow<Boolean>
+    val disableSpotifyCanvas: StateFlow<Boolean> get() = DefaultDisableSpotifyCanvas
     val prioritizeSpotifyCanvas: StateFlow<Boolean>
     val reduceAnimation: StateFlow<Boolean>
     val reduceDynamicBlur: StateFlow<Boolean>
