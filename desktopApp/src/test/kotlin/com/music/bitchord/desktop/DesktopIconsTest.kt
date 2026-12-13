@@ -197,6 +197,19 @@ class DesktopIconsTest {
     }
 
     @Test
+    fun suppliedPerformanceSettingsIconPreservesGeometry() {
+        val performance = DesktopIcons.Settings.Performance
+        assertValidVector("Performance settings gauge", performance)
+        assertNotSame(BitChordIcons.Performance, performance)
+        assertEquals(2040f, performance.viewportWidth)
+        assertEquals(2040f, performance.viewportHeight)
+        assertEquals(24f, performance.defaultWidth.value)
+        assertEquals(24f, performance.defaultHeight.value)
+        assertEquals(1, performance.root.size)
+        assertSame(performance, DesktopIcons.Settings.Performance)
+    }
+
+    @Test
     fun navigationAndStateVariantsAreConsistent() {
         assertSame(BitChordIcons.Home, DesktopIcons.Navigation.Home)
         assertSame(BitChordIcons.TabExplore, DesktopIcons.Navigation.New)
