@@ -1239,7 +1239,7 @@ private fun DesktopAboutHeaderCard(onLicenses: () -> Unit) {
                         append("Developer")
                     }
                     append(" ")
-                    withLink(LinkAnnotation.Url("https://discord.gg/pDdKfrdHY6", linkStyles)) {
+                    withLink(LinkAnnotation.Url(DISCORD_INVITE_URL, linkStyles)) {
                         append("Discord")
                     }
                     append(" ")
