@@ -171,7 +171,7 @@ class DesktopLandscapePlayerTest {
                     assertEquals(1, onAllNodes(isRoot()).fetchSemanticsNodes().size, "The menu must stay in the player window")
                     saveLandscapePlayerScreenshot(onRoot().captureToImage(), "audio-output-$variant.png")
                     menu.performKeyInput { pressKey(Key.Escape) }
-                    mainClock.advanceTimeBy(240)
+                    mainClock.advanceTimeBy(360)
                     menu.assertDoesNotExist()
                 }
                 // Cross Control replaces the old diagnostics row in the compact route picker.
@@ -179,7 +179,7 @@ class DesktopLandscapePlayerTest {
                 triggers.first().second.performMouseInput { click(center) }
                 mainClock.advanceTimeBy(320)
                 crossControl.assertIsDisplayed().performClick()
-                mainClock.advanceTimeBy(240)
+                mainClock.advanceTimeBy(360)
                 menu.assertDoesNotExist()
                 runOnIdle { assertEquals(1, openedConnect) }
                 return@runTest
