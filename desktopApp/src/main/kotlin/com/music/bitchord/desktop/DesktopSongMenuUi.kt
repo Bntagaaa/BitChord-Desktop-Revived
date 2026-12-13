@@ -96,8 +96,10 @@ import androidx.compose.ui.window.PopupProperties
 import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.SongInfoRepository
 import com.music.bitchord.data.compactCount
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.openableArtists
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlin.math.roundToInt
 
@@ -121,6 +123,8 @@ internal data class DesktopSongActions(
     val onAddToQueue: (Song) -> Unit,
     val onOpenAlbum: (String) -> Unit,
     val onOpenArtist: (String) -> Unit,
+    val onOpenArtistCredit: ((ArtistRef) -> Unit)? = null,
+    val onOpenArtistPicker: ((Song, List<ArtistRef>) -> Unit)? = null,
     val onSleepTimer: (Int?) -> Unit,
     val onSleepAfterTrack: () -> Unit,
     val onShare: (Song) -> Unit,
@@ -211,6 +215,8 @@ internal fun DesktopSongMenuFor(
         onAddToQueue = { actions.onAddToQueue(song); close() },
         onOpenAlbum = { id -> actions.onOpenAlbum(id); close() },
         onOpenArtist = { id -> actions.onOpenArtist(id); close() },
+        onOpenArtistCredit = actions.onOpenArtistCredit?.let { cb -> { ref -> cb(ref); close() } },
+        onOpenArtistPicker = actions.onOpenArtistPicker?.let { cb -> { s, list -> cb(s, list); close() } },
         onSleepTimer = { actions.onSleepTimer(it); close() },
         onSleepAfterTrack = { actions.onSleepAfterTrack(); close() },
         onShare = { actions.onShare(song); close() },
@@ -251,6 +257,8 @@ internal fun DesktopSongMenu(
     onAddToQueue: () -> Unit,
     onOpenAlbum: ((String) -> Unit)?,
     onOpenArtist: ((String) -> Unit)?,
+    onOpenArtistCredit: ((ArtistRef) -> Unit)? = null,
+    onOpenArtistPicker: ((Song, List<ArtistRef>) -> Unit)? = null,
     onSleepTimer: (Int?) -> Unit,
     onSleepAfterTrack: () -> Unit,
     onShare: () -> Unit,
@@ -553,13 +561,27 @@ internal fun DesktopSongMenu(
                 }
                 val albumId = song.albumId
                 val artistId = song.artistId
-                if ((albumId != null && onOpenAlbum != null) || (artistId != null && onOpenArtist != null)) {
+                val creditedArtists = song.openableArtists()
+                val canOpenArtist = (creditedArtists.isNotEmpty() && (onOpenArtistPicker != null || onOpenArtistCredit != null)) ||
+                    (artistId != null && onOpenArtist != null)
+                if ((albumId != null && onOpenAlbum != null) || canOpenArtist) {
                     DesktopMenuDivider()
                     if (albumId != null && onOpenAlbum != null) {
                         DesktopMenuRow(DesktopIcons.Actions.ViewAlbum, DesktopStrings["open_album", "Open album"], description = song.albumName) { onOpenAlbum(albumId) }
                     }
-                    if (artistId != null && onOpenArtist != null) {
-                        DesktopMenuRow(DesktopIcons.Actions.ViewArtist, DesktopStrings["open_artist", "Open artist"], description = song.artist) { onOpenArtist(artistId) }
+                    if (canOpenArtist) {
+                        DesktopMenuRow(DesktopIcons.Actions.ViewArtist, DesktopStrings["open_artist", "Open artist"], description = song.artist) {
+                            when {
+                                creditedArtists.size > 1 && onOpenArtistPicker != null ->
+                                    onOpenArtistPicker(song, creditedArtists)
+                                creditedArtists.size == 1 && onOpenArtistCredit != null ->
+                                    onOpenArtistCredit(creditedArtists.first())
+                                creditedArtists.size == 1 && creditedArtists.first().browseId != null && onOpenArtist != null ->
+                                    onOpenArtist(creditedArtists.first().browseId!!)
+                                artistId != null && onOpenArtist != null ->
+                                    onOpenArtist(artistId)
+                            }
+                        }
                     }
                 }
 

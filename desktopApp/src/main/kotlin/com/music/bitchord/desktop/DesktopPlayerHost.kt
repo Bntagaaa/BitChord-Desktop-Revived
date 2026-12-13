@@ -432,7 +432,8 @@ internal fun Song.withDesktopPlayerMetadata(metadata: Song?): Song {
     val links = metadata?.takeIf { it.videoId == videoId } ?: return this
     return copy(
         artistId = artistId ?: links.artistId,
-        artists = artists.ifEmpty { links.artists },
+        artists = if (artists.size >= links.artists.size) artists else links.artists,
+        artist = artist.ifBlank { links.artist },
         albumId = albumId ?: links.albumId,
         albumName = albumName ?: links.albumName,
         thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() } ?: links.thumbnailUrl,

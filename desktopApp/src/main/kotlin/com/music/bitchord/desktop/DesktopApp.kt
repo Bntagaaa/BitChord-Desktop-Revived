@@ -323,6 +323,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.openableArtists
 import com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX
 import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
 import com.music.bitchord.data.model.PlaybackSourceType
@@ -763,6 +764,7 @@ internal fun BitChordDesktopApp(
     var replaySummary by remember { mutableStateOf(DesktopReplaySummary()) }
     var statsCountedSongs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
+    var artistPickerTarget by remember { mutableStateOf<Pair<Song, Boolean>?>(null) }
     // One busy flag and one message for every playlist edit: only one of them can be in flight,
     // because each is driven by a dialog that is modal.
     var playlistBusy by remember { mutableStateOf(false) }
@@ -2544,6 +2546,12 @@ internal fun BitChordDesktopApp(
         onAddToQueue = ::addToQueue,
         onOpenAlbum = ::openAlbum,
         onOpenArtist = { id -> openArtist(id, song.artist) },
+        onOpenArtistCredit = { artist ->
+            artist.browseId?.let { id -> openArtist(id, artist.name) }
+        },
+        onOpenArtistPicker = { target, _ ->
+            artistPickerTarget = target to false
+        },
         onSleepTimer = { minutes ->
             if (minutes == null) DesktopSleepTimer.cancel() else DesktopSleepTimer.start(minutes)
         },
@@ -3769,6 +3777,27 @@ internal fun BitChordDesktopApp(
         openArtist(browseId, name)
     }
 
+    fun openArtistOrPick(song: Song, fromPlayer: Boolean) {
+        when (val decision = resolveArtistOpenDecision(song)) {
+            is DesktopArtistOpenDecision.PickFromList -> artistPickerTarget = song to fromPlayer
+            is DesktopArtistOpenDecision.OpenDirect -> {
+                val id = decision.artist.browseId
+                if (id != null) {
+                    if (fromPlayer) openArtistFromPlayer(id, decision.artist.name)
+                    else openArtist(id, decision.artist.name)
+                } else {
+                    if (fromPlayer) dismissExpandedPlayerForNavigation()
+                    openArtistByName(decision.artist.name)
+                }
+            }
+            is DesktopArtistOpenDecision.SearchByName -> {
+                if (fromPlayer) dismissExpandedPlayerForNavigation()
+                openArtistByName(decision.name)
+            }
+            DesktopArtistOpenDecision.None -> Unit
+        }
+    }
+
     var mediaVersionJob by remember { mutableStateOf<Job?>(null) }
     var mediaVersionSwitching by remember { mutableStateOf(false) }
     var manualVideoKeys by remember { mutableStateOf(emptySet<Any>()) }
@@ -3880,6 +3909,12 @@ internal fun BitChordDesktopApp(
         },
         onOpenArtist = { id ->
             openArtistFromPlayer(id, song.artist)
+        },
+        onOpenArtistCredit = { artist ->
+            artist.browseId?.let { id -> openArtistFromPlayer(id, artist.name) }
+        },
+        onOpenArtistPicker = { target, _ ->
+            artistPickerTarget = target to true
         },
         onSleepTimer = { minutes ->
             if (minutes == null) DesktopSleepTimer.cancel() else DesktopSleepTimer.start(minutes)
@@ -4104,7 +4139,7 @@ internal fun BitChordDesktopApp(
 
     val shortcutBlockedByModal = showFirstLaunchWelcome ||
         overlays.accounts || overlays.signIn || overlays.playlistDialog || overlays.spotifyImport ||
-        playlistTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
+        playlistTarget != null || artistPickerTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
         overlays.lastfmLogin || overlays.listenBrainzToken || overlays.discordToken ||
         overlays.listenTogether || overlays.audioOutputAnchor != null || overlays.pipeline || playerMenuOpen
 
@@ -4697,10 +4732,10 @@ internal fun BitChordDesktopApp(
                                 }
                             }
                         } else null,
-                        onOpenArtist = current?.artist?.takeIf { it.isNotBlank() }?.let { artistName ->
+                        onOpenArtist = current?.let(::playerSongWithLinks)?.takeIf { it.artist.isNotBlank() || it.openableArtists().isNotEmpty() }?.let { linked ->
                             {
                                 releaseShortcutTextFocus()
-                                openArtistByName(artistName)
+                                openArtistOrPick(linked, fromPlayer = false)
                             }
                         },
                     )
@@ -5119,6 +5154,20 @@ internal fun BitChordDesktopApp(
                         DesktopSpotifyImportDialog(
                             onImport = ::importSpotifyPlaylist,
                             onDismiss = { overlays.spotifyImport = false },
+                        )
+                    }
+                    artistPickerTarget?.let { (target, fromPlayer) ->
+                        DesktopArtistPickerDialog(
+                            song = target,
+                            artists = target.openableArtists(),
+                            onPick = { artist ->
+                                artistPickerTarget = null
+                                artist.browseId?.let { id ->
+                                    if (fromPlayer) openArtistFromPlayer(id, artist.name)
+                                    else openArtist(id, artist.name)
+                                }
+                            },
+                            onDismiss = { artistPickerTarget = null },
                         )
                     }
                     if (overlays.playlistDialog || playlistTarget != null) {
