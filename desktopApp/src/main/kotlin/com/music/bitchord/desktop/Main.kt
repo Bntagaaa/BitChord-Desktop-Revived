@@ -177,8 +177,10 @@ private fun desktopMain(
         icon = painterResource(appIcon.resource),
         state = state,
         // Linux uses client-side immersive decorations when enabled; otherwise the OS draws its frame.
+        // Enable RGBA window transparency on Linux only while undecorated so the optional transparent
+        // sidebar can pass through to compositor/shell blur extensions live without restarting.
         undecorated = linuxImmersiveEnabled,
-        transparent = false,
+        transparent = linuxImmersiveEnabled,
         resizable = true,
     ) {
         val composeWindow = window
@@ -330,9 +332,11 @@ private fun desktopMain(
                 DesktopTheme.updateSystemDark(withContext(Dispatchers.IO) { DesktopSystemTheme.isDark() })
             }
         }
-        // Update both the opaque AWT surface and Windows' system caption without remounting UI.
-        LaunchedEffect(composeWindow, isDarkTheme) {
-            val background = if (!isDarkTheme) {
+        // Update both the AWT surface and Windows' system caption without remounting UI.
+        LaunchedEffect(composeWindow, isDarkTheme, linuxImmersiveEnabled) {
+            val background = if (linuxImmersiveEnabled) {
+                java.awt.Color(0, 0, 0, 0)
+            } else if (!isDarkTheme) {
                 java.awt.Color(0xF7F7F9)
             } else {
                 java.awt.Color.BLACK
@@ -375,8 +379,10 @@ private fun desktopMain(
         val openingSize = remember { state.size }
         var windowsCaptionReady by remember(composeWindow) { mutableStateOf(false) }
         LaunchedEffect(composeWindow) {
-            // The client stays opaque even when DWM accepts a caption material.
-            val initialBackground = if (!isDarkTheme) {
+            // The client stays opaque on Windows even when DWM accepts a caption material.
+            val initialBackground = if (linuxImmersiveEnabled) {
+                java.awt.Color(0, 0, 0, 0)
+            } else if (!isDarkTheme) {
                 java.awt.Color(0xF7F7F9)
             } else {
                 java.awt.Color.BLACK

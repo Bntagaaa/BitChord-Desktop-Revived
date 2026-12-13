@@ -1,0 +1,121 @@
+package com.music.bitchord.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import com.music.bitchord.desktop.backdrop.backdrops.LayerBackdrop
+import com.music.bitchord.desktop.backdrop.drawBackdrop
+import com.music.bitchord.desktop.backdrop.effects.blur
+import com.music.bitchord.desktop.backdrop.effects.colorControls
+import com.music.bitchord.desktop.backdrop.effects.lens
+import com.music.bitchord.desktop.backdrop.highlight.Highlight
+import com.music.bitchord.desktop.backdrop.highlight.HighlightStyle
+import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
+import com.music.bitchord.desktop.backdrop.shadow.Shadow
+
+/** Live window backdrop recorded behind floating Liquid Glass surfaces. */
+internal val LocalDesktopBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+private const val LIQUID_VIBRANCY = 1f
+private const val LIQUID_LENS_HEIGHT = 0.5f
+private const val LIQUID_LENS_AMOUNT = 0.5f
+private const val LIQUID_RESOLUTION_SCALE = 0.33f
+
+/**
+ * Applies mobile BitChord's refractive Liquid Glass surface ([drawBackdrop] + vibrancy +
+ * Gaussian blur + optional rounded-rect lens dispersion + subtle directional highlight + shadow)
+ * on Compose Desktop via Skiko, falling back cleanly to frosted Haze or solid fills when
+ * Liquid Glass or dynamic blur is turned off.
+ */
+@Composable
+internal fun Modifier.desktopLiquidGlass(
+    shape: Shape = RectangleShape,
+    area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
+    blurRadiusDp: Float = 8f,
+    surfaceOpacity: Float = if (DesktopTheme.isDark) 0.40f else 0.48f,
+    lensMaxDp: Float = 48f,
+    useLens: Boolean = true,
+    chromaticAberration: Boolean = true,
+    fallbackColor: Color = DesktopBarGlass,
+    frostedFallbackAlpha: Float = 0.55f,
+    frostedBlurRadiusDp: Float = 30f,
+    highlight: (() -> Highlight?)? = {
+        val isDark = DesktopTheme.isDark
+        Highlight(
+            width = 0.5.dp,
+            blurRadius = 0.5.dp,
+            alpha = if (isDark) 0.18f else 0.36f,
+            style = HighlightStyle.Default(color = Color.White, falloff = 1.5f),
+        )
+    },
+    shadow: (() -> Shadow?)? = {
+        Shadow.Default.copy(
+            radius = 20.dp,
+            color = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.24f else 0.12f),
+        )
+    },
+): Modifier {
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(area)
+    if (!allowBlur) {
+        return this
+            .clip(shape)
+            .background(fallbackColor, shape)
+            .then(if (highlight != null) Modifier.border(0.5.dp, DesktopBarEdge, shape) else Modifier)
+    }
+
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val backdrop = LocalDesktopBackdrop.current
+    if (!liquidGlassEnabled || backdrop == null || !isRuntimeShaderSupported()) {
+        return this
+            .clip(shape)
+            .desktopFrosted(
+                opaque = fallbackColor,
+                tintAlpha = frostedFallbackAlpha,
+                allowBlur = true,
+                blurRadius = frostedBlurRadiusDp.dp,
+            )
+            .then(if (highlight != null) Modifier.border(0.5.dp, DesktopBarEdge, shape) else Modifier)
+    }
+
+    val density = LocalDensity.current
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
+    val lensHeightPx = with(density) { (LIQUID_LENS_HEIGHT * lensMaxDp).dp.toPx() } * LIQUID_RESOLUTION_SCALE
+    val lensAmountPx = with(density) { (LIQUID_LENS_AMOUNT * lensMaxDp).dp.toPx() } * LIQUID_RESOLUTION_SCALE
+    val isDark = DesktopTheme.isDark
+    val surfaceTintColor = if (isDark) Color(0xFF121212) else Color(0xFFFAFAFA)
+    val applyLens = useLens && shape is CornerBasedShape
+
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            colorControls(saturation = 1f + 0.5f * LIQUID_VIBRANCY)
+            blur(blurPx)
+            if (applyLens) {
+                lens(
+                    refractionHeight = lensHeightPx,
+                    refractionAmount = lensAmountPx,
+                    depthEffect = true,
+                    chromaticAberration = chromaticAberration,
+                )
+            }
+        },
+        highlight = highlight,
+        shadow = shadow,
+        onDrawSurface = {
+            drawRect(color = surfaceTintColor.copy(alpha = surfaceOpacity), size = size)
+        },
+        backdropScale = LIQUID_RESOLUTION_SCALE,
+    )
+}

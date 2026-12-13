@@ -683,6 +683,7 @@ internal fun DesktopSettingsScreen(
 
     sections.section(PERFORMANCE) {
         val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+        val liquidGlass by DesktopAppearanceSettings.liquidGlass.collectAsState()
         val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
         val disableBlendEffects by DesktopAppearanceSettings.disableBlendEffects.collectAsState()
         toggle(
@@ -705,6 +706,15 @@ internal fun DesktopSettingsScreen(
             disableBlendEffects,
             DesktopAppearanceSettings::setDisableBlendEffects,
         )
+        if (!reduceBlur || searching) {
+            toggle(
+                "Liquid Glass",
+                "Refractive glass material for the floating sidebar, player, menus, and panels",
+                liquidGlass,
+                DesktopAppearanceSettings::setLiquidGlass,
+                icon = DesktopIcons.Settings.Appearance,
+            )
+        }
     }
 
     sections.section(WINDOW_SYSTEM) {
@@ -714,6 +724,19 @@ internal fun DesktopSettingsScreen(
             "Use the operating system's standard title bar instead of the integrated window controls",
             useSystemTitleBar,
             DesktopAppearanceSettings::setUseSystemTitleBar,
+        )
+        val transparentSidebar by DesktopAppearanceSettings.transparentSidebar.collectAsState()
+        toggle(
+            "Transparent sidebar",
+            if (DesktopPlatform.isLinux && useSystemTitleBar) {
+                "Requires the integrated title bar on Linux"
+            } else {
+                "Keep the sidebar background transparent so desktop shell extensions can blur behind it"
+            },
+            transparentSidebar,
+            DesktopAppearanceSettings::setTransparentSidebar,
+            icon = DesktopIcons.Settings.Appearance,
+            enabled = !(DesktopPlatform.isLinux && useSystemTitleBar),
         )
         if (DesktopSidebarMica.isSupported) {
             val micaSidebar by DesktopAppearanceSettings.micaSidebar.collectAsState()
