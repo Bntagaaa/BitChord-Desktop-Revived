@@ -51,7 +51,10 @@ internal object DesktopSpotifyCanvas {
 
     private data class TrackHit(val uri: String, val title: String, val artist: String, val album: String?)
 
+    private fun disabled(): Boolean = DesktopAppearanceSettings.disableSpotifyCanvas.value
+
     suspend fun search(title: String, artist: String, album: String?): DesktopCanvasArtwork? {
+        if (disabled()) return null
         val tokens = DesktopSpotifyLibraryAuth.tokens() ?: return null
         val token = tokens.bearer
         // Match upstream BitChord's working provider: Spotify's own Pathfinder search is
@@ -73,6 +76,7 @@ internal object DesktopSpotifyCanvas {
     /** A release's canvas, read off its first track — Spotify hangs Canvas off tracks, not
      * releases, so there is no album-level lookup to make directly. */
     suspend fun searchAlbum(album: String, artist: String): DesktopCanvasArtwork? {
+        if (disabled()) return null
         val tokens = DesktopSpotifyLibraryAuth.tokens() ?: return null
         val token = tokens.bearer
         val items = get(

@@ -264,7 +264,9 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
     override val canvasOverCellular = MutableStateFlow(true)
     override val fullBleedArtwork = MutableStateFlow(false)
+    override val showTotalDuration = DesktopAppearanceSettings.showTotalDuration
     override val hideSongStatus = MutableStateFlow(false)
+    override val hideLyricsPreview = DesktopAppearanceSettings.hideLyricsPreview
     override val hideVolumeBar = DesktopAppearanceSettings.hideVolumeBar
     override val lastPlayerScreen = MutableStateFlow(
         runCatching { LastPlayerScreen.valueOf(persistence.string(KEY_LAST_SCREEN, "MAIN")) }
@@ -282,6 +284,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     // A desktop is never on a metered link as far as this app can tell.
     override val meteredConnection = MutableStateFlow<Boolean?>(false)
     override val preferUsbDac = MutableStateFlow(false)
+    override val disableSpotifyCanvas = DesktopAppearanceSettings.disableSpotifyCanvas
     override val prioritizeSpotifyCanvas = MutableStateFlow(false)
     override val reduceAnimation = DesktopAppearanceSettings.reduceAnimation
     override val reduceDynamicBlur = DesktopAppearanceSettings.reduceDynamicBlur

@@ -542,6 +542,14 @@ internal fun DesktopSettingsScreen(
             onShowBestPartChange,
             icon = BitChordIcons.MusicNote,
         )
+        val showTotalDuration by DesktopAppearanceSettings.showTotalDuration.collectAsState()
+        toggle(
+            "Show total duration",
+            "Shows the song's full length instead of the time remaining",
+            showTotalDuration,
+            DesktopAppearanceSettings::setShowTotalDuration,
+            icon = BitChordIcons.Clock,
+        )
         // Like the mobile segmented setting; preserve all three backdrop implementations.
         val playerTheme by DesktopPlayerThemeSettings.theme.collectAsState()
         row("Player theme", "Default Legacy Simple background mesh gradient blur", icon = true) {
@@ -572,7 +580,15 @@ internal fun DesktopSettingsScreen(
             onAnimatedCanvasChange,
             icon = DesktopIcons.Settings.Animation,
         )
-        if (animatedCanvas || searching) {
+        val disableSpotifyCanvas by DesktopAppearanceSettings.disableSpotifyCanvas.collectAsState()
+        toggle(
+            "Disable Spotify Canvas",
+            "Turns off Spotify Canvas lookups and video loops",
+            disableSpotifyCanvas,
+            DesktopAppearanceSettings::setDisableSpotifyCanvas,
+            icon = DesktopIcons.Settings.VisibilityOff,
+        )
+        if ((animatedCanvas && !disableSpotifyCanvas) || searching) {
             navigationRow(
                 title = DesktopStrings["spotify_canvas_setup", "Spotify Canvas setup"],
                 subtitle = if (spotifyCanvasReady) {
@@ -593,7 +609,14 @@ internal fun DesktopSettingsScreen(
         // Nothing to choose between while the feature is off, and the sources are
         // third-party services reached on the listener's connection.
         if (syncedLyrics || searching) {
+            val hideLyricsPreview by DesktopAppearanceSettings.hideLyricsPreview.collectAsState()
             val animateLyricsWhileUnfocused by DesktopAppearanceSettings.animateLyricsWhileUnfocused.collectAsState()
+            if (syncedLyrics) toggle(
+                "Hide Lyrics Preview",
+                "Hides the lyrics line on the main player screen",
+                hideLyricsPreview,
+                DesktopAppearanceSettings::setHideLyricsPreview,
+            )
             if (syncedLyrics) toggle(
                 "Continue lyrics animation when unfocused",
                 "Keep synced lyrics moving on a visible second monitor. May use more CPU/GPU; stops when minimized or hidden.",
