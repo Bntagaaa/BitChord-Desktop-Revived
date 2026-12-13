@@ -30,8 +30,11 @@ import androidx.compose.ui.window.rememberWindowState
 import java.awt.Dimension
 import java.awt.EventQueue
 import java.awt.Frame
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
+import java.awt.event.WindowStateListener
 import kotlin.math.roundToInt
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -255,6 +258,23 @@ private fun desktopMain(
                         DesktopWindowMode.placement.value == WindowPlacement.Floating
                     ) saveFloatingBounds()
                 }
+        }
+        DisposableEffect(composeWindow, linuxPlacement) {
+            if (!DesktopPlatform.isLinux) {
+                onDispose {}
+            } else {
+                val sync = { DesktopWindowMode.adopt(linuxPlacement.placement) }
+                val componentListener = object : ComponentAdapter() {
+                    override fun componentResized(e: ComponentEvent) { sync() }
+                }
+                val stateListener = WindowStateListener { sync() }
+                composeWindow.addComponentListener(componentListener)
+                composeWindow.addWindowStateListener(stateListener)
+                onDispose {
+                    composeWindow.removeComponentListener(componentListener)
+                    composeWindow.removeWindowStateListener(stateListener)
+                }
+            }
         }
         DisposableEffect(composeWindow) {
             onDispose {
