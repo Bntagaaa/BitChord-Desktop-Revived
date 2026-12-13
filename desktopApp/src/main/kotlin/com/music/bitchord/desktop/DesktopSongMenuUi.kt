@@ -265,7 +265,7 @@ internal fun DesktopSongMenu(
     var customMinutes by remember(song.videoId, showSleepTimer) { mutableStateOf("30") }
     if (showSleepTimer && customTimer) Dialog(
         onDismissRequest = { customTimer = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = desktopDialogProperties(),
     ) {
         val focusRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
@@ -303,7 +303,7 @@ internal fun DesktopSongMenu(
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     if (showingSongInfo) Dialog(
         onDismissRequest = { showingSongInfo = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = desktopDialogProperties(),
     ) {
         DesktopDialogFrame(onDismiss = { showingSongInfo = false }, maxWidth = 420.dp) {
             DesktopDialogHeading("Song Info")
@@ -673,7 +673,7 @@ internal fun DesktopAlbumInfoDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = desktopDialogProperties(),
     ) {
         DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 480.dp) {
             DesktopDialogHeading(DesktopStrings["album_info", "Album Info"])

@@ -4799,14 +4799,37 @@ internal fun BitChordDesktopApp(
                 },
                 overlay = {
                     val playerVisible = overlays.nowPlaying && selectedSong != null
-                    val playerSearchBackdrop = remember { HazeState() }
-                    val capturePlayerForSearch = playerVisible && overlays.quickSearch &&
-                        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.QUICK_SEARCH)
+                    val playerHaze = remember { HazeState() }
+                    val playerBackdrop = rememberLayerBackdrop {
+                        drawRect(Color.Black)
+                        drawContent()
+                    }
+                    val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+                    val flyoutOpen = isDesktopFlyoutOpen()
+                    val capturePlayerBackdrop = playerVisible && !reduceBlur && (
+                        flyoutOpen ||
+                        playerMenuOpen ||
+                        overlays.quickSearch ||
+                        overlays.shortcuts ||
+                        overlays.pipeline ||
+                        overlays.listenTogether ||
+                        overlays.accounts ||
+                        overlays.signIn ||
+                        overlays.spotifyImport ||
+                        overlays.playlistDialog ||
+                        playlistTarget != null
+                    )
+                    val activeOverlayHaze = if (capturePlayerBackdrop) playerHaze else LocalDesktopHaze.current
+                    val activeOverlayBackdrop = if (capturePlayerBackdrop) playerBackdrop else LocalDesktopBackdrop.current
                     val isCenteredVideo = videoBetaEnabled &&
                         selectedSong?.isVideo == true &&
                         selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CENTERED
                     DesktopPlayerSheet(
-                        modifier = if (capturePlayerForSearch) Modifier.hazeSource(playerSearchBackdrop) else Modifier,
+                        modifier = if (capturePlayerBackdrop) {
+                            Modifier.hazeSource(playerHaze).layerBackdrop(playerBackdrop)
+                        } else {
+                            Modifier
+                        },
                         onOpenPip = ::openPip,
                         dragToDismiss = !videoBetaEnabled || selectedSong?.isVideo != true || isCenteredVideo,
                         visible = playerVisible,
@@ -4979,7 +5002,11 @@ internal fun BitChordDesktopApp(
                                     .offset(x = columnEdge)
                                     .size(34.dp),
                             ) {
-                                CompositionLocalProvider(LocalDesktopMenuHorizontalBias provides (-220).dp) {
+                                CompositionLocalProvider(
+                                    LocalDesktopMenuHorizontalBias provides (-220).dp,
+                                    LocalDesktopHaze provides activeOverlayHaze,
+                                    LocalDesktopBackdrop provides activeOverlayBackdrop,
+                                ) {
                                     playerTrackMenu(current, onDismiss = { playerMenuOpen = false })
                                 }
                             }
@@ -5025,6 +5052,10 @@ internal fun BitChordDesktopApp(
                             )
                         }
                     }
+                    CompositionLocalProvider(
+                        LocalDesktopHaze provides activeOverlayHaze,
+                        LocalDesktopBackdrop provides activeOverlayBackdrop,
+                    ) {
                     DesktopConnectPairApprovalDialog()
                     if (overlays.accounts) {
                         DesktopAccountSelector(
@@ -5203,16 +5234,13 @@ internal fun BitChordDesktopApp(
                         DesktopKeyboardShortcutsModal(onDismiss = { overlays.shortcuts = false })
                     }
                     if (overlays.quickSearch) {
-                        val backdrop = if (playerVisible) playerSearchBackdrop else LocalDesktopHaze.current
-                        CompositionLocalProvider(LocalDesktopHaze provides backdrop) {
-                            DesktopQuickSearch(
-                                controller = quickSearchState,
-                                focusRequester = quickSearchFocusRequester,
-                                onSelect = { selectQuickSearchResult(it, keepOpen = false) },
-                                onSearchAll = ::openQuickSearchInFullSearch,
-                                onDismiss = ::dismissQuickSearch,
-                            )
-                        }
+                        DesktopQuickSearch(
+                            controller = quickSearchState,
+                            focusRequester = quickSearchFocusRequester,
+                            onSelect = { selectQuickSearchResult(it, keepOpen = false) },
+                            onSearchAll = ::openQuickSearchInFullSearch,
+                            onDismiss = ::dismissQuickSearch,
+                        )
                     }
                     if (showFirstLaunchWelcome) {
                         DesktopWelcomeScreen(
@@ -5311,6 +5339,7 @@ internal fun BitChordDesktopApp(
                                 exitProcess(0)
                             }
                         }
+                    }
                 },
             ) { contentPadding ->
                 // Desktop pages start at the same top edge as Library. Only preserve space for the
@@ -7529,6 +7558,7 @@ internal fun DesktopFrame(
 ) {
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
+    val overlayHaze = remember { HazeState() }
     val transparentSidebarPref by DesktopAppearanceSettings.transparentSidebar.collectAsState()
     val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
     val transparentSidebar = transparentSidebarPref && !(DesktopPlatform.isLinux && useSystemTitleBar)
@@ -7538,7 +7568,11 @@ internal fun DesktopFrame(
         drawContent()
     }
     val menuBackdrop = rememberLayerBackdrop {
-        if (!transparentSidebarState.value) drawRect(containerColor)
+        drawRect(containerColor)
+        drawContent()
+    }
+    val overlayBackdrop = rememberLayerBackdrop {
+        drawRect(containerColor)
         drawContent()
     }
     menuPortal.onClosed = onMenuClosed
@@ -7602,6 +7636,9 @@ internal fun DesktopFrame(
         }
     }
     val menuOpen = menuPortal.entry.value != null
+    val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+    val overlayFlyoutOpen = isDesktopFlyoutOpen()
+    val captureOverlayBackdrop = !reduceBlur && !nowPlayingOverlayOpen && overlayFlyoutOpen
     hitTestRegistry.overlayBlocked = menuOpen
     val hasIntegratedTitleBarSpacer = !oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop
     val linuxDragModifier = if (linuxImmersiveActive) {
@@ -7694,7 +7731,17 @@ internal fun DesktopFrame(
                     .then(if (menuOpen) Modifier.hazeSource(menuHaze).layerBackdrop(menuBackdrop) else Modifier),
             ) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                    BoxWithConstraints(
+                        Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (captureOverlayBackdrop) {
+                                    Modifier.hazeSource(overlayHaze).layerBackdrop(overlayBackdrop)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
                         val narrow = DesktopSidebarWidthPolicy.shouldUseRail(maxWidth.value)
                         val inlineCollapsed = DesktopSidebarWidthPolicy.isInlineCollapsed(
                             maxWidth.value, sidebarCollapsed,
@@ -7857,7 +7904,12 @@ internal fun DesktopFrame(
                             }
                         }
                     }
-                    overlay()
+                    CompositionLocalProvider(
+                        LocalDesktopHaze provides if (captureOverlayBackdrop) overlayHaze else haze,
+                        LocalDesktopBackdrop provides if (captureOverlayBackdrop) overlayBackdrop else appBackdrop,
+                    ) {
+                        overlay()
+                    }
                 }
             }
             if (integratedCaptionActive && windowActions != null) {
@@ -10592,6 +10644,49 @@ internal fun Modifier.desktopBarGlass(
 }
 
 /**
+ * Glass surface for modal dialogs sitting above a dimmed scrim.
+ * Attenuates the sampled backdrop with [scrim] before applying the glass tint so the dialog
+ * matches the dimmed scene around it instead of glowing at full undimmed brightness.
+ */
+@Composable
+internal fun Modifier.desktopDialogGlass(
+    shape: Shape,
+    scrim: Color = DesktopScrim,
+    area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
+): Modifier {
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val isDark = DesktopTheme.isDark
+    if (shape is CornerBasedShape &&
+        liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(area) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return this
+            .background(DesktopBackground, shape)
+            .desktopLiquidGlass(
+                shape = shape,
+                area = area,
+                blurRadiusDp = 16f,
+                surfaceOpacity = if (isDark) 0.44f else 0.64f,
+                lensMaxDp = 24f,
+                fallbackColor = DesktopBarGlass,
+                backdropScrim = scrim,
+            )
+    }
+    return this
+        .clip(shape)
+        .background(DesktopBackground, shape)
+        .desktopFrosted(
+            DesktopBarGlass,
+            tintAlpha = 0.55f,
+            allowBlur = DesktopAppearanceSettings.blurEnabled(area),
+            scrim = scrim,
+        )
+        .border(0.5.dp, DesktopBarEdge, shape)
+}
+
+/**
  * Menu glass shares Quick Search's exact frosted material (or Liquid Glass when enabled),
  * keeping its separate MENUS_POPUPS blur preference.
  */
@@ -10686,6 +10781,7 @@ internal fun Modifier.desktopFrosted(
     edge: DesktopChromeEdge = DesktopChromeEdge.NONE,
     fade: Float = 0f,
     blurRadius: Dp = 30.dp,
+    scrim: Color = Color.Transparent,
 ): Modifier {
     val haze = LocalDesktopHaze.current
     if (haze == null || !allowBlur) {
@@ -10700,7 +10796,10 @@ internal fun Modifier.desktopFrosted(
         inputScale = HazeInputScale.FixedVisual(0.33f)
         // Dark enough that white text on the pane always wins, translucent enough that the
         // colour of what is behind it still comes through.
-        tints = listOf(HazeTint(DesktopTheme.palette.chromeSurface.copy(alpha = tintAlpha)))
+        tints = buildList {
+            if (scrim.alpha > 0f) add(HazeTint(scrim))
+            add(HazeTint(DesktopTheme.palette.chromeSurface.copy(alpha = tintAlpha)))
+        }
         noiseFactor = 0f
         // Assigned either way: the scope belongs to the node and outlives the draw, so a pane that
         // stops dissolving — the leading stretch of the top bar, when the window grows back out of

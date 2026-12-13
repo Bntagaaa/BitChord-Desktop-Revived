@@ -101,3 +101,10 @@ internal fun DesktopRegisterFlyout(
         onDispose { state?.unregister(token) }
     }
 }
+
+@Composable
+internal fun isDesktopFlyoutOpen(): Boolean {
+    val state = LocalDesktopFlyouts.current ?: return false
+    val snapshot by state.snapshot.collectAsState()
+    return snapshot.count > 0
+}

@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.music.bitchord.desktop.icons.DesktopIcons
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
@@ -241,8 +243,8 @@ internal fun DesktopFlyoutCard(
 ) {
     val shape = RoundedCornerShape(20.dp)
     val decoration = when {
-        frosted -> modifier.clip(shape).desktopBarGlass(shape, DesktopBlurArea.QUICK_SEARCH)
-        glass -> modifier.clip(shape).desktopBarGlass(shape)
+        frosted -> modifier.desktopDialogGlass(shape, scrim = DesktopScrim, area = DesktopBlurArea.QUICK_SEARCH)
+        glass -> modifier.desktopDialogGlass(shape, scrim = DesktopScrim)
         else -> modifier.desktopCard(shape)
     }
     Box(decoration) {
@@ -351,6 +353,21 @@ internal fun DesktopDropdownMenuItem(
 }
 
 /**
+ * Disables Compose Desktop's extra 60% dialog scrim because [DesktopDialogFrame] already
+ * paints its own 50% click-to-dismiss scrim matching [desktopDialogGlass].
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun desktopDialogProperties(
+    dismissOnBackPress: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
+): DialogProperties = DialogProperties(
+    dismissOnBackPress = dismissOnBackPress,
+    dismissOnClickOutside = dismissOnClickOutside,
+    usePlatformDefaultWidth = false,
+    scrimColor = Color.Transparent,
+)
+
+/**
  * Shared modal frame matching the modernized "New playlist" dialog style:
  * glass surface, 20.dp rounded corners, and a click-to-dismiss scrim.
  */
@@ -383,8 +400,7 @@ internal fun DesktopDialogFrame(
                 .padding(16.dp)
                 .widthIn(max = maxWidth)
                 .fillMaxWidth()
-                .clip(shape)
-                .desktopBarGlass(shape),
+                .desktopDialogGlass(shape, scrim = Color.Black.copy(alpha = 0.5f)),
         ) {
             // Swallows clicks that land on the panel's own background so they do not reach the
             // scrim behind it and dismiss what was just clicked.

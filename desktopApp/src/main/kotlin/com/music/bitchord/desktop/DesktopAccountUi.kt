@@ -133,7 +133,6 @@ internal fun DesktopAccountSelector(
                 .padding(start = 24.dp, bottom = 64.dp)
                 .widthIn(max = 292.dp)
                 .fillMaxWidth()
-                .clip(shape)
                 .desktopMenuGlass(shape),
         ) {
             Row(
@@ -357,8 +356,7 @@ internal fun DesktopSignInDialog(
             Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .clip(shape)
-                .desktopMenuGlass(shape)
+                .desktopDialogGlass(shape, scrim = Color.Black.copy(alpha = 0.5f))
                 .padding(bottom = 8.dp),
         ) {
             Text(
