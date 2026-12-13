@@ -65,15 +65,23 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -86,6 +94,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.icons.BitChordIcons
+import kotlin.math.roundToInt
 
 /** Carries the origin of a row menu without changing the player or other page menus. */
 internal data class DesktopPageSongMenuTarget(val song: Song, val fromHome: Boolean = false)
@@ -128,8 +137,14 @@ internal fun DesktopSongMenuAnchor(
     buttonTint: Color = DesktopForeground.copy(alpha = 0.75f),
 ) {
     var open by remember(song.videoId) { mutableStateOf(false) }
+    val anchorId = remember(song.videoId) { Any() }
+    var buttonBounds by remember { mutableStateOf<Rect?>(null) }
     Box(modifier) {
-        DesktopMoreButton(onClick = { open = true }, tint = buttonTint)
+        DesktopMoreButton(
+            onClick = { open = true },
+            modifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInRoot() },
+            tint = buttonTint,
+        )
         if (open) {
             DesktopSongMenuFor(
                 song = song,
@@ -139,6 +154,9 @@ internal fun DesktopSongMenuAnchor(
                 onRevertToOriginal = onRevertToOriginal,
                 onUpgradeQuality = onUpgradeQuality,
                 onDismiss = { open = false },
+                anchor = buttonBounds,
+                overlayAnchor = true,
+                anchorId = anchorId,
             )
         }
     }
@@ -157,6 +175,9 @@ internal fun DesktopSongMenuFor(
     miniPlayerActions: DesktopMiniPlayerMenuActions? = null,
     onAutomixOverview: (() -> Unit)? = null,
     showSleepTimer: Boolean = true,
+    anchor: Rect? = null,
+    overlayAnchor: Boolean = false,
+    anchorId: Any? = null,
 ) {
     val close = onDismiss
     DesktopSongMenu(
@@ -195,6 +216,9 @@ internal fun DesktopSongMenuFor(
         miniPlayerActions = miniPlayerActions,
         onAutomixOverview = onAutomixOverview?.let { { it(); close() } },
         showSleepTimer = showSleepTimer,
+        anchor = anchor,
+        overlayAnchor = overlayAnchor,
+        anchorId = anchorId,
     )
 }
 
@@ -232,6 +256,9 @@ internal fun DesktopSongMenu(
     miniPlayerActions: DesktopMiniPlayerMenuActions? = null,
     onAutomixOverview: (() -> Unit)? = null,
     showSleepTimer: Boolean = true,
+    anchor: Rect? = null,
+    overlayAnchor: Boolean = false,
+    anchorId: Any? = null,
 ) {
     var pickingSleepTimer by remember(song.videoId, showSleepTimer) { mutableStateOf(false) }
     var customTimer by remember(song.videoId, showSleepTimer) { mutableStateOf(false) }
@@ -320,7 +347,12 @@ internal fun DesktopSongMenu(
     // playlist, fetch again, or share a link for.
     val isOffline = song.localUri != null
 
-    DesktopMenuSurface(onDismiss = onDismiss) {
+    DesktopMenuSurface(
+        onDismiss = onDismiss,
+        anchor = anchor,
+        overlayAnchor = overlayAnchor,
+        anchorId = anchorId,
+    ) {
         val reduceAnimation = DesktopAppearanceSettings.reduceAnimation.value
         AnimatedContent(
             targetState = showSleepTimer && pickingSleepTimer,
@@ -700,10 +732,21 @@ internal fun DesktopSpotifyPendingSongMenu(
     onResolveAndPlay: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val anchorId = remember { Any() }
+    var buttonBounds by remember { mutableStateOf<Rect?>(null) }
     Box {
-        DesktopMoreButton(onClick = { open = true }, tint = buttonTint)
+        DesktopMoreButton(
+            onClick = { open = true },
+            modifier = Modifier.onGloballyPositioned { buttonBounds = it.boundsInRoot() },
+            tint = buttonTint,
+        )
         if (open) {
-            DesktopMenuSurface(onDismiss = { open = false }) {
+            DesktopMenuSurface(
+                onDismiss = { open = false },
+                anchor = buttonBounds,
+                overlayAnchor = true,
+                anchorId = anchorId,
+            ) {
                 DesktopMenuRow(DesktopIcons.Player.Play, "Find & play on YouTube Music") {
                     open = false
                     onResolveAndPlay()
@@ -732,6 +775,8 @@ internal fun DesktopMenuSurface(
     modifier: Modifier = Modifier,
     anchor: Rect? = null,
     maxHeight: Dp = 520.dp,
+    overlayAnchor: Boolean = false,
+    anchorId: Any? = null,
     content: @Composable () -> Unit,
 ) {
     val menuScrollState = rememberScrollState()
@@ -755,15 +800,14 @@ internal fun DesktopMenuSurface(
                 anchor = bounds,
                 onDismiss = { latestDismiss.value() },
                 content = menuContent,
-                keepAdjacent = anchor != null,
+                keepAdjacent = anchor != null && !overlayAnchor,
+                overlayAnchor = overlayAnchor,
+                anchorId = anchorId,
             ))
         })
         DisposableEffect(portal, owner) {
             onDispose {
-                if (portal.entry.value?.owner === owner) {
-                    portal.entry.value = null
-                    portal.onClosed()
-                }
+                portal.requestClose(owner, fromDispose = true)
             }
         }
     } else Popup(
@@ -773,6 +817,72 @@ internal fun DesktopMenuSurface(
     ) { menuContent() }
 }
 
+private fun lerpFloat(start: Float, end: Float, fraction: Float): Float =
+    start + (end - start) * fraction
+
+private class MorphGlassShape(
+    private val morph: DesktopMenuMorphState,
+    private val fullRadiusPx: Float,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val radius = if (morph.settled && !morph.isClosing) {
+            fullRadiusPx
+        } else {
+            lerpFloat(morph.startRadiusPx, fullRadiusPx, morph.radiusProgress)
+        }.coerceIn(0f, minOf(size.width, size.height) / 2f)
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(radius, radius),
+            ),
+        )
+    }
+}
+
+private class MorphContentClipShape(
+    private val morph: DesktopMenuMorphState,
+    private val fullRadiusPx: Float,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        if (morph.settled && !morph.isClosing) {
+            val r = fullRadiusPx.coerceIn(0f, minOf(size.width, size.height) / 2f)
+            return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
+        }
+        val progress = morph.sizeProgress
+        val startW = morph.startWidthPx
+        val startH = morph.startHeightPx
+        val w = (startW + (size.width - startW) * progress).coerceAtLeast(1f)
+        val h = (startH + (size.height - startH) * progress).coerceAtLeast(1f)
+        val r = lerpFloat(morph.startRadiusPx, fullRadiusPx, morph.radiusProgress).coerceIn(0f, minOf(w, h) / 2f)
+        val left = (size.width - w) * morph.pivotX
+        val top = (size.height - h) * morph.pivotY
+        return Outline.Rounded(RoundRect(left, top, left + w, top + h, CornerRadius(r, r)))
+    }
+}
+
+@Composable
+private fun MenuCardContentColumn(
+    menuScrollState: androidx.compose.foundation.ScrollState,
+    maxHeight: Dp,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            // A menu with every optional row on it is taller than a small window; capped and
+            // scrolled rather than run off the screen.
+            .heightIn(max = maxHeight)
+            .padding(vertical = 6.dp)
+            .desktopTopScrollFade(menuScrollState)
+            .verticalScroll(menuScrollState),
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun MenuCard(
     menuScrollState: androidx.compose.foundation.ScrollState,
@@ -780,28 +890,85 @@ private fun MenuCard(
     maxHeight: Dp,
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val morph = LocalDesktopMenuMorph.current
     val reduceAnimation = DesktopAppearanceSettings.reduceAnimation.value
-    Box(
-        modifier
-            .widthIn(min = 276.dp, max = 306.dp)
-            .desktopMenuGlass(shape)
-            .animateContentSize(
-                animationSpec = if (reduceAnimation) snap()
-                else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            ),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                // A menu with every optional row on it is taller than a small window; capped and
-                // scrolled rather than run off the screen.
-                .heightIn(max = maxHeight)
-                .padding(vertical = 6.dp)
-                .desktopTopScrollFade(menuScrollState)
-                .verticalScroll(menuScrollState),
+    if (morph == null) {
+        val shape = RoundedCornerShape(DesktopMenuMotion.MENU_CORNER_RADIUS_DP.dp)
+        Box(
+            modifier
+                .widthIn(min = 276.dp, max = 306.dp)
+                .desktopMenuGlass(shape)
+                .animateContentSize(
+                    animationSpec = if (reduceAnimation) snap()
+                    else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                ),
         ) {
-            content()
+            MenuCardContentColumn(menuScrollState, maxHeight, content)
+        }
+        return
+    }
+
+    val density = LocalDensity.current
+    val fullRadiusPx = with(density) { DesktopMenuMotion.MENU_CORNER_RADIUS_DP.dp.toPx() }
+    val glassShape = remember(morph, fullRadiusPx) { MorphGlassShape(morph, fullRadiusPx) }
+    val contentClipShape = remember(morph, fullRadiusPx) { MorphContentClipShape(morph, fullRadiusPx) }
+
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(
+                Modifier
+                    .graphicsLayer { alpha = morph.panelAlpha }
+                    .desktopMenuGlass(glassShape),
+            )
+            val settled = morph.settled && !morph.isClosing
+            Box(
+                Modifier
+                    .widthIn(min = 276.dp, max = 306.dp)
+                    .then(
+                        if (settled) {
+                            Modifier.animateContentSize(
+                                animationSpec = if (reduceAnimation) snap()
+                                else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clip(contentClipShape)
+                    .graphicsLayer {
+                        alpha = morph.contentAlpha
+                        scaleX = morph.contentScale
+                        scaleY = morph.contentScale
+                        transformOrigin = morph.transformOrigin
+                    },
+            ) {
+                MenuCardContentColumn(menuScrollState, maxHeight, content)
+            }
+        },
+    ) { measurables, constraints ->
+        val contentPlaceable = measurables[1].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val fullW = contentPlaceable.width
+        val fullH = contentPlaceable.height
+        val settled = morph.settled && !morph.isClosing
+        val currentW: Int
+        val currentH: Int
+        if (settled) {
+            currentW = fullW
+            currentH = fullH
+        } else {
+            val progress = morph.sizeProgress
+            val startW = morph.startWidthPx
+            val startH = morph.startHeightPx
+            currentW = (startW + (fullW - startW) * progress).roundToInt().coerceAtLeast(1)
+            currentH = (startH + (fullH - startH) * progress).roundToInt().coerceAtLeast(1)
+        }
+        val glassPlaceable = measurables[0].measure(Constraints.fixed(currentW, currentH))
+        layout(fullW, fullH) {
+            val glassX = ((fullW - currentW) * morph.pivotX).roundToInt()
+            val glassY = ((fullH - currentH) * morph.pivotY).roundToInt()
+            glassPlaceable.place(glassX, glassY)
+            contentPlaceable.place(0, 0)
         }
     }
 }
