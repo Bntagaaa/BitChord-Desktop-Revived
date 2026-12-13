@@ -489,7 +489,7 @@ private fun DesktopMiniPlayerTrack(
                                     compact = true,
                                 )
                             }
-                            AnimatedVisibility(
+                            androidx.compose.animation.AnimatedVisibility(
                                 visible = videoLoading,
                                 enter = if (reduceAnim) fadeIn(snap()) else fadeIn(tween(180)),
                                 exit = if (reduceAnim) fadeOut(snap()) else fadeOut(tween(180)),
