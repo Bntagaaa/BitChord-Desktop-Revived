@@ -26,8 +26,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +97,7 @@ internal object DesktopArtistPortraits {
  * Centered dialog listing each credited artist on a collaboration so the user
  * can choose which artist page to open.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopArtistPickerDialog(
     song: Song,
@@ -113,7 +116,7 @@ internal fun DesktopArtistPickerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, scrimColor = Color.Transparent),
     ) {
         DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 400.dp, dismissOnEscape = true) {
             val subtitle = buildString {
