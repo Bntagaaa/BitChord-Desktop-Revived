@@ -264,6 +264,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
     override val canvasOverCellular = MutableStateFlow(true)
     override val fullBleedArtwork = MutableStateFlow(false)
+    override val showTotalDuration = DesktopAppearanceSettings.showTotalDuration
     override val hideSongStatus = MutableStateFlow(false)
     override val hideLyricsPreview = DesktopAppearanceSettings.hideLyricsPreview
     override val hideVolumeBar = DesktopAppearanceSettings.hideVolumeBar

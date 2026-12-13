@@ -535,6 +535,14 @@ internal fun DesktopSettingsScreen(
             onShowBestPartChange,
             icon = BitChordIcons.MusicNote,
         )
+        val showTotalDuration by DesktopAppearanceSettings.showTotalDuration.collectAsState()
+        toggle(
+            "Show total duration",
+            "Shows the song's full length instead of the time remaining",
+            showTotalDuration,
+            DesktopAppearanceSettings::setShowTotalDuration,
+            icon = BitChordIcons.Clock,
+        )
         // Like the mobile segmented setting; preserve all three backdrop implementations.
         val playerTheme by DesktopPlayerThemeSettings.theme.collectAsState()
         row("Player theme", "Default Legacy Simple background mesh gradient blur", icon = true) {
