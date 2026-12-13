@@ -55,6 +55,17 @@ object YtMusicRepository {
     fun cachedVideoVersion(videoId: String): Song? = videoVersionCache[videoId]
 
     /**
+     * Records the audio row chosen for [videoId] by a caller that did not find
+     * it through [resolveAudio] — currently an addon match from the setting
+     * that replaces music videos with their tracks. Caching it here keeps the
+     * next queue conversion, and a manual switch back to audio, from searching
+     * again for a row that has already been picked.
+     */
+    fun rememberAudioVersion(videoId: String, audio: Song) {
+        audioVersionCache[videoId] = audio
+    }
+
+    /**
      * The core personalised feed. It stays deliberately independent from the
      * optional shelves below: callers can paint this response immediately,
      * rather than making the Play page wait for every supplementary endpoint.

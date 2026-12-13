@@ -3786,17 +3786,25 @@ internal fun BitChordDesktopApp(
             mediaVersionSwitching = true
             try {
                 val resolved = withContext(Dispatchers.IO) {
-                    if (original.isVideo) YtMusicRepository.resolveAudio(original)
-                    else YtMusicRepository.resolveVideo(original)
+                    if (original.isVideo) {
+                        resolveAudioTrackForVideo(original)
+                    } else {
+                        YtMusicRepository.resolveVideo(original)
+                    }
                 }
                 if (liveQueue.index != slot || liveQueue.current !== original ||
                     activeAccountId != account || !DesktopVideoBeta.enabled.value || DesktopListenTogether.state.value.inParty) return@launch
                 if (resolved == null || resolved.isVideo == original.isVideo) {
-                    DesktopPlayerHost.showMessage("No matching version found")
+                    if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
-                val updated = liveQueue.withMediaVersion(original, resolved) ?: run {
-                    DesktopPlayerHost.showMessage("No matching version found")
+                val merged = if (original.isVideo && !resolved.isVideo) {
+                    resolved.asMusicOnlyOf(original).copy(isVideoOrigin = true)
+                } else {
+                    resolved
+                }
+                val updated = liveQueue.withMediaVersion(original, merged) ?: run {
+                    if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
                 val replacement = updated.current ?: return@launch
@@ -3849,14 +3857,12 @@ internal fun BitChordDesktopApp(
             shouldAutoPreferMusicAudio(it, DesktopContentPreferences.preferMusicOnly, manualVideoKeys)
         } ?: return@LaunchedEffect
         val expectedAccount = activeAccountId
-        val converted = withContext(Dispatchers.IO) { runCatching { YtMusicRepository.resolveAudio(next) }.getOrNull() }
+        val converted = withContext(Dispatchers.IO) { resolveAudioTrackForVideo(next) }
             ?.takeUnless { it.isVideo } ?: return@LaunchedEffect
         if (!DesktopContentPreferences.preferMusicOnly || expectedAccount != activeAccountId ||
             liveQueue.songs.getOrNull(nextIndex) !== next || liveQueue.index >= nextIndex) return@LaunchedEffect
         liveQueue = liveQueue.copy(songs = liveQueue.songs.toMutableList().also { rows ->
-            rows[nextIndex] = converted.copy(queueEntryId = next.queueEntryId, queueTier = next.queueTier,
-                radioName = next.radioName, playbackSource = next.playbackSource,
-                playbackSourceType = next.playbackSourceType, playbackSourceId = next.playbackSourceId)
+            rows[nextIndex] = converted.asMusicOnlyOf(next)
         })
         saveQueue()
     }
