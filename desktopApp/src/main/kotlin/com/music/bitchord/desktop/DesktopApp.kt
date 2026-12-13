@@ -2389,9 +2389,12 @@ internal fun BitChordDesktopApp(
     }
 
 
+    LaunchedEffect(Unit) {
+        DesktopScrobbling.flushPendingResonance()
+    }
     LaunchedEffect(playback.song?.videoId, playback.isPlaying, playback.durationMs) {
         val snapshot = playbackEngine.state.value
-        DesktopScrobbling.onPlaybackStateChanged(snapshot)
+        DesktopScrobbling.onPlaybackStateChanged(snapshot) { playerPosition.positionMs }
         DesktopWindowsMedia.publish(snapshot)
     }
     // Refetched on opening the page rather than cached for the session: the
@@ -4105,7 +4108,7 @@ internal fun BitChordDesktopApp(
     val shortcutBlockedByModal = showFirstLaunchWelcome ||
         overlays.accounts || overlays.signIn || overlays.playlistDialog || overlays.spotifyImport ||
         playlistTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
-        overlays.lastfmLogin || overlays.listenBrainzToken || overlays.discordToken ||
+        overlays.lastfmLogin || overlays.listenBrainzToken || overlays.resonanceLogin || overlays.discordToken ||
         overlays.listenTogether || overlays.audioOutputAnchor != null || overlays.pipeline || playerMenuOpen
 
     val playerBackDepth = PlayerBack.depth.value
@@ -4461,7 +4464,7 @@ internal fun BitChordDesktopApp(
                                         true
                                     }
                                     overlays.settingsPage != null &&
-                                        !overlays.lastfmLogin && !overlays.listenBrainzToken && !overlays.discordToken -> {
+                                        !overlays.lastfmLogin && !overlays.listenBrainzToken && !overlays.resonanceLogin && !overlays.discordToken -> {
                                         goBack()
                                         true
                                     }
@@ -5164,6 +5167,9 @@ internal fun BitChordDesktopApp(
                     if (overlays.listenBrainzToken) {
                         DesktopListenBrainzTokenDialog(onDismiss = { overlays.listenBrainzToken = false })
                     }
+                    if (overlays.resonanceLogin) {
+                        DesktopResonanceLoginDialog(onDismiss = { overlays.resonanceLogin = false })
+                    }
                     if (overlays.discordToken) {
                         DesktopDiscordTokenDialog(onDismiss = { overlays.discordToken = false })
                     }
@@ -5444,6 +5450,7 @@ internal fun BitChordDesktopApp(
                                                 onOpenDiscord = { openSettingsPage(DesktopSettingsPage.DISCORD_INTEGRATION) },
                                                 onOpenLastfm = { overlays.lastfmLogin = true },
                                                 onOpenListenBrainz = { overlays.listenBrainzToken = true },
+                                                onOpenResonance = { overlays.resonanceLogin = true },
                                             )
                                             DesktopSettingsPage.DISCORD_INTEGRATION -> DesktopDiscordIntegrationPage(
                                                 bottomScrollInset = contentPadding.calculateBottomPadding(),
