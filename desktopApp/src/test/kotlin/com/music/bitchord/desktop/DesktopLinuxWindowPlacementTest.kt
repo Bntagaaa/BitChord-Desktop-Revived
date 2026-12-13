@@ -107,6 +107,10 @@ class DesktopLinuxWindowPlacementTest {
             await({ "expected Floating & $beforeBounds, got placement=${placement.placement}, bounds=${window.bounds}" }) {
                 placement.placement == WindowPlacement.Floating && window.bounds == beforeBounds
             }
+            Thread.sleep(350)
+            await({ "expected settled Floating & $beforeBounds, got placement=${placement.placement}, bounds=${window.bounds}" }) {
+                placement.placement == WindowPlacement.Floating && window.bounds == beforeBounds
+            }
             assertFalse(onEdt { window.isOpaque })
             assertEquals(0, onEdt { window.background.alpha })
             assertTrue(onEdt { window.graphicsConfiguration.isTranslucencyCapable })

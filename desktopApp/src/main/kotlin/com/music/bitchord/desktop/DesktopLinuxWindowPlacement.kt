@@ -13,6 +13,9 @@ import java.awt.Frame
 import java.awt.GraphicsDevice
 import java.awt.Rectangle
 import java.awt.Window
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import javax.swing.Timer
 
 /**
  * Toggles EWMH `_NET_WM_STATE_FULLSCREEN` on Linux without touching AWT's
@@ -194,6 +197,13 @@ internal class DesktopLinuxWindowPlacement(private val window: ComposeWindow) {
     private var manualFullscreen = false
     private var fullscreenDevice: GraphicsDevice? = null
     private var floatingBounds: Rectangle? = null
+    private var cancelCompositorRefresh: (() -> Unit)? = null
+
+    private fun cancelPendingCompositorRefresh() {
+        val cancel = cancelCompositorRefresh ?: return
+        cancelCompositorRefresh = null
+        cancel()
+    }
 
     private val device: GraphicsDevice
         get() = fullscreenDevice ?: window.graphicsConfiguration.device
@@ -218,6 +228,9 @@ internal class DesktopLinuxWindowPlacement(private val window: ComposeWindow) {
 
     fun apply(destination: WindowPlacement) {
         val current = placement
+        if (destination != WindowPlacement.Floating || current != destination) {
+            cancelPendingCompositorRefresh()
+        }
         if (current == destination && fullscreenDevice == null && !manualFullscreen) return
 
         if (destination == WindowPlacement.Fullscreen) {
@@ -272,7 +285,116 @@ internal class DesktopLinuxWindowPlacement(private val window: ComposeWindow) {
             if (restoreBoundsManually) {
                 floatingBounds?.let { if (window.bounds != it) window.bounds = it }
             }
+            if (wasEwmh && window.isShowing) {
+                scheduleCompositorRefresh()
+            }
         }
         floatingBounds = null
+    }
+
+    /**
+     * Mutter / GNOME Shell extensions (such as rounded-corner / border decorators) can miss the
+     * EWMH unfullscreen -> floating transition while Skiko's GLX surface settles. Wait until the
+     * unfullscreen geometry stabilizes, then issue a 1px size nudge and immediate restore so the
+     * compositor sees a floating size-changed event and re-applies borders and rounded corners.
+     */
+    private fun scheduleCompositorRefresh() {
+        cancelPendingCompositorRefresh()
+        var finished = false
+        var activeListener: ComponentAdapter? = null
+        val activeTimers = mutableListOf<Timer>()
+
+        lateinit var cancelClosure: () -> Unit
+        fun cleanup() {
+            if (finished) return
+            finished = true
+            activeListener?.let {
+                window.removeComponentListener(it)
+                activeListener = null
+            }
+            activeTimers.forEach { it.stop() }
+            activeTimers.clear()
+            if (cancelCompositorRefresh === cancelClosure) {
+                cancelCompositorRefresh = null
+            }
+        }
+        cancelClosure = { cleanup() }
+        cancelCompositorRefresh = cancelClosure
+
+        lateinit var settleTimer: Timer
+        val timeoutTimer = Timer(700) { cleanup() }.apply { isRepeats = false }
+        settleTimer = Timer(140) {
+            timeoutTimer.stop()
+            activeListener?.let {
+                window.removeComponentListener(it)
+                activeListener = null
+            }
+            if (finished || !window.isShowing || !window.isDisplayable || placement != WindowPlacement.Floating) {
+                cleanup()
+                return@Timer
+            }
+            val targetWidth = window.width
+            val targetHeight = window.height
+            if (targetWidth <= 1 || targetHeight <= 1) {
+                cleanup()
+                return@Timer
+            }
+            val screenWidth = window.graphicsConfiguration?.bounds?.width ?: Int.MAX_VALUE
+            val minWidth = window.minimumSize?.width ?: 1
+            val nudgedWidth = when {
+                targetWidth + 1 < screenWidth -> targetWidth + 1
+                targetWidth - 1 >= minWidth -> targetWidth - 1
+                else -> {
+                    cleanup()
+                    return@Timer
+                }
+            }
+
+            lateinit var restoreTimer: Timer
+            fun restoreSize() {
+                cleanup()
+                if (window.isShowing &&
+                    window.isDisplayable &&
+                    placement == WindowPlacement.Floating &&
+                    window.width == nudgedWidth &&
+                    window.height == targetHeight
+                ) {
+                    window.setSize(targetWidth, targetHeight)
+                }
+            }
+
+            val restoreListener = object : ComponentAdapter() {
+                override fun componentResized(e: ComponentEvent) {
+                    if (!finished && window.width == nudgedWidth) {
+                        restoreSize()
+                    }
+                }
+            }
+            restoreTimer = Timer(80) { restoreSize() }.apply { isRepeats = false }
+            activeListener = restoreListener
+            activeTimers.add(restoreTimer)
+            window.addComponentListener(restoreListener)
+            restoreTimer.start()
+            window.setSize(nudgedWidth, targetHeight)
+        }.apply { isRepeats = false }
+
+        val exitListener = object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent) {
+                if (finished || !window.isShowing || !window.isDisplayable) {
+                    cleanup()
+                    return
+                }
+                if (placement != WindowPlacement.Floating) return
+                settleTimer.restart()
+            }
+        }
+        activeListener = exitListener
+        activeTimers.add(settleTimer)
+        activeTimers.add(timeoutTimer)
+        window.addComponentListener(exitListener)
+        timeoutTimer.start()
+        if (placement == WindowPlacement.Floating) {
+            settleTimer.start()
+        }
     }
 }
