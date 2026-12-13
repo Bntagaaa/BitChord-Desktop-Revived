@@ -140,6 +140,7 @@ internal fun DesktopSettingsScreen(
     onMoveSource: (DesktopSourceConfig, Int) -> Unit,
     onTestSource: (DesktopSourceConfig) -> Unit,
     onOpenReplay: () -> Unit = {},
+    onCustomizeHome: () -> Unit = {},
     onOpenProxyDialog: () -> Unit = {},
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
@@ -521,7 +522,7 @@ internal fun DesktopSettingsScreen(
     }
 
     sections.section(CONTENT_PREFERENCES) {
-        contentPreferenceRows()
+        contentPreferenceRows(onCustomizeHome = onCustomizeHome)
     }
 
     sections.section(APPEARANCE) {

@@ -1,6 +1,8 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.HomeLayout
+import com.music.bitchord.data.model.HomeSectionPref
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.sources.TrackMatcher
@@ -14,6 +16,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * Desktop-port of mobile's six Content Preferences options.
@@ -33,13 +37,72 @@ internal object DesktopContentPreferences {
         private set
     var squareVideos by mutableStateOf(persistence.boolean("content_square_video_thumbnails", false))
         private set
+    private val layoutJson = Json { ignoreUnknownKeys = true }
+    var homeLayout by mutableStateOf(loadHomeLayout())
+        private set
+
+    private fun loadHomeLayout(): HomeLayout {
+        val raw = persistence.string(KEY_HOME_LAYOUT, "").trim()
+        if (raw.isBlank()) return HomeLayout.Default
+        return runCatching { layoutJson.decodeFromString<HomeLayout>(raw) }
+            .getOrDefault(HomeLayout.Default)
+    }
 
     fun updatePreferMusicOnly(value: Boolean) { preferMusicOnly = value; persistence.saveBoolean("content_prefer_music_only", value) }
-    fun updateHideRecents(value: Boolean) { hideRecents = value; persistence.saveBoolean("content_hide_recents", value) }
+    fun updateHideRecents(value: Boolean) {
+        hideRecents = value
+        persistence.saveBoolean("content_hide_recents", value)
+        syncSectionVisibility(HomeLayout.RECENTS, !value)
+    }
     fun updateHideHomeVideos(value: Boolean) { hideHomeVideos = value; persistence.saveBoolean("content_hide_home_videos", value) }
-    fun updateHideTopPicks(value: Boolean) { hideTopPicks = value; persistence.saveBoolean("content_hide_top_picks", value) }
-    fun updateHideHomeMoods(value: Boolean) { hideHomeMoods = value; persistence.saveBoolean("content_hide_home_moods", value) }
+    fun updateHideTopPicks(value: Boolean) {
+        hideTopPicks = value
+        persistence.saveBoolean("content_hide_top_picks", value)
+        syncSectionVisibility(HomeLayout.TOP_PICKS, !value)
+    }
+    fun updateHideHomeMoods(value: Boolean) {
+        hideHomeMoods = value
+        persistence.saveBoolean("content_hide_home_moods", value)
+        syncSectionVisibility(HomeLayout.FIND_YOUR_MOOD, !value)
+    }
     fun updateSquareVideos(value: Boolean) { squareVideos = value; persistence.saveBoolean("content_square_video_thumbnails", value) }
+
+    fun updateHomeLayout(layout: HomeLayout) {
+        homeLayout = layout
+        if (layout.isDefault) {
+            persistence.saveString(KEY_HOME_LAYOUT, "")
+        } else {
+            persistence.saveString(KEY_HOME_LAYOUT, layoutJson.encodeToString(layout))
+        }
+        // Keep legacy quick-toggles aligned when a built-in section's visibility is edited.
+        val recentsVisible = layout.isVisible(HomeLayout.RECENTS)
+        if (hideRecents != !recentsVisible) {
+            hideRecents = !recentsVisible
+            persistence.saveBoolean("content_hide_recents", hideRecents)
+        }
+        val topPicksVisible = layout.isVisible(HomeLayout.TOP_PICKS)
+        if (hideTopPicks != !topPicksVisible) {
+            hideTopPicks = !topPicksVisible
+            persistence.saveBoolean("content_hide_top_picks", hideTopPicks)
+        }
+        val moodsVisible = layout.isVisible(HomeLayout.FIND_YOUR_MOOD)
+        if (hideHomeMoods != !moodsVisible) {
+            hideHomeMoods = !moodsVisible
+            persistence.saveBoolean("content_hide_home_moods", hideHomeMoods)
+        }
+    }
+
+    private fun syncSectionVisibility(key: String, visible: Boolean) {
+        if (homeLayout.isDefault) return
+        val index = homeLayout.sections.indexOfFirst { it.key == key }
+        if (index < 0) return
+        val updated = homeLayout.sections.toMutableList().apply {
+            this[index] = this[index].copy(visible = visible)
+        }
+        updateHomeLayout(HomeLayout(updated))
+    }
+
+    private const val KEY_HOME_LAYOUT = "home_layout_v1"
 }
 
 /**
@@ -136,8 +199,27 @@ internal suspend fun resolveAudioTrackForVideo(
     }
 }
 
-internal fun DesktopSettingsRows.contentPreferenceRows() {
+internal fun DesktopSettingsRows.contentPreferenceRows(
+    onCustomizeHome: (() -> Unit)? = null,
+) {
     val prefs = DesktopContentPreferences
+    if (onCustomizeHome != null) {
+        val title = DesktopStrings["customize_home", "Customize Home"]
+        val subtitle = DesktopStrings["customize_home_subtitle", "Reorder or hide sections on the Home feed"]
+        row(
+            title,
+            subtitle,
+            "home layout sections order hide top picks recents moods",
+            icon = true,
+        ) {
+            DesktopSettingsRow(
+                title,
+                subtitle = subtitle,
+                icon = DesktopIcons.Navigation.GridView,
+                onClick = onCustomizeHome,
+            )
+        }
+    }
     toggle("Replace music videos with tracks",
         "Play the audio track instead of the video. Installed addons are tried first, then the YouTube Music audio version; falls back to the video if none matches.",
         prefs.preferMusicOnly, prefs::updatePreferMusicOnly, icon = DesktopIcons.Player.MusicVideo)

@@ -19,6 +19,13 @@ internal class DesktopTopPicksCache(private val path: Path) {
         val picks: List<TopPick>,
         val photos: Map<String, String>,
         val fresh: Boolean,
+        val affinity: Map<String, Double> = emptyMap(),
+        val recent: List<String> = emptyList(),
+    )
+
+    data class Memory(
+        val affinity: Map<String, Double> = emptyMap(),
+        val recent: List<String> = emptyList(),
     )
 
     fun read(identity: DesktopHomeCache.Identity, now: LocalDateTime = LocalDateTime.now()): Entry? = runCatching {
@@ -33,22 +40,31 @@ internal class DesktopTopPicksCache(private val path: Path) {
             picks = stored.picks,
             photos = stored.photos,
             fresh = isFresh(stored.day, now),
+            affinity = stored.affinity,
+            recent = stored.recent,
         )
     }.getOrNull()
+
+    fun readMemory(identity: DesktopHomeCache.Identity): Memory =
+        read(identity)?.let { Memory(it.affinity, it.recent) } ?: Memory()
 
     fun write(
         identity: DesktopHomeCache.Identity,
         picks: List<TopPick>,
         photos: Map<String, String> = AppleArtistPhotos.snapshot(),
+        affinity: Map<String, Double> = emptyMap(),
+        recent: List<String> = emptyList(),
         now: LocalDateTime = LocalDateTime.now(),
     ) {
-        if (picks.isEmpty() && photos.isEmpty()) return
+        if (picks.isEmpty() && photos.isEmpty() && affinity.isEmpty()) return
         runCatching {
             val stored = TopPicks.Stored(
                 listener = identity.fingerprint(),
                 day = hourKey(now),
                 picks = picks,
                 photos = photos.entries.take(MAX_PHOTOS).associate { it.key to it.value },
+                affinity = affinity,
+                recent = recent,
             )
             val bytes = TopPicks.encode(stored).encodeToByteArray()
             if (bytes.size > MAX_BYTES) return
