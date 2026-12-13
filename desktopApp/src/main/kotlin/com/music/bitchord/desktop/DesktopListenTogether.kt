@@ -58,13 +58,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.security.MessageDigest
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.UUID
 
 /**
@@ -160,16 +161,18 @@ internal object DesktopListenTogether {
     private var token: String? = null
     @Volatile private var effectiveIdleServerBase: String = DEFAULT_SERVER
     @Volatile private var activePartyServerBase: String? = null
+    @Volatile private var cachedPseudonymSecret: String? = null
+    private val pseudonymSecretLock = Any()
 
     init {
         // A process cannot resume the old socket safely, and leaving its token around occupies a
         // party slot until the server's grace period expires. Android hands that stale slot back
         // during init; desktop does the same before offering a new room.
         val staleCode = persistence.string(KEY_CODE)
-        val staleToken = persistence.string(KEY_TOKEN)
+        val staleToken = readStoredToken().orEmpty()
         val staleServer = persistence.string(KEY_ACTIVE_SERVER).ifBlank { defaultHttpBase() }
         persistence.saveString(KEY_CODE, "")
-        persistence.saveString(KEY_TOKEN, "")
+        writeStoredToken(null)
         persistence.saveString(KEY_ACTIVE_SERVER, "")
         if (staleCode.isNotBlank() && staleToken.isNotBlank()) {
             scope.launch {
@@ -239,7 +242,7 @@ internal object DesktopListenTogether {
 
     fun setNickname(value: String) = persistence.saveString(KEY_NICKNAME, value.trim().take(80))
 
-    fun myAvatarUrl(): String? = identity()?.avatar
+    fun myAvatarUrl(): String? = accountProfile()?.avatar
 
     /** Public invite for the server that actually owns the current membership. */
     fun inviteUrl(code: String): String {
@@ -252,7 +255,7 @@ internal object DesktopListenTogether {
     }
 
     /** Whether this device can join at all — a party is joined as an account, not anonymously. */
-    fun canJoin(): Boolean = identity() != null
+    fun canJoin(): Boolean = accountProfile() != null
 
     suspend fun createParty(
         nickname: String = nickname(),
@@ -283,6 +286,7 @@ internal object DesktopListenTogether {
                     post(
                         "$server/api/parties/$trimmed/join",
                         JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
+                        rejoinToken = storedTokenFor(trimmed),
                     )
                 }
             },
@@ -294,24 +298,33 @@ internal object DesktopListenTogether {
         nickname: String,
         request: suspend (Identity, String) -> PartyMembership,
     ): Result<String> = withContext(Dispatchers.IO) {
-        val who = identity(nickname)
-            ?: return@withContext Result.failure(
+        if (accountProfile(nickname) == null) {
+            return@withContext Result.failure(
                 PartyException("not_signed_in", "Sign in to listen together."),
             )
+        }
         if (!hasServer) {
             return@withContext Result.failure(
                 PartyException("no_server", "Set the party server address first."),
             )
         }
         val primary = resolveIdleServer()
-        val first = runCatching { request(who, primary) }
+        val primaryIdentity = identity(nickname, primary)
+            ?: return@withContext Result.failure(
+                PartyException("not_signed_in", "Sign in to listen together."),
+            )
+        val first = runCatching { request(primaryIdentity, primary) }
         val attempt = if (
             first.isFailure &&
             primary != DEFAULT_SERVER &&
             DEFAULT_SERVER.isNotBlank() &&
             first.exceptionOrNull()?.let(::isEligibleForFallback) == true
         ) {
-            runCatching { request(who, DEFAULT_SERVER) }
+            val fallbackIdentity = identity(nickname, DEFAULT_SERVER)
+                ?: return@withContext Result.failure(
+                    PartyException("not_signed_in", "Sign in to listen together."),
+                )
+            runCatching { request(fallbackIdentity, DEFAULT_SERVER) }
                 .onSuccess {
                     effectiveIdleServerBase = DEFAULT_SERVER
                     _serverStatus.value = ServerStatus(Health.ONLINE, isFallback = true)
@@ -324,7 +337,7 @@ internal object DesktopListenTogether {
             activePartyServerBase = if (first.isSuccess) primary else DEFAULT_SERVER
             token = membership.token
             persistence.saveString(KEY_CODE, membership.code)
-            persistence.saveString(KEY_TOKEN, membership.token)
+            writeStoredToken(membership.token)
             persistence.saveString(KEY_ACTIVE_SERVER, activePartyServerBase.orEmpty())
             clock.reset()
             _state.value = State(
@@ -355,7 +368,7 @@ internal object DesktopListenTogether {
         token = null
         activePartyServerBase = null
         persistence.saveString(KEY_CODE, "")
-        persistence.saveString(KEY_TOKEN, "")
+        writeStoredToken(null)
         persistence.saveString(KEY_ACTIVE_SERVER, "")
         _activity.value = emptyList()
         _state.value = State()
@@ -633,6 +646,13 @@ internal object DesktopListenTogether {
 
     // ----------------------------------------------------------- identity --
 
+    private data class AccountProfile(
+        val accountId: String,
+        val profileId: String,
+        val name: String,
+        val avatar: String?,
+    )
+
     private data class Identity(
         val userId: String,
         val deviceId: String,
@@ -640,13 +660,7 @@ internal object DesktopListenTogether {
         val avatar: String?,
     )
 
-    /**
-     * Who this device jams as, or null when it cannot.
-     *
-     * A party is joined as an account: the id is derived from the signed-in account and profile so
-     * the server never sees either, and a device with no session has nothing to identify itself by.
-     */
-    private fun identity(nickname: String = nickname()): Identity? {
+    private fun accountProfile(nickname: String = nickname()): AccountProfile? {
         if (!DesktopYouTubeAuth.isSignedIn) return null
         val accountId = DesktopAccounts.activeAccountId() ?: return null
         val account = DesktopAccounts.accounts().firstOrNull { it.accountId == accountId } ?: return null
@@ -658,12 +672,86 @@ internal object DesktopListenTogether {
             ?: account.name.takeIf { it.isNotBlank() }
             ?: account.email.substringBefore('@').takeIf { it.isNotBlank() }
             ?: return null
-        return Identity(
-            userId = sha256("$accountId:${profile?.profileId.orEmpty()}").take(32),
-            deviceId = deviceId(),
+        return AccountProfile(
+            accountId = accountId,
+            profileId = profile?.profileId.orEmpty(),
             name = name,
             avatar = profile?.avatar?.takeIf { it.startsWith("http") },
         )
+    }
+
+    /**
+     * Who this device jams as on [serverBase], or null when it cannot.
+     *
+     * [userId] and [deviceId] are keyed per server via [PartyPseudonyms] so a device keeps a
+     * stable identity for rejoin on one server without allowing two servers to correlate it.
+     */
+    private fun identity(nickname: String, serverBase: String): Identity? {
+        val profile = accountProfile(nickname) ?: return null
+        val secret = pseudonymSecret() ?: return null
+        return Identity(
+            userId = PartyPseudonyms.derive(
+                secret,
+                serverBase,
+                "user:${profile.accountId}:${profile.profileId}",
+            ),
+            deviceId = PartyPseudonyms.derive(secret, serverBase, "device:${deviceId()}"),
+            name = profile.name,
+            avatar = profile.avatar,
+        )
+    }
+
+    private fun readProtectedString(key: String): String? {
+        val stored = persistence.string(key).trim()
+        if (stored.isBlank()) return null
+        if (stored.startsWith("dpapi:")) {
+            val encoded = stored.removePrefix("dpapi:")
+            return runCatching { Base64.getDecoder().decode(encoded) }.getOrNull()
+                ?.let(DesktopWindowsCrypto::unprotect)
+                ?.toString(StandardCharsets.UTF_8)
+                ?.takeIf { it.isNotBlank() }
+        }
+        return stored
+    }
+
+    private fun writeProtectedString(key: String, value: String?): Boolean {
+        if (value == null) {
+            persistence.saveString(key, "")
+            return true
+        }
+        val payload = if (DesktopPlatform.isWindows) {
+            val sealed = DesktopWindowsCrypto.protect(value.toByteArray(StandardCharsets.UTF_8))
+                ?: return false
+            "dpapi:" + Base64.getEncoder().encodeToString(sealed)
+        } else {
+            value
+        }
+        persistence.saveString(key, payload)
+        return readProtectedString(key) == value
+    }
+
+    private fun pseudonymSecret(): String? {
+        cachedPseudonymSecret?.let { return it }
+        return synchronized(pseudonymSecretLock) {
+            cachedPseudonymSecret ?: PartySecretStore(
+                readSecure = { readProtectedString(KEY_PSEUDONYM_SECRET) },
+                writeSecureVerified = { value -> writeProtectedString(KEY_PSEUDONYM_SECRET, value) },
+                readLegacy = { persistence.string(KEY_PSEUDONYM_SECRET).takeIf { it.isNotBlank() } },
+                removeLegacy = {},
+            ).secretOrNull()?.also { cachedPseudonymSecret = it }
+        }
+    }
+
+    private fun readStoredToken(): String? = readProtectedString(KEY_TOKEN)
+
+    private fun writeStoredToken(value: String?) {
+        writeProtectedString(KEY_TOKEN, value)
+    }
+
+    private fun storedTokenFor(code: String): String? {
+        if (persistence.string(KEY_CODE) != code) return null
+        return token?.takeIf { it.isNotBlank() }
+            ?: readStoredToken()?.takeIf { it.isNotBlank() }
     }
 
     /** This installation, remembered so a rejoin is recognised as the same device. */
@@ -672,9 +760,14 @@ internal object DesktopListenTogether {
         return UUID.randomUUID().toString().also { persistence.saveString(KEY_DEVICE, it) }
     }
 
-    private suspend fun post(url: String, body: JoinRequest): PartyMembership {
+    private suspend fun post(
+        url: String,
+        body: JoinRequest,
+        rejoinToken: String? = null,
+    ): PartyMembership {
         val response = http.post(url) {
             contentType(ContentType.Application.Json)
+            if (rejoinToken != null) header("Authorization", "Bearer $rejoinToken")
             setBody(body)
         }
         if (!response.status.isSuccess()) throw response.toPartyException()
@@ -848,13 +941,10 @@ internal object DesktopListenTogether {
         else -> UNREACHABLE
     }
 
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray())
-        .joinToString("") { "%02x".format(it) }
-
     private const val KEY_SERVER = "listen_together_server"
     private const val KEY_CODE = "listen_together_code"
     private const val KEY_TOKEN = "listen_together_token"
+    private const val KEY_PSEUDONYM_SECRET = "listen_together_pseudonym_secret"
     private const val KEY_DEVICE = "listen_together_device"
     private const val KEY_NICKNAME = "listen_together_nickname"
     private const val KEY_ACTIVE_SERVER = "listen_together_active_server"
