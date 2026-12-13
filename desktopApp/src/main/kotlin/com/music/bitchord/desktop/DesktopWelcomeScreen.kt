@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -251,6 +252,7 @@ internal fun DesktopWelcomeScreen(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
+                val uriHandler = LocalUriHandler.current
                 val discordBg = if (DesktopTheme.isLight) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.06f)
                 val discordBorder = if (DesktopTheme.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.12f)
                 Row(
@@ -260,7 +262,7 @@ internal fun DesktopWelcomeScreen(
                         .background(discordBg)
                         .border(0.75.dp, discordBorder, CircleShape)
                         .clickable(enabled = busy == null && finishMotion.value >= 0.99f, role = Role.Button) {
-                            DesktopExternalLinks.open(DISCORD_INVITE_URL)
+                            runCatching { uriHandler.openUri(DISCORD_INVITE_URL) }
                         }
                         .testTag("welcome-discord-pill")
                         .padding(horizontal = 12.dp, vertical = 6.dp),
