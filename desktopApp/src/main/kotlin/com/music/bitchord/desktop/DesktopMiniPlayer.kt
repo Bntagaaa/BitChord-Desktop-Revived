@@ -54,6 +54,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -337,12 +338,15 @@ private fun DesktopMiniPlayerTrack(
     val focused by interaction.collectIsFocusedAsState()
     val artistInteraction = remember { MutableInteractionSource() }
     val artistHovered by artistInteraction.collectIsHoveredAsState()
+    val trackHoverInteraction = remember { MutableInteractionSource() }
+    val rawTrackHovered by trackHoverInteraction.collectIsHoveredAsState()
+    val artworkHoverInteraction = remember { MutableInteractionSource() }
+    val rawArtworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
+    val trackHovered = !hiddenBehindPlayer && rawTrackHovered
+    val artworkHovered = !hiddenBehindPlayer && rawArtworkHovered
     val foreground = DesktopForeground
     val reduceAnim by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     val animMs = if (reduceAnim) 0 else 170
-
-    var trackHovered by remember { mutableStateOf(false) }
-    var artworkHovered by remember { mutableStateOf(false) }
 
     val seek = onSeek.takeUnless { hiddenBehindPlayer || durationMs <= 0 }
     key(song.videoId, durationMs, seek != null) {
@@ -351,6 +355,12 @@ private fun DesktopMiniPlayerTrack(
         val scrubFocused by scrubInteraction.collectIsFocusedAsState()
         var scrubHovered by remember { mutableStateOf(false) }
         var scrubDragging by remember { mutableStateOf(false) }
+        LaunchedEffect(hiddenBehindPlayer) {
+            if (hiddenBehindPlayer) {
+                scrubHovered = false
+                scrubDragging = false
+            }
+        }
         val scrubActive = seek != null && (scrubHovered || scrubDragging || scrubFocused)
 
         val shown = scrub.shown(position.positionMs, durationMs)
@@ -375,7 +385,7 @@ private fun DesktopMiniPlayerTrack(
             label = "miniPlayerTrackAlpha",
         )
         val artScale by animateFloatAsState(
-            targetValue = if (!scrubActive && (artworkHovered || focused)) 1.06f else 1f,
+            targetValue = if (!scrubActive && !hiddenBehindPlayer && (artworkHovered || focused)) 1.06f else 1f,
             animationSpec = tween(if (reduceAnim) 0 else 180),
             label = "miniPlayerArtZoom",
         )
@@ -383,11 +393,7 @@ private fun DesktopMiniPlayerTrack(
         BoxWithConstraints(
             modifier
                 .height(48.dp)
-                .onPointerEvent(PointerEventType.Enter) { trackHovered = true }
-                .onPointerEvent(PointerEventType.Exit) {
-                    trackHovered = false
-                    artworkHovered = false
-                },
+                .hoverable(trackHoverInteraction, enabled = !hiddenBehindPlayer),
         ) {
             val trackWidth = maxWidth
             Column(
@@ -405,7 +411,7 @@ private fun DesktopMiniPlayerTrack(
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
-                            enabled = !scrubActive,
+                            enabled = !scrubActive && !hiddenBehindPlayer,
                             role = Role.Button,
                             onClick = onExpand,
                         )
@@ -415,9 +421,14 @@ private fun DesktopMiniPlayerTrack(
                 ) {
                     if (showArtwork) {
                         val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
-                        val videoActive = videoBetaEnabled && song.isVideo && !hiddenBehindPlayer
-                        var videoRendered by remember(song.videoId, videoActive) { mutableStateOf(false) }
-                        val videoReady = videoActive && videoRendered
+                        val videoEnabledForSong = videoBetaEnabled && song.isVideo
+                        val videoActive = videoEnabledForSong && !hiddenBehindPlayer
+                        var videoRendered by remember(song.videoId, videoEnabledForSong) { mutableStateOf(false) }
+                        var lastVideoId by remember { mutableStateOf<String?>(null) }
+                        if (videoActive) {
+                            lastVideoId = song.videoId
+                        }
+                        val videoReady = videoEnabledForSong && videoRendered
                         val videoLoading = videoActive && !videoRendered
                         val morphEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         val targetArtWidth = if (videoReady && !VideoThumbnails.square) 38.dp * (16f / 9f) else 38.dp
@@ -446,13 +457,14 @@ private fun DesktopMiniPlayerTrack(
                             animationSpec = if (reduceAnim) snap() else tween(280, easing = morphEasing),
                             label = "miniPlayerVideoBlur",
                         )
+                        val showVideoSurface = videoActive || (!hiddenBehindPlayer && videoAlpha > 0.01f && lastVideoId != null)
+                        val activeVideoId = if (videoActive) song.videoId else lastVideoId
                         Box(
                             Modifier
                                 .width(artWidth)
                                 .height(38.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .onPointerEvent(PointerEventType.Enter) { artworkHovered = true }
-                                .onPointerEvent(PointerEventType.Exit) { artworkHovered = false }
+                                .hoverable(artworkHoverInteraction, enabled = !hiddenBehindPlayer)
                                 .testTag("mini-player-artwork"),
                         ) {
                             if (coverAlpha > 0.01f) {
@@ -470,12 +482,14 @@ private fun DesktopMiniPlayerTrack(
                                         },
                                 )
                             }
-                            if (videoActive) {
+                            if (showVideoSurface && activeVideoId != null) {
                                 val videoScale = artScale * (if (videoReady) 1f else 1.04f)
                                 DesktopMusicVideoSurface(
-                                    id = song.videoId,
+                                    id = activeVideoId,
                                     fit = false,
-                                    onRendered = { videoRendered = it },
+                                    onRendered = { rendered ->
+                                        if (videoActive) videoRendered = rendered
+                                    },
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .then(if (videoBlur > 0.25.dp) Modifier.blur(videoBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
@@ -532,7 +546,7 @@ private fun DesktopMiniPlayerTrack(
                                     )
                                 }
                             }
-                            if (!scrubActive && (artworkHovered || focused)) {
+                            if (!scrubActive && !hiddenBehindPlayer && (artworkHovered || focused)) {
                                 Box(
                                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)),
                                     contentAlignment = Alignment.Center,
