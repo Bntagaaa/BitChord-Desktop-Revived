@@ -183,15 +183,16 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
                 DesktopPreferenceChunks.remove(preferences, KEY_MODULE_INDEX_URL)
             }
         }
+        publishProxyRoutes(normalized)
         return normalized
     }
 
     internal fun saveSourceConfigs(configs: List<DesktopSourceConfig>) {
         val normalized = configs.map { config ->
             if (config.kind == DesktopSourceKind.ADDON) {
-                config.copy(baseUrl = DesktopAddonClient.normalizeBase(config.baseUrl))
+                config.copy(baseUrl = DesktopAddonClient.normalizeBase(config.baseUrl), proxy = config.proxy.normalized())
             } else {
-                config
+                config.copy(proxy = config.proxy.normalized())
             }
         }
         val raw = sourceJson.encodeToString(normalized)
@@ -207,6 +208,7 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
         } else {
             DesktopPreferenceChunks.write(preferences, KEY_SOURCE_CONFIGS, raw)
         }
+        publishProxyRoutes(normalized)
     }
 
     /** The stream ceiling in force. */
