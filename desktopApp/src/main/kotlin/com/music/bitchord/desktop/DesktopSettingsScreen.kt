@@ -303,6 +303,7 @@ internal fun DesktopSettingsScreen(
     }
 
     sections.section(DOWNLOADS) {
+        val downloadLikedSongs by DesktopDownloadSettings.downloadLikedSongs.collectAsState()
         choice(
             DOWNLOAD_QUALITY.title,
             downloadOptions[downloadQuality] ?: downloadQuality,
@@ -311,6 +312,13 @@ internal fun DesktopSettingsScreen(
         ) {
             onOpenPage(DOWNLOAD_QUALITY)
         }
+        toggle(
+            DesktopStrings["download_liked_songs", "Download liked songs"],
+            DesktopStrings["download_liked_songs_subtitle", "Downloads your Liked Music and every song you like from now on"],
+            downloadLikedSongs,
+            DesktopDownloadSettings::setDownloadLikedSongs,
+            icon = DesktopIcons.Player.Like,
+        )
     }
 
     sections.section(PLAYBACK) {

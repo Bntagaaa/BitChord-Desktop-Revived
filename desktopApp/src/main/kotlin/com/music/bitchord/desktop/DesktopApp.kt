@@ -704,6 +704,9 @@ internal fun BitChordDesktopApp(
     var localScanJob by remember { mutableStateOf<Job?>(null) }
     val downloadQueue by DesktopDownloadQueue.active.collectAsState()
     val downloadInProgress = downloadQueue.keys
+    val downloadLikedSongs by DesktopDownloadSettings.downloadLikedSongs.collectAsState()
+    var likedDownloadSyncJob by remember { mutableStateOf<Job?>(null) }
+    var wasDownloadLikedSongs by remember { mutableStateOf<Boolean?>(null) }
     var playlists by remember { mutableStateOf(emptyList<DesktopPlaylist>()) }
     var localLibraryReady by remember { mutableStateOf(false) }
     val localLibrary = remember {
@@ -1293,6 +1296,9 @@ internal fun BitChordDesktopApp(
         }
     }
     startSong = ::playSong
+    // Forward-declared hook invoked from rate() before rememberPlaylistDownload() is defined.
+    var syncLikedAfterRate: (Song, LikeStatus) -> Unit = { _, _ -> }
+    fun onSongLiked(song: Song, status: LikeStatus) = syncLikedAfterRate(song, status)
 
     /** Applies a rating locally and carries it to the account. */
     fun rate(song: Song, status: LikeStatus) {
@@ -1305,6 +1311,7 @@ internal fun BitChordDesktopApp(
         }
         persistence.saveLikedIds(likedIds)
         persistence.saveDislikedIds(dislikedIds)
+        onSongLiked(song, status)
         scope.launch {
             DesktopSearchClient.rate(song.videoId, status)
                 .onFailure { DesktopTrackLog.log("youtube: rating ${song.videoId} failed: ${it.message}") }
@@ -1667,9 +1674,57 @@ internal fun BitChordDesktopApp(
      * from the new records alone.
      */
     fun removePlaylistDownload(record: DesktopPlaylistDownload) {
+        if (record.id == YtMusicRepository.LIKED_MUSIC || record.id == "LM") {
+            DesktopDownloadSettings.setDownloadLikedSongs(false)
+        }
         DesktopPlaylistDownloads.forget(record.id)
         stalePlaylistDownloads = stalePlaylistDownloads - record.id
         DesktopTrackLog.log("removed offline playlist record '${record.title}' (audio files retained)")
+    }
+
+    syncLikedAfterRate = { song, status ->
+        if (status == LikeStatus.LIKE && DesktopDownloadSettings.downloadLikedSongs.value && youtubeSignedIn) {
+            val existing = DesktopPlaylistDownloads.recordOf(YtMusicRepository.LIKED_MUSIC)
+            DesktopLikedDownloadsSync.mergeLikedSong(
+                song = song,
+                existing = existing,
+                title = DesktopStrings["auto_liked", DesktopLikedDownloadsSync.LIKED_PLAYLIST_TITLE],
+            )?.let { merged ->
+                rememberPlaylistDownload(merged)
+            }
+            likedDownloadSyncJob?.cancel()
+            likedDownloadSyncJob = scope.launch {
+                delay(DesktopLikedDownloadsSync.LIKED_SETTLE_DELAY_MS)
+                if (!DesktopDownloadSettings.downloadLikedSongs.value || !youtubeSignedIn) return@launch
+                DesktopLikedDownloadsSync.fetchLikedCollection(
+                    newestPageOnly = true,
+                    title = DesktopStrings["auto_liked", DesktopLikedDownloadsSync.LIKED_PLAYLIST_TITLE],
+                ).onSuccess { listing ->
+                    rememberPlaylistDownload(listing)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(downloadLikedSongs, youtubeSignedIn, activeAccountId, localLibraryReady) {
+        val prev = wasDownloadLikedSongs
+        wasDownloadLikedSongs = downloadLikedSongs
+        if (!downloadLikedSongs || !youtubeSignedIn || !localLibraryReady) {
+            if (!downloadLikedSongs) likedDownloadSyncJob?.cancel()
+            return@LaunchedEffect
+        }
+        val turnedOn = prev == false
+        val missingRecord = DesktopPlaylistDownloads.recordOf(YtMusicRepository.LIKED_MUSIC) == null
+        if (turnedOn || missingRecord) {
+            DesktopLikedDownloadsSync.fetchLikedCollection(
+                newestPageOnly = false,
+                title = DesktopStrings["auto_liked", DesktopLikedDownloadsSync.LIKED_PLAYLIST_TITLE],
+            ).onSuccess { listing ->
+                rememberPlaylistDownload(listing)
+            }.onFailure {
+                DesktopTrackLog.log("liked songs sync failed: ${it.message}")
+            }
+        }
     }
 
     /** Keeps a station queued ahead of whatever is playing. */
