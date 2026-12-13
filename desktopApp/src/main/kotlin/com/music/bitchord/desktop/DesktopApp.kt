@@ -6885,6 +6885,26 @@ internal fun DesktopToolbarButton(
     }
 }
 
+internal val LocalDesktopSidebarFloating = compositionLocalOf { false }
+
+internal enum class DesktopSidebarSurfaceMode {
+    TRANSPARENT,
+    FLOATING_GLASS,
+    LIQUID_GLASS,
+    SOLID,
+}
+
+internal fun resolveDesktopSidebarSurfaceMode(
+    floating: Boolean,
+    transparentSidebar: Boolean,
+    liquidGlassAvailable: Boolean,
+): DesktopSidebarSurfaceMode = when {
+    floating -> DesktopSidebarSurfaceMode.FLOATING_GLASS
+    transparentSidebar -> DesktopSidebarSurfaceMode.TRANSPARENT
+    liquidGlassAvailable -> DesktopSidebarSurfaceMode.LIQUID_GLASS
+    else -> DesktopSidebarSurfaceMode.SOLID
+}
+
 @Composable
 private fun DesktopSidebar(
     collapsed: Boolean,
@@ -6933,29 +6953,39 @@ private fun DesktopSidebar(
         DesktopTheme.palette.sidebarSurface
     }
     // Docked Apple Music macOS sidebar with Liquid Glass blur, or transparent for OS shell blur extensions.
+    // The narrow-window floating drawer always uses blurred glass rather than transparent pass-through.
+    val floating = LocalDesktopSidebarFloating.current
     val linuxImmersive = LocalDesktopLinuxImmersive.current
     val transparentSidebarPref by DesktopAppearanceSettings.transparentSidebar.collectAsState()
     val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
     val transparentSidebar = transparentSidebarPref && !(DesktopPlatform.isLinux && useSystemTitleBar)
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
-    val useLiquidGlass = !transparentSidebar &&
-        liquidGlassEnabled &&
+    val liquidGlassAvailable = liquidGlassEnabled &&
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
-    val sidebarSurface = when {
-        transparentSidebar -> Modifier.background(Color.Transparent)
-        useLiquidGlass -> Modifier.desktopLiquidGlass(
-            shape = RectangleShape,
-            area = DesktopBlurArea.APP_CHROME,
-            blurRadiusDp = 18f,
-            surfaceOpacity = if (DesktopTheme.isDark) 0.58f else 0.72f,
-            useLens = false,
-            highlight = null,
-            shadow = null,
-            fallbackColor = sidebarColor,
-        )
-        else -> Modifier.background(sidebarColor)
+    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, transparentSidebar, liquidGlassAvailable)
+    val sidebarSurface = when (surfaceMode) {
+        DesktopSidebarSurfaceMode.TRANSPARENT -> Modifier.background(Color.Transparent)
+        DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
+        DesktopSidebarSurfaceMode.FLOATING_GLASS,
+        DesktopSidebarSurfaceMode.LIQUID_GLASS -> {
+            val base = if (surfaceMode == DesktopSidebarSurfaceMode.FLOATING_GLASS) {
+                Modifier.background(DesktopBackground)
+            } else {
+                Modifier
+            }
+            base.desktopLiquidGlass(
+                shape = RectangleShape,
+                area = DesktopBlurArea.APP_CHROME,
+                blurRadiusDp = 18f,
+                surfaceOpacity = if (DesktopTheme.isDark) 0.58f else 0.72f,
+                useLens = false,
+                highlight = null,
+                shadow = null,
+                fallbackColor = sidebarColor,
+            )
+        }
     }
     Box(
         Modifier
@@ -8045,11 +8075,13 @@ internal fun DesktopFrame(
                                         .shadow(elevation = 18.dp, shape = drawerShape)
                                         .clip(drawerShape),
                                 ) {
-                                    sidebar(
-                                        false,
-                                        { onSidebarDrawerOpenChange(false) },
-                                        { onSidebarDrawerOpenChange(false) },
-                                    )
+                                    CompositionLocalProvider(LocalDesktopSidebarFloating provides true) {
+                                        sidebar(
+                                            false,
+                                            { onSidebarDrawerOpenChange(false) },
+                                            { onSidebarDrawerOpenChange(false) },
+                                        )
+                                    }
                                 }
                             }
                         }

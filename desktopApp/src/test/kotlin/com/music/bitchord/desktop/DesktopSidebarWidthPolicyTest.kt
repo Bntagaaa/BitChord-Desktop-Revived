@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -26,5 +27,37 @@ class DesktopSidebarWidthPolicyTest {
         assertFalse(DesktopSidebarWidthPolicy.isDrawerVisible(800f, false))
         assertTrue(DesktopSidebarWidthPolicy.isDrawerVisible(800f, true))
         assertFalse(DesktopSidebarWidthPolicy.isDrawerVisible(1200f, true))
+    }
+
+    @Test
+    fun `floating drawer always resolves to blurred glass even when transparent sidebar is enabled`() {
+        for (transparent in listOf(false, true)) {
+            for (liquidGlass in listOf(false, true)) {
+                assertEquals(
+                    DesktopSidebarSurfaceMode.FLOATING_GLASS,
+                    resolveDesktopSidebarSurfaceMode(
+                        floating = true,
+                        transparentSidebar = transparent,
+                        liquidGlassAvailable = liquidGlass,
+                    ),
+                )
+            }
+        }
+        assertEquals(
+            DesktopSidebarSurfaceMode.TRANSPARENT,
+            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = true, liquidGlassAvailable = true),
+        )
+        assertEquals(
+            DesktopSidebarSurfaceMode.TRANSPARENT,
+            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = true, liquidGlassAvailable = false),
+        )
+        assertEquals(
+            DesktopSidebarSurfaceMode.LIQUID_GLASS,
+            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = false, liquidGlassAvailable = true),
+        )
+        assertEquals(
+            DesktopSidebarSurfaceMode.SOLID,
+            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = false, liquidGlassAvailable = false),
+        )
     }
 }
