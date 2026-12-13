@@ -6,8 +6,14 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -105,7 +111,7 @@ import bitchord.desktopapp.generated.resources.player_transport_pause
 import bitchord.desktopapp.generated.resources.player_transport_play
 import bitchord.desktopapp.generated.resources.player_transport_previous
 import bitchord.desktopapp.generated.resources.bin_volume_off
-import com.music.bitchord.ui.components.trackArtSize
+import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.player.rememberPlayerScrub
@@ -409,31 +415,120 @@ private fun DesktopMiniPlayerTrack(
                 ) {
                     if (showArtwork) {
                         val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
+                        val videoActive = videoBetaEnabled && song.isVideo && !hiddenBehindPlayer
+                        var videoRendered by remember(song.videoId, videoActive) { mutableStateOf(false) }
+                        val videoReady = videoActive && videoRendered
+                        val videoLoading = videoActive && !videoRendered
+                        val morphEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                        val targetArtWidth = if (videoReady && !VideoThumbnails.square) 38.dp * (16f / 9f) else 38.dp
+                        val artWidth by animateDpAsState(
+                            targetValue = targetArtWidth,
+                            animationSpec = if (reduceAnim) snap() else tween(420, easing = morphEasing),
+                            label = "miniPlayerArtWidth",
+                        )
+                        val coverAlpha by animateFloatAsState(
+                            targetValue = if (videoReady) 0f else 1f,
+                            animationSpec = if (reduceAnim) snap() else tween(360, easing = morphEasing),
+                            label = "miniPlayerCoverAlpha",
+                        )
+                        val videoAlpha by animateFloatAsState(
+                            targetValue = if (videoReady) 1f else 0f,
+                            animationSpec = if (reduceAnim) snap() else tween(360, easing = morphEasing),
+                            label = "miniPlayerVideoAlpha",
+                        )
+                        val coverBlur by animateDpAsState(
+                            targetValue = if (videoLoading || videoReady) 6.dp else 0.dp,
+                            animationSpec = if (reduceAnim) snap() else tween(280, easing = morphEasing),
+                            label = "miniPlayerCoverBlur",
+                        )
+                        val videoBlur by animateDpAsState(
+                            targetValue = if (videoReady) 0.dp else 6.dp,
+                            animationSpec = if (reduceAnim) snap() else tween(280, easing = morphEasing),
+                            label = "miniPlayerVideoBlur",
+                        )
                         Box(
                             Modifier
-                                .trackArtSize(38.dp, song.isVideo)
+                                .width(artWidth)
+                                .height(38.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .onPointerEvent(PointerEventType.Enter) { artworkHovered = true }
                                 .onPointerEvent(PointerEventType.Exit) { artworkHovered = false }
                                 .testTag("mini-player-artwork"),
                         ) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        scaleX = artScale
-                                        scaleY = artScale
-                                    },
+                            if (coverAlpha > 0.01f) {
+                                val coverScale = artScale * (if (videoReady) 1.04f else 1f)
+                                DesktopAutoMixArtwork(
+                                    song,
+                                    ROW_ART_PX,
+                                    Modifier
+                                        .fillMaxSize()
+                                        .then(if (coverBlur > 0.25.dp) Modifier.blur(coverBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                        .graphicsLayer {
+                                            alpha = coverAlpha
+                                            scaleX = coverScale
+                                            scaleY = coverScale
+                                        },
+                                )
+                            }
+                            if (videoActive) {
+                                val videoScale = artScale * (if (videoReady) 1f else 1.04f)
+                                DesktopMusicVideoSurface(
+                                    id = song.videoId,
+                                    fit = false,
+                                    onRendered = { videoRendered = it },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(if (videoBlur > 0.25.dp) Modifier.blur(videoBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                        .graphicsLayer {
+                                            alpha = if (videoLoading) 0.01f else videoAlpha
+                                            scaleX = videoScale
+                                            scaleY = videoScale
+                                        }
+                                        .testTag("mini-player-video"),
+                                    showFailure = false,
+                                    compact = true,
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = videoLoading,
+                                enter = if (reduceAnim) fadeIn(snap()) else fadeIn(tween(180)),
+                                exit = if (reduceAnim) fadeOut(snap()) else fadeOut(tween(180)),
+                                modifier = Modifier.fillMaxSize(),
                             ) {
-                                DesktopAutoMixArtwork(song, ROW_ART_PX, Modifier.fillMaxSize())
-                                if (videoBetaEnabled && song.isVideo && !hiddenBehindPlayer) {
-                                    DesktopMusicVideoSurface(
-                                        id = song.videoId,
-                                        fit = false,
-                                        onRendered = {},
-                                        modifier = Modifier.fillMaxSize().testTag("mini-player-video"),
-                                        showFailure = false,
-                                        compact = true,
+                                val shimmerTransition = rememberInfiniteTransition(label = "miniPlayerVideoShimmer")
+                                val shimmerPhase by shimmerTransition.animateFloat(
+                                    initialValue = -1f,
+                                    targetValue = 2f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1200, easing = LinearEasing),
+                                        repeatMode = RepeatMode.Restart,
+                                    ),
+                                    label = "miniPlayerVideoShimmerPhase",
+                                )
+                                Box(
+                                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!reduceAnim) {
+                                        Canvas(Modifier.fillMaxSize()) {
+                                            val startX = size.width * shimmerPhase
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    colors = listOf(
+                                                        Color.Transparent,
+                                                        Color.White.copy(alpha = 0.24f),
+                                                        Color.Transparent,
+                                                    ),
+                                                    startX = startX - size.width * 0.6f,
+                                                    endX = startX + size.width * 0.6f,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    CircularProgressIndicator(
+                                        Modifier.size(14.dp),
+                                        color = Color.White,
+                                        strokeWidth = 1.8.dp,
                                     )
                                 }
                             }
