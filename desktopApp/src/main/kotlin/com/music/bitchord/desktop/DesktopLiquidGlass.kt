@@ -50,6 +50,7 @@ internal fun Modifier.desktopLiquidGlass(
     fallbackColor: Color = DesktopBarGlass,
     frostedFallbackAlpha: Float = 0.55f,
     frostedBlurRadiusDp: Float = 30f,
+    backdropScrim: Color = Color.Transparent,
     highlight: (() -> Highlight?)? = {
         val isDark = DesktopTheme.isDark
         Highlight(
@@ -84,6 +85,7 @@ internal fun Modifier.desktopLiquidGlass(
                 tintAlpha = frostedFallbackAlpha,
                 allowBlur = true,
                 blurRadius = frostedBlurRadiusDp.dp,
+                scrim = backdropScrim,
             )
             .then(if (highlight != null) Modifier.border(0.5.dp, DesktopBarEdge, shape) else Modifier)
     }
@@ -114,6 +116,9 @@ internal fun Modifier.desktopLiquidGlass(
         highlight = highlight,
         shadow = shadow,
         onDrawSurface = {
+            if (backdropScrim.alpha > 0f) {
+                drawRect(color = backdropScrim, size = size)
+            }
             drawRect(color = surfaceTintColor.copy(alpha = surfaceOpacity), size = size)
         },
         backdropScale = LIQUID_RESOLUTION_SCALE,
