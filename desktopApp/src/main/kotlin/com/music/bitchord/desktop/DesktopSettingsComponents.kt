@@ -83,17 +83,33 @@ internal val LocalDesktopSettingsBack = staticCompositionLocalOf<(() -> Unit)?> 
 @Composable
 internal fun DesktopSettingsPageTitle(title: String) {
     val onBack = LocalDesktopSettingsBack.current
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
+    val (extraStart, extraEnd) = LocalDesktopSettingsTitleInsets.current
     Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (linuxHeaderActive) Modifier.heightIn(min = linuxImmersive.titleBarHeight) else Modifier)
+            .padding(
+                start = extraStart,
+                end = extraEnd,
+                top = if (linuxHeaderActive) 0.dp else 14.dp,
+                bottom = if (linuxHeaderActive) 6.dp else 14.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(if (linuxHeaderActive) 34.dp else 40.dp)
+                    .registerTitleBarInteractive("settings_back"),
+            ) {
                 Icon(
                     DesktopIcons.Navigation.ArrowBack,
                     contentDescription = DesktopStrings["back", "Back"],
                     tint = DesktopForeground,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(if (linuxHeaderActive) 20.dp else 22.dp),
                 )
             }
         }
@@ -101,9 +117,9 @@ internal fun DesktopSettingsPageTitle(title: String) {
             title,
             color = DesktopForeground,
             style = MaterialTheme.typography.displayLarge.copy(
-                fontSize = 34.sp,
-                lineHeight = 40.sp,
-                fontWeight = FontWeight.W800,
+                fontSize = if (linuxHeaderActive) 24.sp else 34.sp,
+                lineHeight = if (linuxHeaderActive) 30.sp else 40.sp,
+                fontWeight = if (linuxHeaderActive) FontWeight.Bold else FontWeight.W800,
                 letterSpacing = if (DesktopFontSettings.mode == DesktopFontMode.DEFAULT) (-0.5).sp else (-0.8).sp,
             ),
             modifier = Modifier.padding(start = 4.dp).semantics { heading() },

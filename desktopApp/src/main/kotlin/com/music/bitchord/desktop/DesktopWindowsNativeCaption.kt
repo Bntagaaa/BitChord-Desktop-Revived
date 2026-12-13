@@ -60,8 +60,9 @@ internal object DesktopWindowsCaptionMetrics {
         isWindows: Boolean,
         isFullscreen: Boolean,
         isNativeCaptionAttached: Boolean = true,
+        useSystemTitleBar: Boolean = false,
     ): Boolean =
-        isWindows && !isFullscreen && isNativeCaptionAttached
+        isWindows && !isFullscreen && isNativeCaptionAttached && !useSystemTitleBar
 
     fun integratedTitleBarHeight(uiScalePercent: Int = 100): Dp =
         INTEGRATED_TITLE_BAR_HEIGHT * (100f / uiScalePercent.coerceAtLeast(1))
@@ -71,8 +72,9 @@ internal object DesktopWindowsCaptionMetrics {
         isFullscreen: Boolean,
         uiScalePercent: Int = 100,
         isNativeCaptionAttached: Boolean = true,
+        useSystemTitleBar: Boolean = false,
     ): Dp =
-        if (isIntegratedTitleBarActive(isWindows, isFullscreen, isNativeCaptionAttached)) {
+        if (isIntegratedTitleBarActive(isWindows, isFullscreen, isNativeCaptionAttached, useSystemTitleBar)) {
             TOTAL_WIDTH * (100f / uiScalePercent.coerceAtLeast(1))
         } else {
             0.dp

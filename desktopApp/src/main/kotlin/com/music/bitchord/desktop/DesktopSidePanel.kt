@@ -98,12 +98,21 @@ internal fun DesktopSidePanelColumn(
                         ),
                     ) {
                         // Keep the existing panel geometry independent from its background material.
+                        val linuxImmersive = LocalDesktopLinuxImmersive.current
+                        val headerHeight = if (linuxImmersive.active) linuxImmersive.titleBarHeight else HEADER_HEIGHT
                         Column(Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(HEADER_HEIGHT)
-                                    .padding(start = 18.dp, end = 8.dp),
+                                    .height(headerHeight)
+                                    .padding(
+                                        start = 18.dp,
+                                        end = if (linuxImmersive.active && linuxImmersive.trailingInset > 0.dp) {
+                                            linuxImmersive.trailingInset
+                                        } else {
+                                            8.dp
+                                        },
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -117,7 +126,11 @@ internal fun DesktopSidePanelColumn(
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f),
                                 )
-                                DesktopToolbarButton(onClick = onClose, size = 28.dp) {
+                                DesktopToolbarButton(
+                                    onClick = onClose,
+                                    size = 28.dp,
+                                    modifier = Modifier.registerTitleBarInteractive("side_panel_close"),
+                                ) {
                                     Icon(
                                         DesktopIcons.Actions.Close,
                                         DesktopStrings["close", "Close"],

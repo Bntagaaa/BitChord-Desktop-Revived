@@ -65,36 +65,44 @@ internal fun DesktopShelfBrowsePage(
     val shelfItems = (state as? UiState.Success)?.data.orEmpty()
         .flatMap(HomeShelf::items)
         .distinctBy { it.browseId ?: it.videoId ?: "${it.title}\n${it.subtitle}" }
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val columns = desktopShelfCardCount(maxWidth)
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
-            contentPadding = PaddingValues(
-                start = DESKTOP_PAGE_GUTTER,
-                top = 20.dp,
-                end = DESKTOP_PAGE_GUTTER,
-                bottom = contentPadding.calculateBottomPadding() + 30.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "browse-title") {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(bottom = 4.dp),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Column(modifier.fillMaxSize()) {
+        if (linuxHeaderActive) {
+            DesktopImmersivePageHeader(title = title)
         }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val columns = desktopShelfCardCount(maxWidth)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = gridState,
+                modifier = Modifier.fillMaxSize().desktopTopScrollFade(gridState),
+                contentPadding = PaddingValues(
+                    start = DESKTOP_PAGE_GUTTER,
+                    top = if (linuxHeaderActive) 8.dp else 20.dp,
+                    end = DESKTOP_PAGE_GUTTER,
+                    bottom = contentPadding.calculateBottomPadding() + 30.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                if (!linuxHeaderActive) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "browse-title") {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.5).sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
 
         when (state) {
             is UiState.Loading -> item(span = { GridItemSpan(maxLineSpan) }, key = "browse-loading") {
@@ -144,8 +152,9 @@ internal fun DesktopShelfBrowsePage(
                     }
                 }
             }
+                }
+            }
         }
-    }
     }
 }
 

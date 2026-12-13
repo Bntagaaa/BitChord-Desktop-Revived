@@ -13,6 +13,13 @@ class DesktopWindowsCaptionMetricsTest {
         assertFalse(DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(isWindows = true, isFullscreen = true))
         assertFalse(DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(isWindows = false, isFullscreen = false))
         assertFalse(DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(isWindows = false, isFullscreen = true))
+        assertFalse(
+            DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(
+                isWindows = true,
+                isFullscreen = false,
+                useSystemTitleBar = true,
+            ),
+        )
     }
 
     @Test
@@ -29,6 +36,14 @@ class DesktopWindowsCaptionMetricsTest {
         assertEquals(172.5.dp, DesktopWindowsCaptionMetrics.captionInsetEnd(isWindows = true, isFullscreen = false, uiScalePercent = 80))
         assertEquals(0.dp, DesktopWindowsCaptionMetrics.captionInsetEnd(isWindows = true, isFullscreen = true))
         assertEquals(0.dp, DesktopWindowsCaptionMetrics.captionInsetEnd(isWindows = false, isFullscreen = false))
+        assertEquals(
+            0.dp,
+            DesktopWindowsCaptionMetrics.captionInsetEnd(
+                isWindows = true,
+                isFullscreen = false,
+                useSystemTitleBar = true,
+            ),
+        )
     }
 
     @Test

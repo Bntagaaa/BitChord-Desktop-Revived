@@ -484,6 +484,7 @@ fun MoodGenrePlaylistsScreen(
     onRetry: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
 ) {
     val compactHeadings = LocalDesktopCompactHeadings.current
     val gutter = if (compactHeadings) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
@@ -493,15 +494,17 @@ fun MoodGenrePlaylistsScreen(
         modifier = modifier.fillMaxSize()
             .then(if (compactHeadings) Modifier.desktopTopScrollFade(listState) else Modifier),
     ) {
-        item {
-            Text(
-                text = title,
-                style = if (compactHeadings) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = gutter, vertical = 8.dp),
-            )
+        if (showTitle) {
+            item {
+                Text(
+                    text = title,
+                    style = if (compactHeadings) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = gutter, vertical = 8.dp),
+                )
+            }
         }
         when (state) {
             UiState.Loading -> feedSkeleton()

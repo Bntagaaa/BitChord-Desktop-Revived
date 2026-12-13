@@ -87,26 +87,35 @@ internal fun DesktopReplayPage(
     contentPadding: PaddingValues,
 ) {
     val replayListState = rememberLazyListState()
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     // The mesh behind this page is painted by the frame, so the chrome is tinted by it too.
-    Box(Modifier.fillMaxSize().background(DesktopTheme.palette.replaySurface)) {
+    Column(Modifier.fillMaxSize().background(DesktopTheme.palette.replaySurface)) {
+        if (linuxHeaderActive) {
+            DesktopImmersivePageHeader(title = DesktopStrings["replay", "Replay"])
+        }
         LazyColumn(
             state = replayListState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(replayListState),
+            modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(replayListState),
             contentPadding = contentPadding,
         ) {
             item("heading") {
                 // No arrow of its own: the top bar's back is the way out, as the gesture is on
                 // Android.
-                Spacer(Modifier.height(8.dp))
+                if (!linuxHeaderActive) Spacer(Modifier.height(8.dp))
                 Column {
                     Column(Modifier.padding(horizontal = GUTTER)) {
-                        Spacer(Modifier.height(20.dp))
-                        Text(
-                            DesktopStrings["replay", "Replay"],
-                            style = MaterialTheme.typography.displayMedium,
-                            fontWeight = FontWeight.W800,
-                            color = DesktopForeground,
-                        )
+                        if (!linuxHeaderActive) {
+                            Spacer(Modifier.height(20.dp))
+                            Text(
+                                DesktopStrings["replay", "Replay"],
+                                style = MaterialTheme.typography.displayMedium,
+                                fontWeight = FontWeight.W800,
+                                color = DesktopForeground,
+                            )
+                        } else {
+                            Spacer(Modifier.height(4.dp))
+                        }
                         Text(
                             summary.label.ifBlank { period.chip },
                             style = MaterialTheme.typography.titleMedium,
