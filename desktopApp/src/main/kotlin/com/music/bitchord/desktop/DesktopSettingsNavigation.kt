@@ -107,7 +107,7 @@ private val bottomCategories = listOf(
     Category(DesktopSettingsPage.PLAYBACK, DesktopIcons.Player.PlayCircle),
     Category(DesktopSettingsPage.CONTENT_PREFERENCES, DesktopIcons.Player.MusicVideo),
     Category(DesktopSettingsPage.APPEARANCE, DesktopIcons.Settings.Appearance),
-    Category(DesktopSettingsPage.PERFORMANCE, BitChordIcons.Performance),
+    Category(DesktopSettingsPage.PERFORMANCE, DesktopIcons.Settings.Performance),
     Category(DesktopSettingsPage.LOCAL_MUSIC, DesktopIcons.Status.LibraryMusic),
     Category(DesktopSettingsPage.STORAGE, DesktopIcons.Settings.Storage),
     Category(DesktopSettingsPage.BACKUP_RESTORE, DesktopIcons.Settings.Cached),
