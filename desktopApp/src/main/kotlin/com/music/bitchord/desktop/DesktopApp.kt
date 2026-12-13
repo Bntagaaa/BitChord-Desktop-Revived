@@ -711,6 +711,9 @@ internal fun BitChordDesktopApp(
     var localScanJob by remember { mutableStateOf<Job?>(null) }
     val downloadQueue by DesktopDownloadQueue.active.collectAsState()
     val downloadInProgress = downloadQueue.keys
+    val downloadLikedSongs by DesktopDownloadSettings.downloadLikedSongs.collectAsState()
+    var likedDownloadSyncJob by remember { mutableStateOf<Job?>(null) }
+    var wasDownloadLikedSongs by remember { mutableStateOf<Boolean?>(null) }
     var playlists by remember { mutableStateOf(emptyList<DesktopPlaylist>()) }
     var localLibraryReady by remember { mutableStateOf(false) }
     val localLibrary = remember {
@@ -1300,6 +1303,9 @@ internal fun BitChordDesktopApp(
         }
     }
     startSong = ::playSong
+    // Forward-declared hook invoked from rate() before rememberPlaylistDownload() is defined.
+    var syncLikedAfterRate: (Song, LikeStatus) -> Unit = { _, _ -> }
+    fun onSongLiked(song: Song, status: LikeStatus) = syncLikedAfterRate(song, status)
 
     /** Applies a rating locally and carries it to the account. */
     fun rate(song: Song, status: LikeStatus) {
@@ -1312,6 +1318,7 @@ internal fun BitChordDesktopApp(
         }
         persistence.saveLikedIds(likedIds)
         persistence.saveDislikedIds(dislikedIds)
+        onSongLiked(song, status)
         scope.launch {
             DesktopSearchClient.rate(song.videoId, status)
                 .onFailure { DesktopTrackLog.log("youtube: rating ${song.videoId} failed: ${it.message}") }
@@ -1674,9 +1681,57 @@ internal fun BitChordDesktopApp(
      * from the new records alone.
      */
     fun removePlaylistDownload(record: DesktopPlaylistDownload) {
+        if (record.id == YtMusicRepository.LIKED_MUSIC || record.id == "LM") {
+            DesktopDownloadSettings.setDownloadLikedSongs(false)
+        }
         DesktopPlaylistDownloads.forget(record.id)
         stalePlaylistDownloads = stalePlaylistDownloads - record.id
         DesktopTrackLog.log("removed offline playlist record '${record.title}' (audio files retained)")
+    }
+
+    syncLikedAfterRate = { song, status ->
+        if (status == LikeStatus.LIKE && DesktopDownloadSettings.downloadLikedSongs.value && youtubeSignedIn) {
+            val existing = DesktopPlaylistDownloads.recordOf(YtMusicRepository.LIKED_MUSIC)
+            DesktopLikedDownloadsSync.mergeLikedSong(
+                song = song,
+                existing = existing,
+                title = DesktopStrings["auto_liked", DesktopLikedDownloadsSync.LIKED_PLAYLIST_TITLE],
+            )?.let { merged ->
+                rememberPlaylistDownload(merged)
+            }
+            likedDownloadSyncJob?.cancel()
+            likedDownloadSyncJob = scope.launch {
+                delay(DesktopLikedDownloadsSync.LIKED_SETTLE_DELAY_MS)
+                if (!DesktopDownloadSettings.downloadLikedSongs.value || !youtubeSignedIn) return@launch
+                DesktopLikedDownloadsSync.fetchLikedCollection(
+                    newestPageOnly = true,
+                    title = DesktopStrings["auto_liked", DesktopLikedDownloadsSync.LIKED_PLAYLIST_TITLE],
+                ).onSuccess { listing ->
+                    rememberPlaylistDownload(listing)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(downloadLikedSongs, youtubeSignedIn, activeAccountId, localLibraryReady) {
+        val prev = wasDownloadLikedSongs
+        wasDownloadLikedSongs = downloadLikedSongs
+        if (!downloadLikedSongs || !youtubeSignedIn || !localLibraryReady) {
+            if (!downloadLikedSongs) likedDownloadSyncJob?.cancel()
+            return@LaunchedEffect
+        }
+        val turnedOn = prev == false
+        val missingRecord = DesktopPlaylistDownloads.recordOf(YtMusicRepository.LIKED_MUSIC) == null
+        if (turnedOn || missingRecord) {
+            DesktopLikedDownloadsSync.fetchLikedCollection(
+                newestPageOnly = false,
+                title = DesktopStrings["auto_liked", DesktopLikedDownloadsSync.LIKED_PLAYLIST_TITLE],
+            ).onSuccess { listing ->
+                rememberPlaylistDownload(listing)
+            }.onFailure {
+                DesktopTrackLog.log("liked songs sync failed: ${it.message}")
+            }
+        }
     }
 
     /** Keeps a station queued ahead of whatever is playing. */
@@ -2275,10 +2330,14 @@ internal fun BitChordDesktopApp(
     }
     LaunchedEffect(Unit) {
         while (currentCoroutineContext().isActive) {
-            delay(1_000L)
+            val remaining = DesktopSleepTimer.remainingMs()
+            delay(if (remaining != null && remaining <= DesktopSleepTimer.FADE_OUT_DURATION_MS) 200L else 1_000L)
             if (DesktopSleepTimer.isExpired()) {
+                playbackEngine.setSleepFadeMultiplier(1f)
                 DesktopSleepTimer.cancel()
                 playbackEngine.pause()
+            } else {
+                playbackEngine.setSleepFadeMultiplier(DesktopSleepTimer.currentFadeMultiplier())
             }
         }
     }
@@ -3792,17 +3851,25 @@ internal fun BitChordDesktopApp(
             mediaVersionSwitching = true
             try {
                 val resolved = withContext(Dispatchers.IO) {
-                    if (original.isVideo) YtMusicRepository.resolveAudio(original)
-                    else YtMusicRepository.resolveVideo(original)
+                    if (original.isVideo) {
+                        resolveAudioTrackForVideo(original)
+                    } else {
+                        YtMusicRepository.resolveVideo(original)
+                    }
                 }
                 if (liveQueue.index != slot || liveQueue.current !== original ||
                     activeAccountId != account || !DesktopVideoBeta.enabled.value || DesktopListenTogether.state.value.inParty) return@launch
                 if (resolved == null || resolved.isVideo == original.isVideo) {
-                    DesktopPlayerHost.showMessage("No matching version found")
+                    if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
-                val updated = liveQueue.withMediaVersion(original, resolved) ?: run {
-                    DesktopPlayerHost.showMessage("No matching version found")
+                val merged = if (original.isVideo && !resolved.isVideo) {
+                    resolved.asMusicOnlyOf(original).copy(isVideoOrigin = true)
+                } else {
+                    resolved
+                }
+                val updated = liveQueue.withMediaVersion(original, merged) ?: run {
+                    if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
                 val replacement = updated.current ?: return@launch
@@ -3855,14 +3922,12 @@ internal fun BitChordDesktopApp(
             shouldAutoPreferMusicAudio(it, DesktopContentPreferences.preferMusicOnly, manualVideoKeys)
         } ?: return@LaunchedEffect
         val expectedAccount = activeAccountId
-        val converted = withContext(Dispatchers.IO) { runCatching { YtMusicRepository.resolveAudio(next) }.getOrNull() }
+        val converted = withContext(Dispatchers.IO) { resolveAudioTrackForVideo(next) }
             ?.takeUnless { it.isVideo } ?: return@LaunchedEffect
         if (!DesktopContentPreferences.preferMusicOnly || expectedAccount != activeAccountId ||
             liveQueue.songs.getOrNull(nextIndex) !== next || liveQueue.index >= nextIndex) return@LaunchedEffect
         liveQueue = liveQueue.copy(songs = liveQueue.songs.toMutableList().also { rows ->
-            rows[nextIndex] = converted.copy(queueEntryId = next.queueEntryId, queueTier = next.queueTier,
-                radioName = next.radioName, playbackSource = next.playbackSource,
-                playbackSourceType = next.playbackSourceType, playbackSourceId = next.playbackSourceId)
+            rows[nextIndex] = converted.asMusicOnlyOf(next)
         })
         saveQueue()
     }

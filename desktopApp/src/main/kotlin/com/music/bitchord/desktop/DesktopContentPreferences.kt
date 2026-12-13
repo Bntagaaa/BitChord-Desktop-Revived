@@ -1,12 +1,19 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Desktop-port of mobile's six Content Preferences options.
@@ -55,10 +62,84 @@ internal fun shouldAutoPreferMusicAudio(
     return key !in manualVideoKeys
 }
 
+internal const val ADDON_MUSIC_ONLY_PREFERENCE_WINDOW_MS = 400L
+
+internal fun Song.asMusicOnlyOf(video: Song): Song = copy(
+    isVideoOrigin = false,
+    thumbnailUrl = thumbnailUrl ?: video.thumbnailUrl,
+    durationText = durationText ?: video.durationText,
+    artistId = artistId ?: video.artistId,
+    artists = artists.ifEmpty { video.artists },
+    albumId = albumId ?: video.albumId,
+    albumName = albumName ?: video.albumName,
+    isExplicit = isExplicit ?: video.isExplicit,
+    setVideoId = setVideoId ?: video.setVideoId,
+    feedbackToken = feedbackToken ?: video.feedbackToken,
+    queueTier = video.queueTier,
+    queueEntryId = video.queueEntryId,
+    radioName = video.radioName,
+    playbackSource = video.playbackSource,
+    playbackSourceType = video.playbackSourceType,
+    playbackSourceId = video.playbackSourceId,
+)
+
+internal suspend fun resolveAudioTrackForVideo(
+    video: Song,
+    hasAddons: Boolean = DesktopSourceRegistry.activeAddonConfigs().isNotEmpty(),
+    addonLookup: suspend (TrackMatcher.Target) -> Song? = { target ->
+        DesktopSourceRegistry.addonAudioFor(target, targetSong = video)
+    },
+    youtubeLookup: suspend (Song) -> Song? = { song ->
+        runCatching { YtMusicRepository.resolveAudio(song) }.getOrNull()
+    },
+    rememberAddonMatch: (String, Song) -> Unit = YtMusicRepository::rememberAudioVersion,
+    cachedAudio: (String) -> Song? = YtMusicRepository::cachedAudioVersion,
+): Song? {
+    if (!video.isVideo) return null
+    cachedAudio(video.videoId)?.takeIf { !it.isVideo && it.videoId != video.videoId }?.let { return it }
+    if (!hasAddons) {
+        return youtubeLookup(video)?.takeIf { !it.isVideo && it.videoId != video.videoId }
+    }
+    return coroutineScope {
+        val target = TrackMatcher.targetOf(video)
+        val addon = async(Dispatchers.IO) { runCatching { addonLookup(target) }.getOrNull() }
+        val youtube = async(Dispatchers.IO) { runCatching { youtubeLookup(video) }.getOrNull() }
+        val addonFirst = select<Boolean> {
+            addon.onAwait { true }
+            youtube.onAwait { false }
+        }
+        if (addonFirst) {
+            val found = addon.await()?.takeIf { !it.isVideo && it.videoId != video.videoId }
+            if (found != null) {
+                youtube.cancel()
+                rememberAddonMatch(video.videoId, found)
+                return@coroutineScope found
+            }
+            return@coroutineScope youtube.await()?.takeIf { !it.isVideo && it.videoId != video.videoId }
+        }
+        val fromYouTube = youtube.await()?.takeIf { !it.isVideo && it.videoId != video.videoId }
+        if (fromYouTube == null) {
+            val found = addon.await()?.takeIf { !it.isVideo && it.videoId != video.videoId }
+            if (found != null) rememberAddonMatch(video.videoId, found)
+            return@coroutineScope found
+        }
+        val nearby = withTimeoutOrNull(ADDON_MUSIC_ONLY_PREFERENCE_WINDOW_MS) {
+            addon.await()?.takeIf { !it.isVideo && it.videoId != video.videoId }
+        }
+        addon.cancel()
+        if (nearby != null) {
+            rememberAddonMatch(video.videoId, nearby)
+            nearby
+        } else {
+            fromYouTube
+        }
+    }
+}
+
 internal fun DesktopSettingsRows.contentPreferenceRows() {
     val prefs = DesktopContentPreferences
-    toggle("Prefer music-only version",
-        "Playlist and queue videos play as their audio version; manual video switches and Search videos still play as video.",
+    toggle("Replace music videos with tracks",
+        "Play the audio track instead of the video. Installed addons are tried first, then the YouTube Music audio version; falls back to the video if none matches.",
         prefs.preferMusicOnly, prefs::updatePreferMusicOnly, icon = DesktopIcons.Player.MusicVideo)
     toggle("Hide Recents", null, prefs.hideRecents, prefs::updateHideRecents, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Hide videos from Home",

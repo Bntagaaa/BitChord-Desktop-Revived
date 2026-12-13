@@ -3,6 +3,7 @@ package com.music.bitchord.desktop
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -192,6 +193,80 @@ internal object DesktopSourceRegistry {
     fun isEnabled(sourceId: String): Boolean = configs().firstOrNull { it.id == sourceId }?.enabled == true
 
     /** Searching is YouTube Music's job, and only YouTube Music's. */
+    fun activeAddonConfigs(quality: String? = null): List<DesktopSourceConfig> =
+        playbackAdapters(quality)
+            .map { it.config }
+            .filter { it.kind == DesktopSourceKind.ADDON }
+
+    /**
+     * The audio row an enabled addon holds for [target], for "Replace music videos with tracks",
+     * or null when no addon has it.
+     */
+    suspend fun addonAudioFor(
+        target: TrackMatcher.Target,
+        targetSong: Song? = null,
+        quality: String? = null,
+    ): Song? {
+        if (target.title.isBlank()) return null
+        val addons = activeAddonConfigs(quality)
+        if (addons.isEmpty()) return null
+        return audioTrackAcross(addons, target) { config, query ->
+            DesktopAddonSource.search(config, query, limit = 25, target = targetSong)
+                .getOrDefault(emptyList())
+                .mapNotNull { (it as? SearchResult.Track)?.song }
+        }
+    }
+
+    internal suspend fun audioTrackAcross(
+        sources: List<DesktopSourceConfig>,
+        target: TrackMatcher.Target,
+        search: suspend (DesktopSourceConfig, String) -> List<Song>,
+    ): Song? = coroutineScope {
+        if (sources.isEmpty() || target.title.isBlank()) return@coroutineScope null
+        val queries = TrackMatcher.queries(target)
+        if (queries.isEmpty()) return@coroutineScope null
+        val rank = sources.withIndex().associate { (index, config) -> config.id to index }
+        val running: MutableList<Deferred<Pair<DesktopSourceConfig, Song?>>> = sources.map { config ->
+            async {
+                config to searchAudioTrack(config, queries, target, search)
+            }
+        }.toMutableList()
+        try {
+            while (running.isNotEmpty()) {
+                val first = select<Deferred<Pair<DesktopSourceConfig, Song?>>> {
+                    running.forEach { candidate -> candidate.onAwait { candidate } }
+                }
+                val ready = listOf(first) + running.filter { it !== first && it.isCompleted }
+                running.removeAll(ready.toSet())
+                val winner = ready
+                    .map { it.await() }
+                    .filter { it.second != null }
+                    .minByOrNull { rank.getValue(it.first.id) }
+                if (winner != null) return@coroutineScope winner.second
+            }
+            null
+        } finally {
+            running.forEach { it.cancel() }
+        }
+    }
+
+    private suspend fun searchAudioTrack(
+        config: DesktopSourceConfig,
+        queries: List<String>,
+        target: TrackMatcher.Target,
+        search: suspend (DesktopSourceConfig, String) -> List<Song>,
+    ): Song? {
+        for (query in queries) {
+            val candidates = runCatching { search(config, query) }.getOrNull() ?: return null
+            val audio = candidates.filterNot { it.isVideo }
+            TrackMatcher.best(audio, target)?.let { return it }
+            if (target.isVideo) {
+                TrackMatcher.bestOfficialAudioForVideo(audio, target)?.let { return it }
+            }
+        }
+        return null
+    }
+
     suspend fun search(query: String, filter: SearchFilter): Result<List<SearchResult>> =
         DesktopSearchClient.search(query, filter)
 

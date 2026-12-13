@@ -279,6 +279,7 @@ class DesktopPlaybackEngine internal constructor(
 
     @Volatile private var playbackSpeed = 1f
     @Volatile private var volume = 1f
+    @Volatile private var sleepFadeMultiplier = 1f
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
     @Volatile private var requestedPlay = false
@@ -940,6 +941,15 @@ class DesktopPlaybackEngine internal constructor(
         applyOutputGain(muted)
     }
 
+    /** Sets the transient sleep-timer fade-out gain multiplier (0f..1f). */
+    @Synchronized
+    fun setSleepFadeMultiplier(multiplier: Float) {
+        val clamped = multiplier.coerceIn(0f, 1f)
+        if (clamped == sleepFadeMultiplier) return
+        sleepFadeMultiplier = clamped
+        applyOutputGain()
+    }
+
     // The playback state and persistence continue to expose the selected level. Muting changes
     // only the sink gain, including when a track starts or the audio device is reopened.
     // When exclusive volume lock is active, app gain stays unity (1.0f) while unmuted so PCM reaches
@@ -950,7 +960,7 @@ class DesktopPlaybackEngine internal constructor(
         sink.gain = when {
             isMuted -> 0f
             isLockVolumeActive() -> 1f
-            else -> volume
+            else -> (volume * sleepFadeMultiplier).coerceIn(0f, 1f)
         }
         if (sink.isOpen && sink.activeState.effectiveMode.isExclusiveHardware) {
             publishActivePipelineNotice()
