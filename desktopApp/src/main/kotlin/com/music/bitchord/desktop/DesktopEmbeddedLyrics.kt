@@ -1,5 +1,9 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.lyrics.LrcLib
+import com.music.bitchord.data.lyrics.LyricLine
+import java.io.ByteArrayOutputStream
+import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -77,9 +81,22 @@ internal object DesktopEmbeddedLyrics {
             head.startsWith(FLAC_MAGIC) -> flac(head)
             head.startsWith(MATROSKA_MAGIC) -> matroska(head)
             head.isMp4() -> mp4(head)
+            head.startsWith(ID3_MAGIC) -> id3(head)
             else -> null
         }
         return found?.takeIf(String::isNotBlank)
+    }
+
+    /**
+     * [raw] as lines: LRC where it is stamped, else the words as plain,
+     * unsynced lines — which is how most taggers store lyrics, and what an
+     * MP3's `USLT` usually holds (#1020). Null when there is nothing to show.
+     */
+    internal fun linesOf(raw: String): List<LyricLine>? {
+        val synced = LrcLib.parseLrc(raw).takeIf { lines -> lines.any { it.text.isNotBlank() } }
+        if (synced != null) return synced
+        return raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+            .map { LyricLine(0L, it) }.toList().ifEmpty { null }
     }
 
     // ── MP4 / M4A ────────────────────────────────────────────────────────
@@ -231,6 +248,148 @@ internal object DesktopEmbeddedLyrics {
         return Vint(value, width)
     }
 
+    // ── MP3 (ID3v2) ──────────────────────────────────────────────────────
+
+    private fun id3(head: ByteArray): String? {
+        if (head.size < 10) return null
+        val major = head[3].toInt()
+        if (major !in 2..4) return null
+        val flags = head[5].toInt()
+        val tagEnd = minOf(head.size, 10 + syncsafe(head, 6))
+        // v2.2 and v2.3 may unsynchronise the whole tag: FF 00 stands for FF.
+        val bytes = if (flags and 0x80 != 0 && major < 4) deUnsync(head, 10, tagEnd) else head.copyOfRange(10, tagEnd)
+        var at = 0
+        if (flags and 0x40 != 0 && major >= 3 && bytes.size >= 4) {
+            at += if (major == 4) syncsafe(bytes, 0) else readU32(bytes, 0).toInt() + 4
+        }
+        val idLength = if (major == 2) 3 else 4
+        val headerLength = if (major == 2) 6 else 10
+        val usltId = if (major == 2) "ULT" else "USLT"
+        val txxxId = if (major == 2) "TXX" else "TXXX"
+        val syltId = if (major == 2) "SLT" else "SYLT"
+        var usltFallback: String? = null
+        var syltFallback: String? = null
+        while (at in 0..bytes.size - headerLength) {
+            if (bytes[at] == 0.toByte()) break // padding
+            val id = String(bytes, at, idLength, StandardCharsets.ISO_8859_1)
+            val size = when (major) {
+                2 -> ((bytes[at + 3].toInt() and 0xFF) shl 16) or ((bytes[at + 4].toInt() and 0xFF) shl 8) or
+                    (bytes[at + 5].toInt() and 0xFF)
+                4 -> syncsafe(bytes, at + 4)
+                else -> readU32(bytes, at + 4).toInt()
+            }
+            val body = at + headerLength
+            if (size <= 0 || body + size > bytes.size) break
+            when (id) {
+                txxxId -> id3DescribedText(bytes, body, body + size, hasLanguage = false)?.let { (desc, value) ->
+                    if (desc.equals(WORD_LYRICS_FIELD, ignoreCase = true)) return value
+                }
+                usltId -> if (usltFallback == null) {
+                    usltFallback = id3DescribedText(bytes, body, body + size, hasLanguage = true)?.second
+                }
+                syltId -> if (syltFallback == null) {
+                    syltFallback = syltText(bytes, body, body + size)
+                }
+            }
+            at = body + size
+        }
+        return usltFallback ?: syltFallback
+    }
+
+    private fun id3Charset(encodingByte: Int): Charset? = when (encodingByte) {
+        0 -> StandardCharsets.ISO_8859_1
+        1 -> StandardCharsets.UTF_16
+        2 -> StandardCharsets.UTF_16BE
+        3 -> StandardCharsets.UTF_8
+        else -> null
+    }
+
+    private fun id3DescribedText(
+        bytes: ByteArray,
+        from: Int,
+        until: Int,
+        hasLanguage: Boolean,
+    ): Pair<String, String>? {
+        val headerMin = if (hasLanguage) 5 else 2
+        if (until - from < headerMin) return null
+        val charset = id3Charset(bytes[from].toInt() and 0xFF) ?: return null
+        val wide = charset == StandardCharsets.UTF_16 || charset == StandardCharsets.UTF_16BE
+        val descStart = from + if (hasLanguage) 4 else 1
+        var at = descStart
+        while (at < until) {
+            if (!wide && bytes[at] == 0.toByte()) {
+                val desc = String(bytes, descStart, at - descStart, charset).trimEnd('\u0000')
+                at += 1
+                if (at >= until) return null
+                val value = String(bytes, at, until - at, charset).trimEnd('\u0000').takeIf(String::isNotBlank) ?: return null
+                return desc to value
+            }
+            if (wide && at + 1 < until && bytes[at] == 0.toByte() && bytes[at + 1] == 0.toByte()) {
+                val desc = String(bytes, descStart, at - descStart, charset).trimEnd('\u0000')
+                at += 2
+                if (at >= until) return null
+                val value = String(bytes, at, until - at, charset).trimEnd('\u0000').takeIf(String::isNotBlank) ?: return null
+                return desc to value
+            }
+            at += if (wide) 2 else 1
+        }
+        return null
+    }
+
+    private fun syltText(bytes: ByteArray, from: Int, until: Int): String? {
+        if (until - from < 7) return null
+        val charset = id3Charset(bytes[from].toInt() and 0xFF) ?: return null
+        val timestampFormat = bytes[from + 4].toInt() and 0xFF
+        if (timestampFormat != 2) return null // milliseconds only
+        val wide = charset == StandardCharsets.UTF_16 || charset == StandardCharsets.UTF_16BE
+        var at = from + 6 // encoding(1) + lang(3) + format(1) + contentType(1)
+        // Skip description terminator
+        var descDone = false
+        while (at < until) {
+            if (!wide && bytes[at] == 0.toByte()) { at += 1; descDone = true; break }
+            if (wide && at + 1 < until && bytes[at] == 0.toByte() && bytes[at + 1] == 0.toByte()) { at += 2; descDone = true; break }
+            at += if (wide) 2 else 1
+        }
+        if (!descDone) return null
+        val out = StringBuilder()
+        while (at < until) {
+            val textStart = at
+            var foundNull = false
+            while (at < until) {
+                if (!wide && bytes[at] == 0.toByte()) { foundNull = true; break }
+                if (wide && at + 1 < until && bytes[at] == 0.toByte() && bytes[at + 1] == 0.toByte()) { foundNull = true; break }
+                at += if (wide) 2 else 1
+            }
+            if (!foundNull) break
+            val lineText = String(bytes, textStart, at - textStart, charset).trim('\r', '\n', '\u0000')
+            at += if (wide) 2 else 1
+            if (at + 4 > until) break
+            val ms = readU32(bytes, at)
+            at += 4
+            if (lineText.isNotBlank()) {
+                val mins = ms / 60_000L
+                val secs = (ms % 60_000L) / 1_000L
+                val centis = (ms % 1_000L) / 10L
+                out.append("[%02d:%02d.%02d]%s\n".format(java.util.Locale.ROOT, mins, secs, centis, lineText))
+            }
+        }
+        return out.toString().trimEnd().takeIf(String::isNotBlank)
+    }
+
+    private fun syncsafe(b: ByteArray, off: Int): Int =
+        ((b[off].toInt() and 0x7F) shl 21) or ((b[off + 1].toInt() and 0x7F) shl 14) or
+            ((b[off + 2].toInt() and 0x7F) shl 7) or (b[off + 3].toInt() and 0x7F)
+
+    private fun deUnsync(b: ByteArray, from: Int, until: Int): ByteArray {
+        val out = ByteArrayOutputStream(until - from)
+        var i = from
+        while (i < until) {
+            out.write(b[i].toInt())
+            i += if (b[i] == 0xFF.toByte() && i + 1 < until && b[i + 1] == 0.toByte()) 2 else 1
+        }
+        return out.toByteArray()
+    }
+
     // ── Bytes ────────────────────────────────────────────────────────────
 
     private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
@@ -271,6 +430,7 @@ internal object DesktopEmbeddedLyrics {
 
     private const val FLAC_VORBIS_COMMENT = 4
     private val FLAC_MAGIC = "fLaC".toByteArray(StandardCharsets.US_ASCII)
+    private val ID3_MAGIC = "ID3".toByteArray(StandardCharsets.US_ASCII)
     private val MATROSKA_MAGIC = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
     private val DATA_ATOM = "data".toByteArray(StandardCharsets.ISO_8859_1)
     private val LYR_ATOM = byteArrayOf(0xA9.toByte()) + "lyr".toByteArray(StandardCharsets.ISO_8859_1)

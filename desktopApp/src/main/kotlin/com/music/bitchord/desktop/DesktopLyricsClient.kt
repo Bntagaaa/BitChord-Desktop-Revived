@@ -1,6 +1,5 @@
 package com.music.bitchord.desktop
 
-import com.music.bitchord.data.lyrics.LrcLib
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -110,6 +109,6 @@ object DesktopLyricsClient {
             ?: return null
         val raw = DesktopEmbeddedLyrics.read(path) ?: return null
         // The same last pass the network sources get, as on the phone.
-        return LrcLib.parseLrc(raw).takeIf { lines -> lines.any { it.text.isNotBlank() } }?.withBackgroundVocals()
+        return DesktopEmbeddedLyrics.linesOf(raw)?.withBackgroundVocals()
     }
 }
