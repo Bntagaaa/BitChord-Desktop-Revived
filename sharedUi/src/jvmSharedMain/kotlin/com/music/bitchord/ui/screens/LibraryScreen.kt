@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -371,33 +372,38 @@ private fun PlaylistShelf(
     onShowAll: () -> Unit,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
+    val creationCards: @Composable (Dp) -> Unit = { cardWidth ->
+        Row(horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING)) {
+            NewShelfCard(
+                icon = BitChordIcons.Plus,
+                label = stringResource(Res.string.new_playlist),
+                subtitle = stringResource(Res.string.saved_to_youtube_music),
+                onClick = onNewPlaylist,
+                modifier = Modifier.width(cardWidth),
+            )
+            if (onImportSpotifyPlaylist != null) {
+                NewShelfCard(
+                    icon = BitChordIcons.Download,
+                    label = stringResource(Res.string.import_spotify),
+                    subtitle = stringResource(Res.string.import_spotify_subtitle),
+                    onClick = onImportSpotifyPlaylist,
+                    logo = Res.drawable.spotify_logo,
+                    modifier = Modifier.width(cardWidth),
+                )
+            }
+        }
+    }
+
+    val hasPlaylists = shelf.items.isNotEmpty()
+
     LibraryGridShelf(
         shelf = shelf,
         onItemClick = onItemClick,
         onItemLongPress = onItemLongPress,
         onShowAll = onShowAll,
         pinnedPlaylists = pinnedPlaylists,
-        leadingCard = { cardWidth ->
-            Row(horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING)) {
-                NewShelfCard(
-                    icon = BitChordIcons.Plus,
-                    label = stringResource(Res.string.new_playlist),
-                    subtitle = stringResource(Res.string.saved_to_youtube_music),
-                    onClick = onNewPlaylist,
-                    modifier = Modifier.width(cardWidth),
-                )
-                if (onImportSpotifyPlaylist != null) {
-                    NewShelfCard(
-                        icon = BitChordIcons.Download,
-                        label = stringResource(Res.string.import_spotify),
-                        subtitle = stringResource(Res.string.import_spotify_subtitle),
-                        onClick = onImportSpotifyPlaylist,
-                        logo = Res.drawable.spotify_logo,
-                        modifier = Modifier.width(cardWidth),
-                    )
-                }
-            }
-        },
+        leadingCard = if (!hasPlaylists) creationCards else null,
+        trailingCard = if (hasPlaylists) creationCards else null,
     )
 }
 
@@ -425,16 +431,17 @@ internal fun LibraryGridShelf(
     onItemLongPress: (ShelfItem) -> Unit,
     onShowAll: () -> Unit,
     leadingCard: (@Composable (Dp) -> Unit)? = null,
+    trailingCard: (@Composable (Dp) -> Unit)? = null,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
     // Keep mobile's existing five-card preview; the four-card carousel is desktop-only.
     val desktop = LocalDesktopCompactHeadings.current
     val isPlaylist = shelf.title == PLAYLISTS && desktop
     val cardWidth = libraryShelfCardWidth(shelf.title, desktop)
-    val leadingCount = if (leadingCard != null) 1 else 0
+    val extraCount = (if (leadingCard != null) 1 else 0) + (if (trailingCard != null) 1 else 0)
     val previewCount = if (isPlaylist) LIBRARY_PLAYLIST_VISIBLE_CARDS else LIBRARY_ROW_MAX_ITEMS
     val visibleItems = if (isPlaylist) shelf.items
-        else shelf.items.take((previewCount - leadingCount).coerceAtLeast(0))
+        else shelf.items.take((previewCount - extraCount).coerceAtLeast(0))
     val gutter = desktopPageGutter()
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else LIBRARY_GRID_SPACING
     val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
@@ -442,7 +449,7 @@ internal fun LibraryGridShelf(
         SectionHeader(
             title = shelf.title,
             subtitle = shelf.subtitle,
-            onShowAll = onShowAll.takeIf { shelf.items.size + leadingCount > previewCount },
+            onShowAll = onShowAll.takeIf { shelf.items.size + extraCount > previewCount },
         )
         // Compact only the desktop Library playlist row, including its new-playlist tile.
         // Keep fixed sizes and horizontal scrolling instead of stretching with the window.
@@ -454,7 +461,7 @@ internal fun LibraryGridShelf(
                 .then(if (desktop) Modifier.padding(horizontal = gutter) else Modifier),
         ) {
             leadingCard?.let { card -> item(key = "leading") { card(cardWidth) } }
-            items(visibleItems) { item ->
+            itemsIndexed(visibleItems, key = { index, item -> item.browseId ?: "${item.title}:$index" }) { _, item ->
                 ShelfCard(
                     item = item,
                     onClick = { onItemClick(item) },
@@ -463,6 +470,7 @@ internal fun LibraryGridShelf(
                     isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
                 )
             }
+            trailingCard?.let { card -> item(key = "trailing") { card(cardWidth) } }
         }
     }
 }
