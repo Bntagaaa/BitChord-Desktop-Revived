@@ -307,6 +307,7 @@ import bitchord.desktopapp.generated.resources.sf_pro_display_semibold
 import com.music.bitchord.sharedui.resources.Res as SharedUiRes
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ArtistPage
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.CARD_ART_PX
@@ -3084,13 +3085,38 @@ internal fun BitChordDesktopApp(
         val showSkeleton = topPicks.isNullOrEmpty()
         if (showSkeleton) topPicksLoading = true
         try {
-            val built = TopPicks.build(shelves, TopPicks.LocalTaste(songs = history))
-            topPicks = built
+            val topPicksCache = withContext(Dispatchers.IO) {
+                DesktopTopPicksCache(DesktopMediaCache.directory.resolve("top-picks-v1.json"))
+            }
+            val memory = withContext(Dispatchers.IO) { topPicksCache.readMemory(identity) }
+            val localTaste = TopPicks.LocalTaste(
+                artists = replaySummary.artists.mapNotNull { entry ->
+                    val id = entry.browseId?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
+                    ArtistRef(name = entry.title, browseId = id)
+                },
+                songs = replaySummary.songs.map { it.song }.ifEmpty { history },
+                genres = replaySummary.genres.map { it.title },
+                artistPlays = replaySummary.artists.mapNotNull { entry ->
+                    val id = entry.browseId?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
+                    id to entry.plays
+                }.toMap(),
+            )
+            val built = TopPicks.build(
+                homeShelves = shelves,
+                local = localTaste,
+                affinity = memory.affinity,
+                recent = memory.recent,
+            )
+            topPicks = built.picks
             topPicksCacheFresh = true
-            if (built.isNotEmpty()) {
+            if (built.picks.isNotEmpty() || built.affinity.isNotEmpty()) {
                 withContext(Dispatchers.IO) {
-                    DesktopTopPicksCache(DesktopMediaCache.directory.resolve("top-picks-v1.json"))
-                        .write(identity, built)
+                    topPicksCache.write(
+                        identity = identity,
+                        picks = built.picks,
+                        affinity = built.affinity,
+                        recent = built.recent,
+                    )
                 }
             }
         } finally {
@@ -4106,7 +4132,7 @@ internal fun BitChordDesktopApp(
         overlays.accounts || overlays.signIn || overlays.playlistDialog || overlays.spotifyImport ||
         playlistTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
         overlays.lastfmLogin || overlays.listenBrainzToken || overlays.discordToken ||
-        overlays.listenTogether || overlays.audioOutputAnchor != null || overlays.pipeline || playerMenuOpen
+        overlays.homeLayout || overlays.listenTogether || overlays.audioOutputAnchor != null || overlays.pipeline || playerMenuOpen
 
     val playerBackDepth = PlayerBack.depth.value
     var previousPlayerBackDepth by remember { mutableStateOf(playerBackDepth) }
@@ -5167,6 +5193,17 @@ internal fun BitChordDesktopApp(
                     if (overlays.discordToken) {
                         DesktopDiscordTokenDialog(onDismiss = { overlays.discordToken = false })
                     }
+                    if (overlays.homeLayout) {
+                        val currentShelves = (homeState as? UiState.Success<List<HomeShelf>>)?.data.orEmpty()
+                        DesktopHomeLayoutDialog(
+                            currentLayout = DesktopContentPreferences.homeLayout,
+                            shelves = currentShelves,
+                            includeTopPicks = !DesktopContentPreferences.hideTopPicks,
+                            includeMoods = !DesktopContentPreferences.hideHomeMoods,
+                            onSave = DesktopContentPreferences::updateHomeLayout,
+                            onDismiss = { overlays.homeLayout = false },
+                        )
+                    }
                     if (overlays.listenTogether) {
                         DesktopListenTogetherDialog(
                             autoplayEnabled = autoplay,
@@ -5682,6 +5719,7 @@ internal fun BitChordDesktopApp(
                                                     overlays.settingsPage = null
                                                     overlays.replay = true
                                                 },
+                                                onCustomizeHome = { overlays.homeLayout = true },
                                             )
                                         }
                                     }
@@ -5851,6 +5889,7 @@ internal fun BitChordDesktopApp(
                             recentlyPlayedLoading = homeRecentsLoading && !DesktopContentPreferences.hideRecents,
                             leadHero = false,
                             onShelfOpen = ::openShelfDestination,
+                            homeLayout = DesktopContentPreferences.homeLayout,
                         )
                         destination == DesktopDestination.RADIO -> MixesScreen(
                             title = "Radio",

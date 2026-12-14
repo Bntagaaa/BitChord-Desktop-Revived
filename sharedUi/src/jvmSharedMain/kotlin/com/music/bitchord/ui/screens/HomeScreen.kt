@@ -91,8 +91,11 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.HomeLayout
+import com.music.bitchord.data.model.HomeSectionPref
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ROW_ART_PX
+import com.music.bitchord.data.model.arrange
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
@@ -260,6 +263,11 @@ fun HomeScreen(
     onMoodsShowAll: () -> Unit = {},
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
+    /**
+     * The listener's own order and visibility for Home's rows. An empty layout is
+     * the default: the feed's order, every row shown.
+     */
+    homeLayout: HomeLayout = HomeLayout.Default,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val compactHeadings = LocalDesktopCompactHeadings.current
@@ -309,7 +317,7 @@ fun HomeScreen(
                     )
                 }
             }
-            if (onTopPickClick != null) {
+            if (state !is UiState.Success && onTopPickClick != null && homeLayout.isVisible(HomeLayout.TOP_PICKS)) {
                 when {
                     !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
                         TopPicksShelf(
@@ -344,8 +352,14 @@ fun HomeScreen(
                     // The loading skeleton already owns the hero slot. Until
                     // Recently Played lands, every real shelf must retain its
                     // compact-card layout instead of briefly becoming a hero.
-                    itemsIndexedShelves(
+                    homeRows(
                         shelves = state.data,
+                        layout = homeLayout,
+                        topPicks = topPicks,
+                        topPicksLoading = topPicksLoading,
+                        listenerName = listenerName,
+                        onTopPickClick = onTopPickClick,
+                        onTopPickLongPress = onTopPickLongPress,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
@@ -364,7 +378,6 @@ fun HomeScreen(
                             )
                         },
                         onShelfOpen = onShelfOpen,
-
                     )
                     if (loadingMore) feedMoreSkeleton()
                 }
@@ -396,11 +409,19 @@ fun HomeScreen(
 }
 
 /**
- * Recents mirrors the artist page's top-tracks pager. Any other lead shelf keeps
- * Apple's full-bleed treatment, while the remaining shelves use square cards.
+ * Home's rows in the listener's order, preserving desktop's Recents list/grid switcher,
+ * optional hero lead shelf, and See All shelf headers.
  */
-private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
+private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
     shelves: List<HomeShelf>,
+    layout: HomeLayout,
+    topPicks: List<TopPick>?,
+    topPicksLoading: Boolean,
+    listenerName: String?,
+    onTopPickClick: ((TopPick, String) -> Unit)?,
+    onTopPickLongPress: ((TopPick) -> Unit)?,
+    onMoodClick: ((TopPickMood, String) -> Unit)?,
+    onMoodsShowAll: () -> Unit,
     onItemClick: (ShelfItem, String) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
@@ -409,57 +430,86 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     recentsViewType: LibraryViewType,
     onRecentsViewTypeToggle: () -> Unit,
     onShelfOpen: ((HomeShelf) -> Unit)?,
-    onMoodClick: ((TopPickMood, String) -> Unit)? = null,
-    onMoodsShowAll: () -> Unit = {},
-
 ) {
-    shelves.forEachIndexed { index, shelf ->
-        // Find Your Mood follows the lead shelf, as on Apple Music's Home.
-        if (index == 1 && onMoodClick != null) {
-            item(key = "find-your-mood", contentType = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+    val natural = buildList {
+        if (onTopPickClick != null) {
+            add(HomeSectionPref(HomeLayout.TOP_PICKS, "Top Picks"))
         }
-        val isListenAgain = isListenAgainTitle(shelf.title)
-        val isRecentShelf = !isListenAgain && (shelf.layout == ShelfLayout.LIST ||
-            (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true)))
-        val isHeroShelf = !isRecentShelf && !isListenAgain && index == 0 && firstIsHero &&
-            shelf.layout == ShelfLayout.CARDS && shelf.items.none { it.isVideo }
-        val shelfContentType = when {
-            isRecentShelf -> "shelf-recent"
-            isHeroShelf -> "shelf-hero"
-            else -> "shelf-cards"
+        shelves.forEachIndexed { index, shelf ->
+            add(HomeSectionPref(HomeLayout.keyForShelf(shelf.title, RECENTS_TITLE), shelf.title))
+            // Find Your Mood follows the lead shelf, as on Apple Music's Home.
+            if (index == 0 && onMoodClick != null) {
+                add(HomeSectionPref(HomeLayout.FIND_YOUR_MOOD, "Find Your Mood"))
+            }
         }
-        item(key = shelf.title + index, contentType = shelfContentType) {
-            val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
-            // Listen again and Quick picks are lists on the web player, as
-            // Recents is here: one pager for all three.
-            if (isRecentShelf) {
-                RecentShelf(
-                    shelf = shelf,
-                    viewType = recentsViewType,
-                    onViewTypeToggle = onRecentsViewTypeToggle,
-                    onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
-                    currentSong = currentSong,
-                    isPlaying = isPlaying,
-                )
-            } else if (isHeroShelf) {
-                HeroShelf(
-                    shelf = shelf,
-                    onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
-                    currentSong = currentSong,
-                    isPlaying = isPlaying,
-                    onShelfOpen = onShelfOpen,
-                )
-            } else {
-                Shelf(
-                    shelf = shelf,
-                    onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
-                    currentSong = currentSong,
-                    isPlaying = isPlaying,
-                    onShelfOpen = onShelfOpen,
-                )
+        if (shelves.isEmpty() && onMoodClick != null) {
+            add(HomeSectionPref(HomeLayout.FIND_YOUR_MOOD, "Find Your Mood"))
+        }
+    }.distinctBy { it.key }
+    val indexByKey = shelves.withIndex()
+        .distinctBy { (_, shelf) -> HomeLayout.keyForShelf(shelf.title, RECENTS_TITLE) }
+        .associate { (index, shelf) ->
+            HomeLayout.keyForShelf(shelf.title, RECENTS_TITLE) to (index to shelf)
+        }
+    layout.arrange(natural).forEach { section ->
+        when (section.key) {
+            HomeLayout.TOP_PICKS -> when {
+                !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
+                    TopPicksShelf(
+                        picks = topPicks,
+                        listenerName = listenerName,
+                        onClick = onTopPickClick!!,
+                        onLongPress = onTopPickLongPress,
+                    )
+                }
+                topPicks == null && topPicksLoading -> topPicksSkeleton()
+            }
+            HomeLayout.FIND_YOUR_MOOD -> item(key = "find-your-mood", contentType = "find-your-mood") {
+                FindYourMoodShelf(onMoodClick!!, onMoodsShowAll)
+            }
+            else -> indexByKey[section.key]?.let { (index, shelf) ->
+                val isListenAgain = isListenAgainTitle(shelf.title)
+                val isRecentShelf = !isListenAgain && (shelf.layout == ShelfLayout.LIST ||
+                    (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true)))
+                val isHeroShelf = !isRecentShelf && !isListenAgain && index == 0 && firstIsHero &&
+                    shelf.layout == ShelfLayout.CARDS && shelf.items.none { it.isVideo }
+                val shelfContentType = when {
+                    isRecentShelf -> "shelf-recent"
+                    isHeroShelf -> "shelf-hero"
+                    else -> "shelf-cards"
+                }
+                item(key = section.key, contentType = shelfContentType) {
+                    val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
+                    if (isRecentShelf) {
+                        RecentShelf(
+                            shelf = shelf,
+                            viewType = recentsViewType,
+                            onViewTypeToggle = onRecentsViewTypeToggle,
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                        )
+                    } else if (isHeroShelf) {
+                        HeroShelf(
+                            shelf = shelf,
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                            onShelfOpen = onShelfOpen,
+                        )
+                    } else {
+                        Shelf(
+                            shelf = shelf,
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                            onShelfOpen = onShelfOpen,
+                        )
+                    }
+                }
             }
         }
     }
