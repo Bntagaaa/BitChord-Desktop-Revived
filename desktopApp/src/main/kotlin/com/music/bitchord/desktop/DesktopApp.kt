@@ -5216,6 +5216,17 @@ internal fun BitChordDesktopApp(
                     if (overlays.discordToken) {
                         DesktopDiscordTokenDialog(onDismiss = { overlays.discordToken = false })
                     }
+                    if (overlays.proxyDialog) {
+                        val currentProxy by DesktopProxySettings.globalProxy.collectAsState()
+                        DesktopProxyDialog(
+                            initial = currentProxy,
+                            onSave = {
+                                DesktopProxySettings.update(it)
+                                overlays.proxyDialog = false
+                            },
+                            onDismiss = { overlays.proxyDialog = false },
+                        )
+                    }
                     if (overlays.listenTogether) {
                         DesktopListenTogetherDialog(
                             autoplayEnabled = autoplay,
@@ -5731,6 +5742,7 @@ internal fun BitChordDesktopApp(
                                                     overlays.settingsPage = null
                                                     overlays.replay = true
                                                 },
+                                                onOpenProxyDialog = { overlays.proxyDialog = true },
                                             )
                                         }
                                     }

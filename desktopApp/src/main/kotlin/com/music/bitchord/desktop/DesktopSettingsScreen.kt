@@ -140,6 +140,7 @@ internal fun DesktopSettingsScreen(
     onMoveSource: (DesktopSourceConfig, Int) -> Unit,
     onTestSource: (DesktopSourceConfig) -> Unit,
     onOpenReplay: () -> Unit = {},
+    onOpenProxyDialog: () -> Unit = {},
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
     var pendingResetMode by remember { mutableStateOf<DesktopResetMode?>(null) }
@@ -289,6 +290,16 @@ internal fun DesktopSettingsScreen(
                 kind = DesktopSourceKind.ADDON,
             )
         }
+        val globalProxy by DesktopProxySettings.globalProxy.collectAsState()
+        val proxyTitle = DesktopStrings["proxy", "Proxy"]
+        choice(
+            title = proxyTitle,
+            selected = DesktopProxySettings.summary(globalProxy),
+            keywords = "proxy http https socks5 network addon routing",
+            icon = DesktopIcons.Settings.Language,
+            subtitle = DesktopStrings["proxy_subtitle", "Route network traffic through an HTTP or SOCKS5 proxy"],
+            onClick = onOpenProxyDialog,
+        )
     }
 
     sections.section(DOWNLOADS) {
@@ -1424,12 +1435,17 @@ private fun DesktopSourceEditorDialog(
 ) {
     var label by remember(config.id) { mutableStateOf(config.label) }
     var baseUrl by remember(config.id) { mutableStateOf(config.baseUrl) }
+    var proxy by remember(config.id) { mutableStateOf(config.proxy) }
     var checking by remember(config.id) { mutableStateOf(false) }
     var message by remember(config.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
-    val candidate = config.copy(label = label.trim(), baseUrl = baseUrl.trim())
+    val candidate = config.copy(
+        label = label.trim(),
+        baseUrl = baseUrl.trim(),
+        proxy = proxy.normalized(),
+    )
 
     /** Works out what is actually on the end of the URL before storing it. */
     fun identify(thenSave: Boolean) {
@@ -1473,7 +1489,7 @@ private fun DesktopSourceEditorDialog(
         }
     }
 
-    val canAct = candidate.baseUrl.isNotBlank() && !checking
+    val canAct = candidate.baseUrl.isNotBlank() && !checking && candidate.proxy.validationError() == null
 
     DesktopDialogFrame(onDismiss = onDismiss) {
         DesktopDialogHeading(if (isNew) "Add a source" else config.displayName)
@@ -1503,6 +1519,11 @@ private fun DesktopSourceEditorDialog(
             onValueChange = { label = it },
             placeholder = DesktopStrings["d_name_optional", "Name (optional)"],
             onSubmit = { identify(thenSave = true) },
+        )
+        Spacer(Modifier.height(10.dp))
+        DesktopSourceProxySection(
+            value = proxy,
+            onChange = { proxy = it },
         )
         (message ?: status)?.let {
             Text(
