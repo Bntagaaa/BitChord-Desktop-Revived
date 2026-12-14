@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.proxy.ProxyRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import com.music.bitchord.desktop.runtime.KeyedResourceRegistry
@@ -101,6 +102,7 @@ private object DesktopModuleHttp {
     private val client = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(20))
         .followRedirects(HttpClient.Redirect.NORMAL)
+        .proxy(ProxyRouter.selector)
         .build()
 
     fun get(url: String): DesktopHttpResponse = request(url, "GET", emptyMap(), null)
@@ -551,6 +553,7 @@ internal object DesktopModuleSource {
                 bitDepth = meta?.bitDepth,
             )
             check(!malformed(url)) { "Module returned an invalid stream URL" }
+            ProxyRouter.rememberStreamHost(config.id, url)
             DesktopStream(url, format, response.headers, sourceId = config.id)
         }
     }

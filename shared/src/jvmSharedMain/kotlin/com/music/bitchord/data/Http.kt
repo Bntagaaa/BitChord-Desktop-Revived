@@ -1,5 +1,6 @@
 package com.music.bitchord.data
 
+import com.music.bitchord.data.proxy.ProxyRouter
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Dns
@@ -139,7 +140,7 @@ object Http {
         else addresses.sortedBy { if (it is Inet4Address) 0 else 1 }
     }
 
-    val client: OkHttpClient = OkHttpClient.Builder()
+    private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .dns(preferIpv4Dns)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -147,8 +148,25 @@ object Http {
         .retryOnConnectionFailure(true)
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-        .addInterceptor(webDavInterceptor)
+        // The selector is asked once per connection, so a proxy change takes
+        // effect for new connections without rebuilding every client that was
+        // derived from this one.
+        .proxySelector(ProxyRouter.selector)
+        .proxyAuthenticator(ProxyRouter.proxyAuthenticator)
+        .addInterceptor(ProxyRouter.failClosedInterceptor)
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
+        .build()
+
+    /**
+     * Shared transport without ambient WebDAV credentials.
+     *
+     * Untrusted and third-party endpoints must use this client so a hostname
+     * match cannot leak the saved WebDAV Basic credential.
+     */
+    val transportClient: OkHttpClient = baseClient
+
+    val client: OkHttpClient = baseClient.newBuilder()
+        .addInterceptor(webDavInterceptor)
         .build()
 
     /**
@@ -169,5 +187,19 @@ object Http {
             maxRequestsPerHost = 24
         })
         .connectionPool(ConnectionPool(16, 3, TimeUnit.MINUTES))
+        .proxySelector(ProxyRouter.selector)
+        .proxyAuthenticator(ProxyRouter.proxyAuthenticator)
+        .addInterceptor(ProxyRouter.failClosedInterceptor)
         .build()
+
+    /**
+     * Drops pooled connections after a proxy change.
+     *
+     * A kept-alive socket was opened through the old route; reusing it would
+     * quietly send the next request around the proxy the user just selected.
+     */
+    fun evictConnections() {
+        baseClient.connectionPool.evictAll()
+        imageClient.connectionPool.evictAll()
+    }
 }

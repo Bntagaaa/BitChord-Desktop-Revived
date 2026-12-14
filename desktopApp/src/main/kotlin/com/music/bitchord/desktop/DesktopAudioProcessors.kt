@@ -1,7 +1,42 @@
 package com.music.bitchord.desktop
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
+
+/**
+ * Sample-rate-aware peak limiter preventing float overs from clipping cleanly below digital full
+ * scale (`CEILING = 0.985f`). Instant attack with exponential release.
+ */
+internal class DesktopPeakLimiter(sampleRate: Int) {
+
+    private val releaseCoeff = if (sampleRate > 0) {
+        exp(-1.0 / (sampleRate * RELEASE_SECONDS)).toFloat()
+    } else {
+        0f
+    }
+    private var currentGain = 1f
+
+    /** Gain scalar (in `0f..1f`) needed so a frame whose loudest channel is [peak] stays <= [CEILING]. */
+    fun gainFor(peak: Float): Float {
+        val desired = if (peak > CEILING && peak > 0f) CEILING / peak else 1f
+        currentGain = if (desired < currentGain) {
+            desired
+        } else {
+            desired - releaseCoeff * (desired - currentGain)
+        }
+        return currentGain
+    }
+
+    fun reset() {
+        currentGain = 1f
+    }
+
+    companion object {
+        const val CEILING = 0.985f
+        private const val RELEASE_SECONDS = 0.08
+    }
+}
 
 /** The stereo widener, ported from Android's `SpatialAudioProcessor`. */
 internal class DesktopSpatialAudio(private val channels: Int, sampleRate: Int) {
@@ -23,6 +58,7 @@ internal class DesktopSpatialAudio(private val channels: Int, sampleRate: Int) {
     private var delayIndex = 0
     private var lowpassLeft = 0f
     private var lowpassRight = 0f
+    private val limiter = DesktopPeakLimiter(sampleRate)
 
     /** Widens [count] interleaved samples where they lie. */
     fun process(samples: FloatArray, count: Int) {
@@ -46,8 +82,13 @@ internal class DesktopSpatialAudio(private val channels: Int, sampleRate: Int) {
             delayRight[delayIndex] = right
             delayIndex = (delayIndex + 1) % delayFrames
 
-            samples[index] = widenedLeft * outputGain
-            samples[index + 1] = widenedRight * outputGain
+            val scaledLeft = widenedLeft * outputGain
+            val scaledRight = widenedRight * outputGain
+            val peak = maxOf(abs(scaledLeft), abs(scaledRight))
+            val limiterGain = limiter.gainFor(peak)
+
+            samples[index] = scaledLeft * limiterGain
+            samples[index + 1] = scaledRight * limiterGain
             index += 2
         }
     }
@@ -58,6 +99,7 @@ internal class DesktopSpatialAudio(private val channels: Int, sampleRate: Int) {
         delayIndex = 0
         lowpassLeft = 0f
         lowpassRight = 0f
+        limiter.reset()
     }
 
     private companion object {

@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -470,6 +471,13 @@ internal fun DesktopSongMenu(
                         selected = sleepAfterTrack,
                         onClick = onSleepAfterTrack,
                     )
+                    DesktopMenuDivider()
+                    val sleepFadeOut by DesktopSleepTimer.fadeOutEnabled.collectAsState()
+                    DesktopMenuRow(
+                        icon = DesktopIcons.Player.SleepTimer,
+                        label = DesktopStrings["sleep_timer_fade_out", "Fade out before pausing"],
+                        selected = sleepFadeOut,
+                    ) { DesktopSleepTimer.setFadeOutEnabled(!sleepFadeOut) }
                     if (sleepTimerMinutes != null || sleepAfterTrack) {
                         DesktopMenuDivider()
                         DesktopMenuRow(DesktopIcons.Player.SleepTimer, DesktopStrings["d_turn_off", "Turn off"]) { onSleepTimer(null) }

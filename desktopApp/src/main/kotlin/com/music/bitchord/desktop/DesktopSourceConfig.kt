@@ -1,5 +1,10 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.Http
+import com.music.bitchord.data.proxy.ProxyConfig
+import com.music.bitchord.data.proxy.ProxyRouter
+import com.music.bitchord.data.proxy.SourceProxy
+import com.music.bitchord.data.proxy.SourceRoute
 import kotlinx.serialization.Serializable
 import java.net.URI
 
@@ -105,6 +110,8 @@ internal data class DesktopSourceConfig(
     val enabled: Boolean = true,
     /** The addon manifest's `allowDownloads`, as last read. */
     val allowDownloads: Boolean = true,
+    /** Per-source proxy routing decision (inherits global by default). */
+    val proxy: SourceProxy = SourceProxy(),
 ) {
     val displayName: String
         get() = label.ifBlank {
@@ -131,7 +138,7 @@ internal fun List<DesktopSourceConfig>.inSourceOrder(): List<DesktopSourceConfig
 
 /** URL identity used to reject a second config for the same addon. */
 internal fun canonicalSourceUrl(raw: String): String {
-    val trimmed = raw.trim().trimEnd('/')
+    val trimmed = DesktopAddonUrlCodec.resolve(raw).trim().trimEnd('/')
     return runCatching {
         val uri = URI.create(trimmed)
         val scheme = uri.scheme?.lowercase() ?: return@runCatching trimmed
@@ -168,4 +175,23 @@ internal fun moveUserSource(
     val moved = userAdded.removeAt(from)
     userAdded.add(to, moved)
     return (userAdded + configs.filterNot(DesktopSourceConfig::isUserAdded)).inSourceOrder()
+}
+
+/** Publishes per-source host routes to [ProxyRouter] and evicts stale pooled sockets if routes changed. */
+internal fun publishProxyRoutes(configs: List<DesktopSourceConfig>) {
+    val routes = configs
+        .filter { it.isUserAdded && it.baseUrl.isNotBlank() }
+        .mapNotNull { config ->
+            ProxyRouter.hostOf(config.baseUrl)?.let { host ->
+                SourceRoute(
+                    sourceId = config.id,
+                    host = host,
+                    mode = config.proxy.mode,
+                    config = config.proxy.customConfig() ?: ProxyConfig(),
+                )
+            }
+        }
+    if (ProxyRouter.setSourceRoutes(routes)) {
+        Http.evictConnections()
+    }
 }
