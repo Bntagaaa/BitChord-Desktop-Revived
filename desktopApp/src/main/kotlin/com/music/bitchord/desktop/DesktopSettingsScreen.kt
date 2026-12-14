@@ -725,19 +725,6 @@ internal fun DesktopSettingsScreen(
             useSystemTitleBar,
             DesktopAppearanceSettings::setUseSystemTitleBar,
         )
-        val transparentSidebar by DesktopAppearanceSettings.transparentSidebar.collectAsState()
-        toggle(
-            "Transparent sidebar",
-            if (DesktopPlatform.isLinux && useSystemTitleBar) {
-                "Requires the integrated title bar on Linux"
-            } else {
-                "Keep the sidebar background transparent so desktop shell extensions can blur behind it"
-            },
-            transparentSidebar,
-            DesktopAppearanceSettings::setTransparentSidebar,
-            icon = DesktopIcons.Settings.Appearance,
-            enabled = !(DesktopPlatform.isLinux && useSystemTitleBar),
-        )
         if (DesktopSidebarMica.isSupported) {
             val micaSidebar by DesktopAppearanceSettings.micaSidebar.collectAsState()
             toggle(

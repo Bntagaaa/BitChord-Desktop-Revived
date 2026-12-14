@@ -30,34 +30,23 @@ class DesktopSidebarWidthPolicyTest {
     }
 
     @Test
-    fun `floating drawer always resolves to blurred glass even when transparent sidebar is enabled`() {
-        for (transparent in listOf(false, true)) {
-            for (liquidGlass in listOf(false, true)) {
-                assertEquals(
-                    DesktopSidebarSurfaceMode.FLOATING_GLASS,
-                    resolveDesktopSidebarSurfaceMode(
-                        floating = true,
-                        transparentSidebar = transparent,
-                        liquidGlassAvailable = liquidGlass,
-                    ),
-                )
-            }
+    fun `floating drawer always resolves to blurred glass`() {
+        for (liquidGlass in listOf(false, true)) {
+            assertEquals(
+                DesktopSidebarSurfaceMode.FLOATING_GLASS,
+                resolveDesktopSidebarSurfaceMode(
+                    floating = true,
+                    liquidGlassAvailable = liquidGlass,
+                ),
+            )
         }
         assertEquals(
-            DesktopSidebarSurfaceMode.TRANSPARENT,
-            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = true, liquidGlassAvailable = true),
-        )
-        assertEquals(
-            DesktopSidebarSurfaceMode.TRANSPARENT,
-            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = true, liquidGlassAvailable = false),
-        )
-        assertEquals(
             DesktopSidebarSurfaceMode.LIQUID_GLASS,
-            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = false, liquidGlassAvailable = true),
+            resolveDesktopSidebarSurfaceMode(floating = false, liquidGlassAvailable = true),
         )
         assertEquals(
             DesktopSidebarSurfaceMode.SOLID,
-            resolveDesktopSidebarSurfaceMode(floating = false, transparentSidebar = false, liquidGlassAvailable = false),
+            resolveDesktopSidebarSurfaceMode(floating = false, liquidGlassAvailable = false),
         )
     }
 }

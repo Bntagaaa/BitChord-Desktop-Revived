@@ -32,13 +32,11 @@ class DesktopFloatingSidebarGlassTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun narrowDrawerReceivesFloatingFlagAndRendersOpaqueBlurredGlassOverTransparentSidebar() {
-        val prevTransparent = DesktopAppearanceSettings.transparentSidebar.value
+    fun narrowDrawerReceivesFloatingFlagAndRendersOpaqueBlurredGlass() {
         val prevLiquidGlass = DesktopAppearanceSettings.liquidGlass.value
         val prevReduceBlur = DesktopAppearanceSettings.reduceDynamicBlur.value
         val prevAppChromeBlur = DesktopAppearanceSettings.blurPreference(DesktopBlurArea.APP_CHROME).value
         try {
-            DesktopAppearanceSettings.setTransparentSidebar(true)
             DesktopAppearanceSettings.setLiquidGlass(true)
             DesktopAppearanceSettings.setReduceDynamicBlur(false)
             DesktopAppearanceSettings.setBlurPreference(DesktopBlurArea.APP_CHROME, true)
@@ -69,11 +67,9 @@ class DesktopFloatingSidebarGlassTest {
                                 }
                                 val mode = resolveDesktopSidebarSurfaceMode(
                                     floating = floating,
-                                    transparentSidebar = true,
                                     liquidGlassAvailable = LocalDesktopBackdrop.current != null,
                                 )
                                 val surfaceMod = when (mode) {
-                                    DesktopSidebarSurfaceMode.TRANSPARENT -> Modifier.background(Color.Transparent)
                                     DesktopSidebarSurfaceMode.FLOATING_GLASS -> Modifier
                                         .background(DesktopBackground)
                                         .desktopLiquidGlass(
@@ -147,7 +143,6 @@ class DesktopFloatingSidebarGlassTest {
                 "Expected blurred transition across seam at y=$midY, but color jumped by $jump (above=$aboveSeam, below=$belowSeam)",
             )
         } finally {
-            DesktopAppearanceSettings.setTransparentSidebar(prevTransparent)
             DesktopAppearanceSettings.setLiquidGlass(prevLiquidGlass)
             DesktopAppearanceSettings.setReduceDynamicBlur(prevReduceBlur)
             DesktopAppearanceSettings.setBlurPreference(DesktopBlurArea.APP_CHROME, prevAppChromeBlur)

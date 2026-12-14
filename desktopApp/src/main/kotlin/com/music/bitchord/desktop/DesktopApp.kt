@@ -6688,7 +6688,6 @@ internal fun DesktopToolbarButton(
 internal val LocalDesktopSidebarFloating = compositionLocalOf { false }
 
 internal enum class DesktopSidebarSurfaceMode {
-    TRANSPARENT,
     FLOATING_GLASS,
     LIQUID_GLASS,
     SOLID,
@@ -6696,11 +6695,9 @@ internal enum class DesktopSidebarSurfaceMode {
 
 internal fun resolveDesktopSidebarSurfaceMode(
     floating: Boolean,
-    transparentSidebar: Boolean,
     liquidGlassAvailable: Boolean,
 ): DesktopSidebarSurfaceMode = when {
     floating -> DesktopSidebarSurfaceMode.FLOATING_GLASS
-    transparentSidebar -> DesktopSidebarSurfaceMode.TRANSPARENT
     liquidGlassAvailable -> DesktopSidebarSurfaceMode.LIQUID_GLASS
     else -> DesktopSidebarSurfaceMode.SOLID
 }
@@ -6752,21 +6749,17 @@ private fun DesktopSidebar(
     } else {
         DesktopTheme.palette.sidebarSurface
     }
-    // Docked Apple Music macOS sidebar with Liquid Glass blur, or transparent for OS shell blur extensions.
-    // The narrow-window floating drawer always uses blurred glass rather than transparent pass-through.
+    // Docked Apple Music macOS sidebar with Liquid Glass blur.
+    // The narrow-window floating drawer always uses blurred glass with an opaque backing.
     val floating = LocalDesktopSidebarFloating.current
     val linuxImmersive = LocalDesktopLinuxImmersive.current
-    val transparentSidebarPref by DesktopAppearanceSettings.transparentSidebar.collectAsState()
-    val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
-    val transparentSidebar = transparentSidebarPref && !(DesktopPlatform.isLinux && useSystemTitleBar)
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val liquidGlassAvailable = liquidGlassEnabled &&
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
-    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, transparentSidebar, liquidGlassAvailable)
+    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable)
     val sidebarSurface = when (surfaceMode) {
-        DesktopSidebarSurfaceMode.TRANSPARENT -> Modifier.background(Color.Transparent)
         DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
         DesktopSidebarSurfaceMode.FLOATING_GLASS,
         DesktopSidebarSurfaceMode.LIQUID_GLASS -> {
@@ -7086,7 +7079,7 @@ private fun DesktopSidebar(
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .width(0.5.dp)
+                .width(1.dp)
                 .fillMaxHeight()
                 .background(desktopChromeDivider()),
         )
@@ -7216,8 +7209,19 @@ private fun DesktopSidebarItem(
 ) {
     val navShape = RoundedCornerShape(8.dp)
     val isDark = DesktopTheme.isDark
-    val selectedFill = if (isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.065f)
-    val itemTint = if (selected) DesktopTheme.palette.navAccent else DesktopForeground.copy(alpha = 0.88f)
+    val selectedRim = if (selected) {
+        Modifier.border(
+            width = 0.75.dp,
+            brush = Brush.verticalGradient(
+                0.0f to if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.65f),
+                0.4f to if (isDark) Color.White.copy(alpha = 0.08f) else Color(0x181D2636),
+                1.0f to if (isDark) Color.White.copy(alpha = 0.04f) else Color(0x261D2636),
+            ),
+            shape = navShape,
+        )
+    } else {
+        Modifier
+    }
     if (collapsed) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
@@ -7227,15 +7231,21 @@ private fun DesktopSidebarItem(
             Box(
                 modifier.fillMaxWidth().height(42.dp)
                     .clip(navShape)
-                    .background(if (selected) selectedFill else Color.Transparent)
+                    .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
+                    .then(selectedRim)
                     .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center,
             ) {
+                if (selected) Box(
+                    Modifier.align(Alignment.CenterStart).width(3.dp).height(18.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(DesktopTheme.palette.navAccent),
+                )
                 when {
                     leading != null -> leading()
-                    logo != null -> Icon(painterResource(logo), label, tint = itemTint, modifier = Modifier.size(20.dp))
-                    else -> Icon(icon, label, tint = itemTint, modifier = Modifier.size(20.dp))
+                    logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                    else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -7245,21 +7255,31 @@ private fun DesktopSidebarItem(
         modifier
             .fillMaxWidth()
             .clip(navShape)
-            .background(if (selected) selectedFill else Color.Transparent)
+            .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
+            .then(selectedRim)
             .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selected) {
+            Box(
+                Modifier.width(3.dp).height(18.dp)
+                    .clip(RoundedCornerShape(3.dp)).background(DesktopTheme.palette.navAccent),
+            )
+        } else {
+            Spacer(Modifier.width(3.dp))
+        }
+        Spacer(Modifier.width(6.dp))
         when {
             leading != null -> leading()
-            logo != null -> Icon(painterResource(logo), label, tint = itemTint, modifier = Modifier.size(18.dp))
-            else -> Icon(icon, label, tint = itemTint, modifier = Modifier.size(18.dp))
+            logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
+            else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(10.dp))
         Text(
             label,
-            color = itemTint,
+            color = if (selected) DesktopForeground else DesktopSecondary,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
@@ -7559,12 +7579,9 @@ internal fun DesktopFrame(
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
     val overlayHaze = remember { HazeState() }
-    val transparentSidebarPref by DesktopAppearanceSettings.transparentSidebar.collectAsState()
     val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
-    val transparentSidebar = transparentSidebarPref && !(DesktopPlatform.isLinux && useSystemTitleBar)
-    val transparentSidebarState = rememberUpdatedState(transparentSidebar)
     val appBackdrop = rememberLayerBackdrop {
-        if (!transparentSidebarState.value) drawRect(containerColor)
+        drawRect(containerColor)
         drawContent()
     }
     val menuBackdrop = rememberLayerBackdrop {
@@ -7720,7 +7737,7 @@ internal fun DesktopFrame(
         Box(
             modifier
                 .fillMaxSize()
-                .background(if (transparentSidebar) Color.Transparent else containerColor)
+                .background(containerColor)
                 .then(linuxDragModifier)
                 .desktopMenuPointer(menuPortal),
         ) {
@@ -7785,13 +7802,6 @@ internal fun DesktopFrame(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
-                                        .then(
-                                            if (transparentSidebar) {
-                                                Modifier.padding(start = activeSidebarWidth).background(containerColor)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
                                         .hazeSource(haze),
                                 ) { backdrop(false) }
                                 Column(

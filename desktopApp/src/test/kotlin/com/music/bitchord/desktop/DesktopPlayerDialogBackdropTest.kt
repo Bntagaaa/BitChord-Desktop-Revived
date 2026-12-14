@@ -194,16 +194,14 @@ class DesktopPlayerDialogBackdropTest {
     }
 
     @Test
-    fun accountSheetOverTransparentSidebarBlursLayer2SidebarInLiquidGlassAndHazeModes() {
+    fun accountSheetOverSidebarBlursLayer2SidebarInLiquidGlassAndHazeModes() {
         val prevThemeMode = DesktopTheme.mode
-        val prevTransparentSidebar = DesktopAppearanceSettings.transparentSidebar.value
         val prevLiquidGlass = DesktopAppearanceSettings.liquidGlass.value
         val prevReduceBlur = DesktopAppearanceSettings.reduceDynamicBlur.value
         val prevAppChromeBlur = DesktopAppearanceSettings.blurPreference(DesktopBlurArea.APP_CHROME).value
         val prevMenusBlur = DesktopAppearanceSettings.blurPreference(DesktopBlurArea.MENUS_POPUPS).value
         try {
             DesktopTheme.selectMode(DesktopThemeMode.DARK)
-            DesktopAppearanceSettings.setTransparentSidebar(true)
             DesktopAppearanceSettings.setReduceDynamicBlur(false)
             DesktopAppearanceSettings.setBlurPreference(DesktopBlurArea.APP_CHROME, true)
             DesktopAppearanceSettings.setBlurPreference(DesktopBlurArea.MENUS_POPUPS, true)
@@ -281,7 +279,6 @@ class DesktopPlayerDialogBackdropTest {
             )
         } finally {
             DesktopTheme.selectMode(prevThemeMode)
-            DesktopAppearanceSettings.setTransparentSidebar(prevTransparentSidebar)
             DesktopAppearanceSettings.setLiquidGlass(prevLiquidGlass)
             DesktopAppearanceSettings.setReduceDynamicBlur(prevReduceBlur)
             DesktopAppearanceSettings.setBlurPreference(DesktopBlurArea.APP_CHROME, prevAppChromeBlur)
