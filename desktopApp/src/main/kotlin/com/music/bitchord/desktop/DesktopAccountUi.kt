@@ -107,6 +107,7 @@ internal fun DesktopAccountSelector(
     onSelect: (DesktopGoogleAccount, DesktopYouTubeProfile) -> Unit,
     onAddAccount: () -> Unit,
     onRemoveAccount: (DesktopGoogleAccount) -> Unit,
+    onOpenSettings: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     DesktopRegisterFlyout(DesktopFlyoutLayer.ACCOUNT, onDismiss = onDismiss)
@@ -212,6 +213,15 @@ internal fun DesktopAccountSelector(
                         DesktopSelectorAction(DesktopIcons.Settings.ManageAccounts, "Manage accounts") {
                             managing = !managing
                         }
+                    }
+                }
+                item {
+                    DesktopSelectorAction(
+                        DesktopIcons.Settings.General,
+                        DesktopStrings["settings", "Settings"],
+                    ) {
+                        onDismiss()
+                        onOpenSettings()
                     }
                 }
                 item { Spacer(Modifier.height(6.dp)) }
