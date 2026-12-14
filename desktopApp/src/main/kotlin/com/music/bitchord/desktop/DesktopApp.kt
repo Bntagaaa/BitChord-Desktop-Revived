@@ -307,6 +307,14 @@ import bitchord.desktopapp.generated.resources.sf_pro_display_heavy
 import bitchord.desktopapp.generated.resources.sf_pro_display_medium
 import bitchord.desktopapp.generated.resources.sf_pro_display_regular
 import bitchord.desktopapp.generated.resources.sf_pro_display_semibold
+import bitchord.desktopapp.generated.resources.sidebar_nav_downloads
+import bitchord.desktopapp.generated.resources.sidebar_nav_history
+import bitchord.desktopapp.generated.resources.sidebar_nav_home
+import bitchord.desktopapp.generated.resources.sidebar_nav_library
+import bitchord.desktopapp.generated.resources.sidebar_nav_local_music
+import bitchord.desktopapp.generated.resources.sidebar_nav_new
+import bitchord.desktopapp.generated.resources.sidebar_nav_radio
+import bitchord.desktopapp.generated.resources.sidebar_nav_search
 import com.music.bitchord.sharedui.resources.Res as SharedUiRes
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ArtistPage
