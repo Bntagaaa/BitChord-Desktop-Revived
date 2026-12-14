@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal enum class DesktopBlurArea(val title: String, val description: String, val preferenceKey: String) {
     SIDE_PANELS(
         "Lyrics, Queue & Details panels",
-        "The frosted right-hand panels on Home",
+        "The floating Lyrics, Queue and Details panels",
         "blur_side_panels",
     ),
     QUICK_SEARCH(
@@ -97,6 +97,7 @@ internal object DesktopAppearanceSettings {
     private val _animateLyricsWhileUnfocused = flag(KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED, false)
     private val _reduceDynamicBlur = flag(KEY_REDUCE_DYNAMIC_BLUR, false)
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
+    private val _liquidGlass = flag(KEY_LIQUID_GLASS, true)
     private val _blurPreferences = DesktopBlurArea.entries.associateWith { flag(it.preferenceKey, true) }
     private val _performanceProfile = MutableStateFlow(
         runCatching {
@@ -109,6 +110,7 @@ internal object DesktopAppearanceSettings {
     private val _hideLyricsPreview = flag(KEY_HIDE_LYRICS_PREVIEW, false)
     private val _showTotalDuration = flag(KEY_SHOW_TOTAL_DURATION, false)
     private val _disableSpotifyCanvas = flag(KEY_DISABLE_SPOTIFY_CANVAS, false)
+    private val _useSystemTitleBar = flag(KEY_USE_SYSTEM_TITLE_BAR, false)
     // New floating bottom player is the default. The original top player is opt-in.
     private val _enableOldTopMusicPlayerStyle = flag(KEY_ENABLE_OLD_TOP_MUSIC_PLAYER_STYLE, false)
     // v1.8 Explore cards remain the default; the classic v1.7 sleeve can be opted into.
@@ -125,6 +127,9 @@ internal object DesktopAppearanceSettings {
 
     /** Shows player icons, text and dark menus in plain white instead of tinting them with the artwork. */
     val disableBlendEffects: StateFlow<Boolean> = _disableBlendEffects
+
+    /** Uses refractive Liquid Glass shaders for floating surfaces. */
+    val liquidGlass: StateFlow<Boolean> = _liquidGlass
 
     /** Performance profile for graphics rendering. */
     val performanceProfile: StateFlow<DesktopPerformanceProfile> = _performanceProfile
@@ -156,6 +161,9 @@ internal object DesktopAppearanceSettings {
     /** Disables Spotify Canvas lookups and playback across the player and details panel. */
     val disableSpotifyCanvas: StateFlow<Boolean> = _disableSpotifyCanvas
 
+    /** Uses the OS system title bar instead of the integrated window controls. */
+    val useSystemTitleBar: StateFlow<Boolean> = _useSystemTitleBar
+
     /** Restores the original desktop top player instead of the floating bottom dock. */
     val enableOldTopMusicPlayerStyle: StateFlow<Boolean> = _enableOldTopMusicPlayerStyle
 
@@ -172,6 +180,8 @@ internal object DesktopAppearanceSettings {
     fun setReduceDynamicBlur(value: Boolean) = write(KEY_REDUCE_DYNAMIC_BLUR, value, _reduceDynamicBlur)
 
     fun setDisableBlendEffects(value: Boolean) = write(KEY_DISABLE_BLEND_EFFECTS, value, _disableBlendEffects)
+
+    fun setLiquidGlass(value: Boolean) = write(KEY_LIQUID_GLASS, value, _liquidGlass)
 
     fun setPerformanceProfile(profile: DesktopPerformanceProfile) {
         DesktopPersistence().saveString(KEY_PERFORMANCE_PROFILE, profile.name)
@@ -191,6 +201,8 @@ internal object DesktopAppearanceSettings {
 
     fun setDisableSpotifyCanvas(value: Boolean) = write(KEY_DISABLE_SPOTIFY_CANVAS, value, _disableSpotifyCanvas)
 
+    fun setUseSystemTitleBar(value: Boolean) = write(KEY_USE_SYSTEM_TITLE_BAR, value, _useSystemTitleBar)
+
     fun setEnableOldTopMusicPlayerStyle(value: Boolean) =
         write(KEY_ENABLE_OLD_TOP_MUSIC_PLAYER_STYLE, value, _enableOldTopMusicPlayerStyle)
 
@@ -207,12 +219,14 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED = "animate_lyrics_while_unfocused"
     internal const val KEY_REDUCE_DYNAMIC_BLUR = "reduce_dynamic_blur"
     internal const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
+    internal const val KEY_LIQUID_GLASS = "liquid_glass"
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     internal const val KEY_HIDE_LYRICS_PREVIEW = "hide_lyrics_preview"
     internal const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     internal const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"
+    internal const val KEY_USE_SYSTEM_TITLE_BAR = "use_system_title_bar"
     internal const val KEY_ENABLE_OLD_TOP_MUSIC_PLAYER_STYLE = "enable_old_top_music_player_style"
     internal const val KEY_USE_OLD_EXPLORE_CARDS = "use_old_explore_cards"
 }

@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.music.bitchord.desktop.icons.DesktopIcons
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
@@ -111,21 +113,30 @@ internal val DesktopSettingsPageGutter = 28.dp
  */
 internal val DesktopSettingsPageWidth = 840.dp
 
+internal val LocalDesktopSettingsTitleInsets = staticCompositionLocalOf { 0.dp to 0.dp }
+
 /** A page of Settings: a column down the middle of the page area, as tall as the area. */
 @Composable
 internal fun DesktopSettingsPageFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val gutter = if (maxWidth < 500.dp) 16.dp else DesktopSettingsPageGutter
-        Column(
-            Modifier
-                .widthIn(max = DesktopSettingsPageWidth)
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(horizontal = gutter),
-            content = content,
-        )
+        val sideSlack = ((maxWidth - DesktopSettingsPageWidth) / 2f).coerceAtLeast(0.dp)
+        val extraStart = if (linuxHeaderActive) (linuxImmersive.contentLeadingInset - sideSlack - gutter).coerceAtLeast(0.dp) else 0.dp
+        val extraEnd = if (linuxHeaderActive) (linuxImmersive.pageTrailingInset - sideSlack - gutter).coerceAtLeast(0.dp) else 0.dp
+        CompositionLocalProvider(LocalDesktopSettingsTitleInsets provides (extraStart to extraEnd)) {
+            Column(
+                Modifier
+                    .widthIn(max = DesktopSettingsPageWidth)
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .padding(horizontal = gutter),
+                content = content,
+            )
+        }
     }
 }
 
@@ -232,8 +243,8 @@ internal fun DesktopFlyoutCard(
 ) {
     val shape = RoundedCornerShape(20.dp)
     val decoration = when {
-        frosted -> modifier.clip(shape).desktopBarGlass(shape, DesktopBlurArea.QUICK_SEARCH)
-        glass -> modifier.clip(shape).desktopBarGlass(shape)
+        frosted -> modifier.desktopDialogGlass(shape, scrim = DesktopScrim, area = DesktopBlurArea.QUICK_SEARCH)
+        glass -> modifier.desktopDialogGlass(shape, scrim = DesktopScrim)
         else -> modifier.desktopCard(shape)
     }
     Box(decoration) {
@@ -342,6 +353,21 @@ internal fun DesktopDropdownMenuItem(
 }
 
 /**
+ * Disables Compose Desktop's extra 60% dialog scrim because [DesktopDialogFrame] already
+ * paints its own 50% click-to-dismiss scrim matching [desktopDialogGlass].
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun desktopDialogProperties(
+    dismissOnBackPress: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
+): DialogProperties = DialogProperties(
+    dismissOnBackPress = dismissOnBackPress,
+    dismissOnClickOutside = dismissOnClickOutside,
+    usePlatformDefaultWidth = false,
+    scrimColor = Color.Transparent,
+)
+
+/**
  * Shared modal frame matching the modernized "New playlist" dialog style:
  * glass surface, 20.dp rounded corners, and a click-to-dismiss scrim.
  */
@@ -374,8 +400,7 @@ internal fun DesktopDialogFrame(
                 .padding(16.dp)
                 .widthIn(max = maxWidth)
                 .fillMaxWidth()
-                .clip(shape)
-                .desktopBarGlass(shape),
+                .desktopDialogGlass(shape, scrim = Color.Black.copy(alpha = 0.5f)),
         ) {
             // Swallows clicks that land on the panel's own background so they do not reach the
             // scrim behind it and dismiss what was just clicked.

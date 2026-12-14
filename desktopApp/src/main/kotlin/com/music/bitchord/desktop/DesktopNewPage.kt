@@ -77,32 +77,40 @@ internal fun DesktopNewPage(
     val shelves = (state as? UiState.Success)?.data.orEmpty().filter { it.items.isNotEmpty() }
 
     val integratedTitleBar = LocalDesktopIntegratedTitleBar.current
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            top = if (integratedTitleBar) 0.dp else 8.dp,
-            bottom = contentPadding.calculateBottomPadding() + 24.dp,
-        ),
-    ) {
-        item(key = "new-page-title") {
-            Text(
-                text = "New",
-                modifier = Modifier.padding(
-                    start = DESKTOP_PAGE_GUTTER,
-                    end = DESKTOP_PAGE_GUTTER,
-                    top = if (integratedTitleBar) 0.dp else 8.dp,
-                    bottom = 8.dp,
-                ),
-                style = if (LocalDesktopCompactHeadings.current) {
-                    MaterialTheme.typography.headlineLarge
-                } else {
-                    MaterialTheme.typography.displayLarge
-                },
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-            )
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
+    Column(modifier.fillMaxSize()) {
+        if (linuxHeaderActive) {
+            DesktopImmersivePageHeader(title = "New")
         }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(
+                top = if (integratedTitleBar || linuxHeaderActive) 0.dp else 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
+        ) {
+            if (!linuxHeaderActive) {
+                item(key = "new-page-title") {
+                    Text(
+                        text = "New",
+                        modifier = Modifier.padding(
+                            start = DESKTOP_PAGE_GUTTER,
+                            end = DESKTOP_PAGE_GUTTER,
+                            top = if (integratedTitleBar) 0.dp else 8.dp,
+                            bottom = 8.dp,
+                        ),
+                        style = if (LocalDesktopCompactHeadings.current) {
+                            MaterialTheme.typography.headlineLarge
+                        } else {
+                            MaterialTheme.typography.displayLarge
+                        },
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                    )
+                }
+            }
 
         when (state) {
             is UiState.Loading -> item(key = "new-loading") {
@@ -191,6 +199,7 @@ internal fun DesktopNewPage(
                 }
             }
         }
+    }
     }
 }
 

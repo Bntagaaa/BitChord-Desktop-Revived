@@ -36,13 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 
 /** What the column beside the page is showing. */
 internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS }
@@ -51,7 +48,6 @@ internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS }
  * Apple Music's right-hand sidebar: the lyrics or the queue in a column beside the page, while the
  * player itself stays closed. Home extends beneath the glass; other pages reserve a solid column.
  */
-@OptIn(ExperimentalHazeApi::class)
 @Composable
 internal fun DesktopSidePanelColumn(
     panel: DesktopSidePanel?,
@@ -62,11 +58,11 @@ internal fun DesktopSidePanelColumn(
     // Held through the exit, so the column slides out with what it had in it rather than empty.
     var shown by remember { mutableStateOf(panel) }
     if (panel != null) shown = panel
-    val haze = LocalDesktopHaze.current
-    val glassActive = blurBackground && haze != null &&
+    val glassActive = blurBackground &&
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.SIDE_PANELS)
-    // Lyrics, Queue and Details share the same material even while crossfading.
+    // Lyrics, Queue and Details share the same docked glass material on every page.
     val panelFill = DesktopTheme.palette.lyricsSurface
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
     AnimatedVisibility(
         visible = panel != null,
         enter = expandHorizontally(tween(SLIDE_MS, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) +
@@ -75,18 +71,24 @@ internal fun DesktopSidePanelColumn(
             fadeOut(tween(SLIDE_MS / 2)),
     ) {
         val glass = if (glassActive) {
-            Modifier.hazeEffect(state = requireNotNull(haze)) {
-                blurEnabled = true
-                blurRadius = 40.dp
-                inputScale = HazeInputScale.FixedVisual(0.25f)
-                noiseFactor = 0f
-                backgroundColor = panelFill
-                tints = listOf(HazeTint(panelFill.copy(alpha = 0.73f)))
-            }
-        } else Modifier.background(panelFill)
+            Modifier.desktopLiquidGlass(
+                shape = RectangleShape,
+                area = DesktopBlurArea.SIDE_PANELS,
+                blurRadiusDp = 18f,
+                surfaceOpacity = if (DesktopTheme.isDark) 0.62f else 0.76f,
+                useLens = false,
+                highlight = null,
+                shadow = null,
+                fallbackColor = panelFill,
+                frostedFallbackAlpha = 0.73f,
+                frostedBlurRadiusDp = 40f,
+            )
+        } else {
+            Modifier.background(panelFill)
+        }
         Box(Modifier.width(SIDE_PANEL_WIDTH).fillMaxHeight()) {
             Row(Modifier.matchParentSize().then(glass)) {
-                Box(Modifier.width(1.dp).fillMaxHeight().background(DesktopDivider))
+                Box(Modifier.width(0.5.dp).fillMaxHeight().background(DesktopDivider))
                 Crossfade(
                     targetState = shown ?: return@Row,
                     animationSpec = tween(CROSSFADE_MS),
@@ -98,12 +100,20 @@ internal fun DesktopSidePanelColumn(
                         ),
                     ) {
                         // Keep the existing panel geometry independent from its background material.
+                        val headerHeight = if (linuxImmersive.active) linuxImmersive.titleBarHeight else HEADER_HEIGHT
                         Column(Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(HEADER_HEIGHT)
-                                    .padding(start = 18.dp, end = 8.dp),
+                                    .height(headerHeight)
+                                    .padding(
+                                        start = 18.dp,
+                                        end = if (linuxImmersive.active && linuxImmersive.trailingInset > 0.dp) {
+                                            linuxImmersive.trailingInset
+                                        } else {
+                                            8.dp
+                                        },
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -117,7 +127,11 @@ internal fun DesktopSidePanelColumn(
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f),
                                 )
-                                DesktopToolbarButton(onClick = onClose, size = 28.dp) {
+                                DesktopToolbarButton(
+                                    onClick = onClose,
+                                    size = 28.dp,
+                                    modifier = Modifier.registerTitleBarInteractive("side_panel_close"),
+                                ) {
                                     Icon(
                                         DesktopIcons.Actions.Close,
                                         DesktopStrings["close", "Close"],

@@ -18,6 +18,7 @@ import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.snapshotFlow
@@ -164,6 +165,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -207,6 +209,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -348,6 +351,9 @@ import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.TransitionWindow
+import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.ui.icons.BitChordIcons
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
@@ -402,7 +408,7 @@ internal val DesktopSearchFill: Color get() = DesktopTheme.palette.searchSurface
 internal val DesktopSubtleFill: Color get() = DesktopTheme.palette.subtleFill
 
 /** The floating bars in the narrow layout. */
-private val DesktopBarGlass: Color get() = DesktopTheme.palette.barGlass
+internal val DesktopBarGlass: Color get() = DesktopTheme.palette.barGlass
 
 /** The backdrop the floating bars blur. */
 internal val LocalDesktopHaze = staticCompositionLocalOf<HazeState?> { null }
@@ -552,6 +558,7 @@ internal fun BitChordDesktopApp(
     pipHost: DesktopPipHost,
     playbackService: DesktopPlaybackService,
     startup: DesktopStartup,
+    initialSettingsPage: DesktopSettingsPage? = null,
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -695,7 +702,7 @@ internal fun BitChordDesktopApp(
     // In-flight tail of the Liked Music chain; replaced whenever the library is fetched again.
     var likedSyncJob by remember { mutableStateOf<Job?>(null) }
     var dislikedIds by remember { mutableStateOf(emptySet<String>()) }
-    val overlays = remember { DesktopOverlays() }
+    val overlays = remember { DesktopOverlays().apply { settingsPage = initialSettingsPage } }
     var downloads by remember { mutableStateOf(emptyList<Song>()) }
     var playlistDownloadRecords by remember { mutableStateOf(emptyList<DesktopPlaylistDownload>()) }
     var stalePlaylistDownloads by remember { mutableStateOf(setOf<String>()) }
@@ -4377,8 +4384,7 @@ internal fun BitChordDesktopApp(
                 showFirstLaunchWelcome || overlays.shortcuts || overlays.quickSearch
             },
         ) {
-            val homePanelOverlaysFeed = destination == DesktopDestination.LISTEN_NOW &&
-                overlays.settingsPage == null && !overlays.replay && openedArtist == null && openedCollection == null
+            val homePanelOverlaysFeed = true
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
             var floatingMiniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
@@ -4390,6 +4396,10 @@ internal fun BitChordDesktopApp(
                     overlays.nowPlaying && hasSelectedSong &&
                         (oldTopPlayerEnabled || playerMorphProgress.floatValue >= 0.999f)
                 }
+            }
+            var artistBackdropColor by remember { mutableStateOf<Color?>(null) }
+            LaunchedEffect(artistPageVisible) {
+                if (!artistPageVisible) artistBackdropColor = null
             }
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
@@ -4404,6 +4414,8 @@ internal fun BitChordDesktopApp(
                 hasFloatingPlayer = !oldTopPlayerEnabled,
                 homePanelOverlay = homePanelOverlaysFeed,
                 fullBleedTop = artistPageVisible,
+                sidePanelOpen = overlays.sidePanel != null,
+                nowPlayingOverlayOpen = overlays.nowPlaying,
                 menuPortal = menuPortal,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
                 // Only Replay dresses itself; everywhere else the chrome sits on the plain surface.
@@ -4416,6 +4428,7 @@ internal fun BitChordDesktopApp(
                         DesktopPageBackdrop(
                             artworkUrl = replaySummary.songs.firstOrNull()?.song?.thumbnailUrl
                                 .takeIf { overlays.replay && DesktopTheme.isDark },
+                            fallbackOverride = if (artistPageVisible) artistBackdropColor else null,
                             transparentBase = transparentBase,
                         )
                     }
@@ -4887,14 +4900,37 @@ internal fun BitChordDesktopApp(
                 },
                 overlay = {
                     val playerVisible = overlays.nowPlaying && selectedSong != null
-                    val playerSearchBackdrop = remember { HazeState() }
-                    val capturePlayerForSearch = playerVisible && overlays.quickSearch &&
-                        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.QUICK_SEARCH)
+                    val playerHaze = remember { HazeState() }
+                    val playerBackdrop = rememberLayerBackdrop {
+                        drawRect(Color.Black)
+                        drawContent()
+                    }
+                    val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+                    val flyoutOpen = isDesktopFlyoutOpen()
+                    val capturePlayerBackdrop = playerVisible && !reduceBlur && (
+                        flyoutOpen ||
+                        playerMenuOpen ||
+                        overlays.quickSearch ||
+                        overlays.shortcuts ||
+                        overlays.pipeline ||
+                        overlays.listenTogether ||
+                        overlays.accounts ||
+                        overlays.signIn ||
+                        overlays.spotifyImport ||
+                        overlays.playlistDialog ||
+                        playlistTarget != null
+                    )
+                    val activeOverlayHaze = if (capturePlayerBackdrop) playerHaze else LocalDesktopHaze.current
+                    val activeOverlayBackdrop = if (capturePlayerBackdrop) playerBackdrop else LocalDesktopBackdrop.current
                     val isCenteredVideo = videoBetaEnabled &&
                         selectedSong?.isVideo == true &&
                         selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CENTERED
                     DesktopPlayerSheet(
-                        modifier = if (capturePlayerForSearch) Modifier.hazeSource(playerSearchBackdrop) else Modifier,
+                        modifier = if (capturePlayerBackdrop) {
+                            Modifier.hazeSource(playerHaze).layerBackdrop(playerBackdrop)
+                        } else {
+                            Modifier
+                        },
                         onOpenPip = ::openPip,
                         dragToDismiss = !videoBetaEnabled || selectedSong?.isVideo != true || isCenteredVideo,
                         visible = playerVisible,
@@ -5067,7 +5103,11 @@ internal fun BitChordDesktopApp(
                                     .offset(x = columnEdge)
                                     .size(34.dp),
                             ) {
-                                CompositionLocalProvider(LocalDesktopMenuHorizontalBias provides (-220).dp) {
+                                CompositionLocalProvider(
+                                    LocalDesktopMenuHorizontalBias provides (-220).dp,
+                                    LocalDesktopHaze provides activeOverlayHaze,
+                                    LocalDesktopBackdrop provides activeOverlayBackdrop,
+                                ) {
                                     playerTrackMenu(current, onDismiss = { playerMenuOpen = false })
                                 }
                             }
@@ -5113,6 +5153,10 @@ internal fun BitChordDesktopApp(
                             )
                         }
                     }
+                    CompositionLocalProvider(
+                        LocalDesktopHaze provides activeOverlayHaze,
+                        LocalDesktopBackdrop provides activeOverlayBackdrop,
+                    ) {
                     DesktopConnectPairApprovalDialog()
                     if (overlays.accounts) {
                         DesktopAccountSelector(
@@ -5318,16 +5362,13 @@ internal fun BitChordDesktopApp(
                         DesktopKeyboardShortcutsModal(onDismiss = { overlays.shortcuts = false })
                     }
                     if (overlays.quickSearch) {
-                        val backdrop = if (playerVisible) playerSearchBackdrop else LocalDesktopHaze.current
-                        CompositionLocalProvider(LocalDesktopHaze provides backdrop) {
-                            DesktopQuickSearch(
-                                controller = quickSearchState,
-                                focusRequester = quickSearchFocusRequester,
-                                onSelect = { selectQuickSearchResult(it, keepOpen = false) },
-                                onSearchAll = ::openQuickSearchInFullSearch,
-                                onDismiss = ::dismissQuickSearch,
-                            )
-                        }
+                        DesktopQuickSearch(
+                            controller = quickSearchState,
+                            focusRequester = quickSearchFocusRequester,
+                            onSelect = { selectQuickSearchResult(it, keepOpen = false) },
+                            onSearchAll = ::openQuickSearchInFullSearch,
+                            onDismiss = ::dismissQuickSearch,
+                        )
                     }
                     if (showFirstLaunchWelcome) {
                         DesktopWelcomeScreen(
@@ -5426,6 +5467,7 @@ internal fun BitChordDesktopApp(
                                 exitProcess(0)
                             }
                         }
+                    }
                 },
             ) { contentPadding ->
                 // Desktop pages start at the same top edge as Library. Only preserve space for the
@@ -5435,6 +5477,8 @@ internal fun BitChordDesktopApp(
                 val occludedScrolling = remember(outerScrolling, playerOccludesBackgroundState) {
                     { outerScrolling() || playerOccludesBackgroundState.value }
                 }
+                val linuxImmersive = LocalDesktopLinuxImmersive.current
+                val linuxHeaderActive = linuxImmersive.active && !oldTopPlayerEnabled
                 CompositionLocalProvider(
                     LocalPullToRefreshEnabled provides false,
                     LocalShelfRowChrome provides DesktopShelfRowChrome,
@@ -5855,6 +5899,7 @@ internal fun BitChordDesktopApp(
                             // A channel subscription is the account's, so a guest is never shown
                             // the button.
                             onToggleSubscription = if (youtubeSignedIn) ::toggleSubscription else null,
+                            onBackdropColor = { artistBackdropColor = it },
                             contentPadding = contentPadding,
                         )
                         openedCollection?.loading == true -> DesktopPageScaffold(contentPadding) {
@@ -5927,15 +5972,27 @@ internal fun BitChordDesktopApp(
                             contentPadding = contentPadding,
                         )
                         destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> Column(Modifier.fillMaxSize()) {
-                            TextButton(onClick = { showMoodGrid = false }) { Text("Back to Home") }
+                            if (linuxHeaderActive) {
+                                DesktopImmersivePageHeader(
+                                    title = "Moods",
+                                    onBack = { showMoodGrid = false },
+                                )
+                            } else {
+                                TextButton(onClick = { showMoodGrid = false }) { Text("Back to Home") }
+                            }
                             MoodGridPage(
                                 gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
                                 onClick = { mood, label -> openTopPick(TopPicks.moodStation(mood), label) },
                                 contentPadding = sharedPagePadding,
+                                modifier = Modifier.weight(1f),
                                 artworkMotion = !shortcutBlockedByModal && overlays.settingsPage == null && !overlays.nowPlaying && shortcutWindowInfo.isWindowFocused && !DesktopAppearanceSettings.reduceAnimation.value,
                             )
                         }
-                        destination == DesktopDestination.LISTEN_NOW -> HomeScreen(
+                        destination == DesktopDestination.LISTEN_NOW -> Column(Modifier.fillMaxSize()) {
+                            if (linuxHeaderActive) {
+                                DesktopImmersivePageHeader(title = "Home")
+                            }
+                            HomeScreen(
                             topPicks = topPicks.takeIf {
                                 !DesktopContentPreferences.hideTopPicks && homeIdentity == selectedHomeIdentity
                             },
@@ -5961,6 +6018,7 @@ internal fun BitChordDesktopApp(
                                 UiState.Success(trimmed)
                             } ?: homeState,
                             listState = homeListState,
+                            modifier = Modifier.weight(1f),
                             onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
                             onRetry = {
                                 topPicksCacheFresh = false
@@ -5973,7 +6031,7 @@ internal fun BitChordDesktopApp(
                             },
                             pullState = rememberPullToRefreshState(),
                             contentPadding = sharedPagePadding,
-                            title = "Home",
+                            title = if (linuxHeaderActive) null else "Home",
                             currentSong = playback.song,
                             isPlaying = playback.isPlaying,
                             signedIn = true,
@@ -5989,11 +6047,17 @@ internal fun BitChordDesktopApp(
                             onShelfOpen = ::openShelfDestination,
                             homeLayout = DesktopContentPreferences.homeLayout,
                         )
-                        destination == DesktopDestination.RADIO -> MixesScreen(
-                            title = "Radio",
+                        }
+                        destination == DesktopDestination.RADIO -> Column(Modifier.fillMaxSize()) {
+                            if (linuxHeaderActive) {
+                                DesktopImmersivePageHeader(title = "Radio")
+                            }
+                            MixesScreen(
+                            title = if (linuxHeaderActive) null else "Radio",
                             state = radioState,
                             signedIn = youtubeSignedIn,
                             listState = radioListState,
+                            modifier = Modifier.weight(1f),
                             onItemClick = { item -> openShelfItem(item, "Radio") },
                             // Existing desktop playlist long-press actions are not implemented;
                             // avoid replacing a browse destination with a track-only song menu.
@@ -6005,6 +6069,7 @@ internal fun BitChordDesktopApp(
                             pullState = rememberPullToRefreshState(),
                             contentPadding = sharedPagePadding,
                         )
+                        }
                         destination == DesktopDestination.NEW -> DesktopNewPage(
                             state = newState,
                             listState = newListState,
@@ -6015,6 +6080,9 @@ internal fun BitChordDesktopApp(
                             contentPadding = sharedPagePadding,
                         )
                         (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE) && selectedMoodGenre != null -> Column(Modifier.fillMaxSize()) {
+                            if (linuxHeaderActive) {
+                                DesktopImmersivePageHeader(title = selectedMoodGenre!!.title)
+                            }
                             MoodGenrePlaylistsScreen(
                                 title = selectedMoodGenre!!.title,
                                 state = moodGenreShelves,
@@ -6026,6 +6094,7 @@ internal fun BitChordDesktopApp(
                                 },
                                 contentPadding = PaddingValues(bottom = sharedPagePadding.calculateBottomPadding()),
                                 modifier = Modifier.weight(1f),
+                                showTitle = !linuxHeaderActive,
                             )
                         }
                         destination == DesktopDestination.SEARCH -> {
@@ -6127,7 +6196,15 @@ internal fun BitChordDesktopApp(
                             showField = true,
                             searchField = { focusRequester ->
                                 Box(
-                                    Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp),
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .then(if (linuxHeaderActive) Modifier.heightIn(min = linuxImmersive.titleBarHeight) else Modifier)
+                                        .padding(
+                                            start = if (linuxHeaderActive) 16.dp + linuxImmersive.contentLeadingInset else 0.dp,
+                                            end = if (linuxHeaderActive) 16.dp + linuxImmersive.pageTrailingInset else 0.dp,
+                                            top = if (linuxHeaderActive) 4.dp else 18.dp,
+                                            bottom = if (linuxHeaderActive) 8.dp else 14.dp,
+                                        ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     DesktopSearchField(
@@ -6139,7 +6216,10 @@ internal fun BitChordDesktopApp(
                                         onFocusChanged = { focused ->
                                             searchSession.focus(focused)
                                         },
-                                        modifier = Modifier.widthIn(max = 540.dp).padding(horizontal = 24.dp),
+                                        modifier = Modifier
+                                            .widthIn(max = 540.dp)
+                                            .then(if (linuxHeaderActive) Modifier else Modifier.padding(horizontal = 24.dp))
+                                            .registerTitleBarInteractive("search_field"),
                                         placeholder = "Artists, Songs, Lyrics, and More",
                                         pill = true,
                                     )
@@ -6215,10 +6295,16 @@ internal fun BitChordDesktopApp(
                         destination == DesktopDestination.LIBRARY && libraryShowAll != null -> Column(Modifier.fillMaxSize()) {
                             // The phone keeps the grid's sort beside it, in the bar above; here it sits
                             // at the end of the row the way back is on.
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp),
-                                horizontalArrangement = Arrangement.End,
-                            ) { DesktopLibrarySortMenu() }
+                            if (linuxHeaderActive) {
+                                DesktopImmersivePageHeader(title = libraryShowAll!!.title) {
+                                    DesktopLibrarySortMenu()
+                                }
+                            } else {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp),
+                                    horizontalArrangement = Arrangement.End,
+                                ) { DesktopLibrarySortMenu() }
+                            }
                             LibraryGridPage(
                                 shelf = libraryShowAll!!,
                                 gridState = libraryGridState,
@@ -6232,10 +6318,15 @@ internal fun BitChordDesktopApp(
                                     .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
                             )
                         }
-                        destination == DesktopDestination.LIBRARY -> LibraryScreen(
+                        destination == DesktopDestination.LIBRARY -> Column(Modifier.fillMaxSize()) {
+                            if (linuxHeaderActive) {
+                                DesktopImmersivePageHeader(title = "Library")
+                            }
+                            LibraryScreen(
                             signedIn = youtubeSignedIn,
                             state = libraryState,
                             listState = libraryListState,
+                            modifier = Modifier.weight(1f),
                             onShelfItemClick = ::openLibraryItem,
                             onShelfItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
                             onNewPlaylist = { overlays.playlistDialog = true },
@@ -6275,9 +6366,10 @@ internal fun BitChordDesktopApp(
                             contentPadding = sharedPagePadding,
                             links = libraryLinks,
                             deviceItems = libraryDeviceItems,
-                            showTitle = true,
+                            showTitle = !linuxHeaderActive,
                             animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
                         )
+                        }
                         destination == DesktopDestination.HISTORY -> DesktopHistoryPage(
                             // The account's history when there is one, and what
                             // this computer played when there is not.
@@ -6374,18 +6466,22 @@ internal fun DesktopTopBar(
 
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
     val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
+    val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val captionInsetStart = linuxImmersive.contentLeadingInset
     val captionInsetEnd = DesktopWindowsCaptionMetrics.captionInsetEnd(
         isWindows = DesktopPlatform.isWindows,
         isFullscreen = fullScreen,
         uiScalePercent = uiScalePercent,
         isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
-    )
+        useSystemTitleBar = useSystemTitleBar,
+    ) + linuxImmersive.trailingInset
 
     // Render the whole bar as a flat, opaque theme surface even if dynamic blur is enabled.
     BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
         // The top player adapts to the actual space beside the sidebar (minus any integrated caption
-        // buttons on Windows), not the sidebar's rail breakpoint. The current track must never disappear.
-        val availableWidthDp = (maxWidth.value - captionInsetEnd.value).coerceAtLeast(0f)
+        // buttons on Windows or Linux), not the sidebar's rail breakpoint. The current track must never disappear.
+        val availableWidthDp = (maxWidth.value - captionInsetStart.value - captionInsetEnd.value).coerceAtLeast(0f)
         val fullControls = DesktopTopBarWidthPolicy.showFullControls(availableWidthDp)
         val showCompactSkip = DesktopTopBarWidthPolicy.showCompactSkipControls(availableWidthDp)
         val showCompactPanels = DesktopTopBarWidthPolicy.showCompactSidePanels(availableWidthDp)
@@ -6396,7 +6492,7 @@ internal fun DesktopTopBar(
                     .weight(1f)
                     .fillMaxHeight()
                     .background(DesktopTheme.palette.chromeSurface)
-                    .padding(start = 14.dp, end = 12.dp + captionInsetEnd),
+                    .padding(start = 14.dp + captionInsetStart, end = 12.dp + captionInsetEnd),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Brand, navigation and account switching live in the sidebar.
@@ -6734,6 +6830,23 @@ internal fun DesktopToolbarButton(
     }
 }
 
+internal val LocalDesktopSidebarFloating = compositionLocalOf { false }
+
+internal enum class DesktopSidebarSurfaceMode {
+    FLOATING_GLASS,
+    LIQUID_GLASS,
+    SOLID,
+}
+
+internal fun resolveDesktopSidebarSurfaceMode(
+    floating: Boolean,
+    liquidGlassAvailable: Boolean,
+): DesktopSidebarSurfaceMode = when {
+    floating -> DesktopSidebarSurfaceMode.FLOATING_GLASS
+    liquidGlassAvailable -> DesktopSidebarSurfaceMode.LIQUID_GLASS
+    else -> DesktopSidebarSurfaceMode.SOLID
+}
+
 @Composable
 private fun DesktopSidebar(
     collapsed: Boolean,
@@ -6781,21 +6894,63 @@ private fun DesktopSidebar(
     } else {
         DesktopTheme.palette.sidebarSurface
     }
-    // Keep the expanded and collapsed navigation rail opaque in both blur modes.
-    // Do not overlay Haze or a reflective dissolve mask over the sidebar fill.
+    // Docked Apple Music macOS sidebar with Liquid Glass blur.
+    // The narrow-window floating drawer always uses blurred glass with an opaque backing.
+    val floating = LocalDesktopSidebarFloating.current
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val liquidGlassAvailable = liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable)
+    val sidebarSurface = when (surfaceMode) {
+        DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
+        DesktopSidebarSurfaceMode.FLOATING_GLASS,
+        DesktopSidebarSurfaceMode.LIQUID_GLASS -> {
+            val base = if (surfaceMode == DesktopSidebarSurfaceMode.FLOATING_GLASS) {
+                Modifier.background(DesktopBackground)
+            } else {
+                Modifier
+            }
+            base.desktopLiquidGlass(
+                shape = RectangleShape,
+                area = DesktopBlurArea.APP_CHROME,
+                blurRadiusDp = 18f,
+                surfaceOpacity = if (DesktopTheme.isDark) 0.58f else 0.72f,
+                useLens = false,
+                highlight = null,
+                shadow = null,
+                fallbackColor = sidebarColor,
+            )
+        }
+    }
     Box(
         Modifier
             .width(width)
             .fillMaxHeight()
             .clipToBounds()
-            .background(sidebarColor),
+            .then(sidebarSurface),
     ) {
         Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 16.dp),
+            Modifier.fillMaxSize().padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = if (linuxImmersive.active) 0.dp else 16.dp,
+                bottom = 16.dp,
+            ),
         ) {
             if (collapsed) {
-                Box(Modifier.fillMaxWidth().height(35.dp), contentAlignment = Alignment.Center) {
+                if (linuxImmersive.active && linuxImmersive.theme.layout.hasLeading) {
+                    Spacer(Modifier.height(linuxImmersive.titleBarHeight))
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(if (linuxImmersive.active && !linuxImmersive.theme.layout.hasLeading) linuxImmersive.titleBarHeight else 35.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     IconButton(
                         onClick = onToggleCollapse,
                         modifier = Modifier.registerTitleBarInteractive("sidebar_toggle_collapsed"),
@@ -6808,37 +6963,63 @@ private fun DesktopSidebar(
                         )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-            } else Row(
-                Modifier.fillMaxWidth().padding(start = 9.dp, top = 1.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(Res.drawable.bitchord_logo_original),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(DesktopForeground),
-                    modifier = Modifier.width(28.dp).height(18.dp),
-                )
-                // Keep the compact, proportional wordmark clear at 80% through 125%
-                // UI zoom. The SVG also has breathing room around its glyph outlines.
-                Spacer(Modifier.width(13.dp))
-                Image(
-                    painter = painterResource(Res.drawable.bitchord_wordmark),
-                    contentDescription = "BitChord",
-                    modifier = Modifier
-                        .width(84.dp * wordmarkScaleCompensation)
-                        .height(18.dp * wordmarkScaleCompensation),
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                    colorFilter = ColorFilter.tint(DesktopForeground),
-                )
-                Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp).registerTitleBarInteractive("sidebar_toggle_expanded"),
+                Spacer(Modifier.height(if (linuxImmersive.active) 8.dp else 16.dp))
+            } else if (linuxImmersive.active && linuxImmersive.theme.layout.hasLeading) {
+                // Top-left window controls sit in this corner: omit the BitChord logo and wordmark
+                // and shift the collapse toggle clear of the buttons in the shared header band.
+                Row(
+                    Modifier.fillMaxWidth().height(linuxImmersive.titleBarHeight),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width((linuxImmersive.leadingInset - 12.dp).coerceAtLeast(0.dp)))
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = onToggleCollapse,
+                        modifier = Modifier.size(28.dp).registerTitleBarInteractive("sidebar_toggle_expanded"),
+                    ) {
+                        Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
+                    }
                 }
+                Spacer(Modifier.height(8.dp))
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (linuxImmersive.active) Modifier.height(linuxImmersive.titleBarHeight)
+                            else Modifier.padding(top = 1.dp, bottom = 16.dp),
+                        )
+                        .padding(start = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        painter = painterResource(Res.drawable.bitchord_logo_original),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(DesktopForeground),
+                        modifier = Modifier.width(28.dp).height(18.dp),
+                    )
+                    // Keep the compact, proportional wordmark clear at 80% through 125%
+                    // UI zoom. The SVG also has breathing room around its glyph outlines.
+                    Spacer(Modifier.width(13.dp))
+                    Image(
+                        painter = painterResource(Res.drawable.bitchord_wordmark),
+                        contentDescription = "BitChord",
+                        modifier = Modifier
+                            .width(84.dp * wordmarkScaleCompensation)
+                            .height(18.dp * wordmarkScaleCompensation),
+                        alignment = Alignment.CenterStart,
+                        contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(DesktopForeground),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = onToggleCollapse,
+                        modifier = Modifier.size(28.dp).registerTitleBarInteractive("sidebar_toggle_expanded"),
+                    ) {
+                        Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                if (linuxImmersive.active) Spacer(Modifier.height(8.dp))
             }
             var playlistsExpanded by remember { mutableStateOf(true) }
             var spotifyPlaylistsExpanded by remember { mutableStateOf(true) }
@@ -7515,6 +7696,8 @@ internal fun DesktopFrame(
     hasFloatingPlayer: Boolean,
     homePanelOverlay: Boolean,
     fullBleedTop: Boolean = false,
+    sidePanelOpen: Boolean = false,
+    nowPlayingOverlayOpen: Boolean = false,
     menuPortal: DesktopMenuPortalState,
     onMenuClosed: () -> Unit,
     modifier: Modifier = Modifier,
@@ -7540,6 +7723,20 @@ internal fun DesktopFrame(
 ) {
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
+    val overlayHaze = remember { HazeState() }
+    val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val appBackdrop = rememberLayerBackdrop {
+        drawRect(containerColor)
+        drawContent()
+    }
+    val menuBackdrop = rememberLayerBackdrop {
+        drawRect(containerColor)
+        drawContent()
+    }
+    val overlayBackdrop = rememberLayerBackdrop {
+        drawRect(containerColor)
+        drawContent()
+    }
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
@@ -7549,12 +7746,41 @@ internal fun DesktopFrame(
         isWindows = DesktopPlatform.isWindows,
         isFullscreen = fullScreen,
         isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
+        useSystemTitleBar = useSystemTitleBar,
+    )
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val nativeWindow = LocalDesktopNativeWindow.current
+    val linuxTheme = rememberLinuxWindowControlTheme(
+        visible = DesktopPlatform.isLinux && !useSystemTitleBar,
+        windowFocused = windowFocused,
+    )
+    val linuxImmersiveActive = DesktopPlatform.isLinux && !useSystemTitleBar && !fullScreen
+    val linuxTitleBarHeight = DesktopLinuxCaptionMetrics.titleBarHeight(uiScalePercent)
+    val linuxLeadingInset = if (linuxImmersiveActive) {
+        DesktopLinuxCaptionMetrics.sideInset(linuxTheme.layout.leading.size, linuxTheme.style, uiScalePercent)
+    } else 0.dp
+    val linuxTrailingInset = if (linuxImmersiveActive) {
+        DesktopLinuxCaptionMetrics.sideInset(linuxTheme.layout.trailing.size, linuxTheme.style, uiScalePercent)
+    } else 0.dp
+    val pageTrailingInset = if (sidePanelOpen) 0.dp else linuxTrailingInset
+    val baseLinuxImmersiveState = DesktopLinuxImmersiveState(
+        active = linuxImmersiveActive,
+        legacyTopBar = oldTopPlayerEnabled,
+        theme = linuxTheme,
+        titleBarHeight = linuxTitleBarHeight,
+        leadingInset = linuxLeadingInset,
+        trailingInset = linuxTrailingInset,
+        contentLeadingInset = 0.dp,
+        pageTrailingInset = pageTrailingInset,
     )
     val hitTestRegistry = remember { DesktopTitleBarHitTestRegistry() }
     val windowActions = LocalDesktopWindowActions.current
     val density = LocalDensity.current
     val systemDensity = LocalDesktopSystemDensity.current ?: density
     val integratedTitleBarSpacerHeight = DesktopWindowsCaptionMetrics.integratedTitleBarHeight(uiScalePercent)
+    val linuxDragHeightPx = with(density) {
+        (if (oldTopPlayerEnabled && !nowPlayingOverlayOpen) DesktopWindowsCaptionMetrics.TOP_PLAYER_HEIGHT else linuxTitleBarHeight).toPx()
+    }
     LaunchedEffect(
         DesktopWindowsNativeCaption.attachedRevision,
         integratedCaptionActive,
@@ -7572,21 +7798,112 @@ internal fun DesktopFrame(
         }
     }
     val menuOpen = menuPortal.entry.value != null
+    val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+    val overlayFlyoutOpen = isDesktopFlyoutOpen()
+    val captureOverlayBackdrop = !reduceBlur && !nowPlayingOverlayOpen && overlayFlyoutOpen
     hitTestRegistry.overlayBlocked = menuOpen
     val hasIntegratedTitleBarSpacer = !oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop
+    val linuxDragModifier = if (linuxImmersiveActive) {
+        Modifier.pointerInput(nativeWindow, linuxImmersiveActive, linuxDragHeightPx, windowActions) {
+            var lastTapTimeNs = 0L
+            var lastTapPos = Offset.Zero
+            awaitPointerEventScope {
+                while (true) {
+                    val downEvent = awaitPointerEvent(PointerEventPass.Main)
+                    if (downEvent.type != PointerEventType.Press || !downEvent.buttons.isPrimaryPressed) continue
+                    val down = downEvent.changes.firstOrNull { it.pressed } ?: continue
+                    if (down.isConsumed || hitTestRegistry.overlayBlocked) continue
+                    val pos = down.position
+                    if (pos.y < 0f || pos.y > linuxDragHeightPx) continue
+                    if (hitTestRegistry.interactiveRects.values.any { it.contains(pos) }) continue
+
+                    var startedDrag = false
+                    var released = false
+                    while (true) {
+                        val nextEvent = awaitPointerEvent(PointerEventPass.Main)
+                        val change = nextEvent.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            released = !change.isConsumed
+                            break
+                        }
+                        if (change.isConsumed) break
+                        if ((change.position - pos).getDistance() > with(this) { 4.dp.toPx() }) {
+                            startedDrag = true
+                            change.consume()
+                            val handled = DesktopLinuxWindowDrag.beginMoveResize(
+                                nativeWindow,
+                                DesktopLinuxWindowDrag.MOVE,
+                            )
+                            if (!handled && nativeWindow != null) {
+                                val startPointer = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
+                                val startLoc = nativeWindow.location
+                                if (startPointer != null) {
+                                    while (true) {
+                                        val moveEvent = awaitPointerEvent(PointerEventPass.Main)
+                                        val moveChange = moveEvent.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!moveChange.pressed) break
+                                        moveChange.consume()
+                                        val curPointer = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull() ?: continue
+                                        nativeWindow.setLocation(
+                                            startLoc.x + (curPointer.x - startPointer.x),
+                                            startLoc.y + (curPointer.y - startPointer.y),
+                                        )
+                                    }
+                                }
+                            }
+                            break
+                        }
+                    }
+                    if (!startedDrag && released) {
+                        val nowNs = System.nanoTime()
+                        val doubleClickDist = with(this) { 8.dp.toPx() }
+                        if (nowNs - lastTapTimeNs <= 400_000_000L && (pos - lastTapPos).getDistance() <= doubleClickDist) {
+                            lastTapTimeNs = 0L
+                            windowActions?.onToggleMaximize()
+                        } else {
+                            lastTapTimeNs = nowNs
+                            lastTapPos = pos
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
     CompositionLocalProvider(
         LocalDesktopHaze provides haze,
+        LocalDesktopBackdrop provides appBackdrop,
         LocalDesktopMenuPortal provides menuPortal,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
+        LocalDesktopLinuxImmersive provides baseLinuxImmersiveState,
     ) {
-        Box(modifier.fillMaxSize().background(containerColor).desktopMenuPointer(menuPortal)) {
-            // Preserve blur for the floating player; the sidebar itself remains opaque.
-            Box(Modifier.fillMaxSize().hazeSource(haze)) { backdrop(false) }
-            // Capture the visible page and expanded player only while a menu is open.
-            Column(Modifier.fillMaxSize().then(if (menuOpen) Modifier.hazeSource(menuHaze) else Modifier)) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(containerColor)
+                .then(linuxDragModifier)
+                .desktopMenuPointer(menuPortal),
+        ) {
+            // Capture the visible page and expanded player, excluding the menu itself.
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (menuOpen) Modifier.hazeSource(menuHaze).layerBackdrop(menuBackdrop) else Modifier),
+            ) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                    BoxWithConstraints(
+                        Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (captureOverlayBackdrop) {
+                                    Modifier.hazeSource(overlayHaze).layerBackdrop(overlayBackdrop)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
                         val narrow = DesktopSidebarWidthPolicy.shouldUseRail(maxWidth.value)
                         val inlineCollapsed = DesktopSidebarWidthPolicy.isInlineCollapsed(
                             maxWidth.value, sidebarCollapsed,
@@ -7594,126 +7911,160 @@ internal fun DesktopFrame(
                         val drawerVisible = DesktopSidebarWidthPolicy.isDrawerVisible(
                             maxWidth.value, sidebarDrawerOpen,
                         )
+                        val activeSidebarWidth = if (inlineCollapsed) 72.dp else 220.dp
+                        val contentLeadingInset = (linuxLeadingInset - activeSidebarWidth).coerceAtLeast(0.dp)
+                        val scopedLinuxImmersiveState = baseLinuxImmersiveState.copy(
+                            contentLeadingInset = contentLeadingInset,
+                        )
+                        val sidePanelWidthPx = remember { mutableIntStateOf(0) }
+                        var floatingPlayerDockHeightPx by remember { mutableIntStateOf(0) }
+                        val floatingPlayerHeight = if (hasFloatingPlayer) {
+                            val measured = with(density) { floatingPlayerDockHeightPx.toDp() }
+                            // Match the default dock height (8.dp top + 58.dp pill + 20.dp bottom)
+                            // on the initial frame before onSizeChanged reports to avoid any jump.
+                            if (measured > 0.dp) measured else 86.dp
+                        } else {
+                            0.dp
+                        }
+                        val overlayState = rememberUpdatedState(homePanelOverlay)
+                        val shelfEndInset = remember { { if (overlayState.value) sidePanelWidthPx.intValue else 0 } }
+                        val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
+                        val contentEndPadding = if (homePanelOverlay) 0.dp else with(density) {
+                            sidePanelWidthPx.intValue.coerceAtLeast(0).toDp()
+                        }
                         // Resizing back to desktop width must not reopen a stale drawer later.
                         LaunchedEffect(narrow) {
                             if (!narrow) onSidebarDrawerOpenChange(false)
                         }
 
-                        Row(Modifier.fillMaxSize()) {
-                            sidebar(
-                                inlineCollapsed,
-                                {
-                                    if (narrow) onSidebarDrawerOpenChange(true)
-                                    else onSidebarCollapsedChange(!sidebarCollapsed)
-                                },
-                                { onSidebarDrawerOpenChange(false) },
-                            )
-                            Column(Modifier.weight(1f).fillMaxHeight()) {
-                                // Only the legacy top player uses compact chrome at narrow widths.
-                                topBar(narrow)
-                                if (!oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop) {
-                                    Spacer(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(integratedTitleBarSpacerHeight),
-                                    )
-                                }
-                                DesktopPageWithSidePanel(
-                                    overlayPanel = homePanelOverlay,
-                                    modifier = Modifier.fillMaxWidth().weight(1f),
-                                    panel = trailing,
+                        CompositionLocalProvider(
+                            LocalDesktopLinuxImmersive provides scopedLinuxImmersiveState,
+                            LocalDesktopShelfEndInset provides shelfEndInset,
+                            LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
+                        ) {
+                            // Layer 1 (recorded into appBackdrop + haze): full-bleed backdrop + scrolling pages.
+                            Box(Modifier.fillMaxSize().layerBackdrop(appBackdrop)) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .hazeSource(haze),
+                                ) { backdrop(false) }
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(start = activeSidebarWidth, end = contentEndPadding),
                                 ) {
-                                    Box(Modifier.fillMaxSize()) {
-                                        var floatingPlayerDockHeightPx by remember { mutableStateOf(0) }
-                                        val density = LocalDensity.current
-                                        val floatingPlayerHeight = if (hasFloatingPlayer) {
-                                            val measured = with(density) { floatingPlayerDockHeightPx.toDp() }
-                                            // Match the default dock height (8.dp top + 58.dp pill + 20.dp bottom)
-                                            // on the initial frame before onSizeChanged reports to avoid any jump.
-                                            if (measured > 0.dp) measured else 86.dp
-                                        } else {
-                                            0.dp
-                                        }
-                                        CompositionLocalProvider(
-                                            LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
-                                        ) {
-                                            Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                                                content(
-                                                    PaddingValues(
-                                                        start = 0.dp,
-                                                        end = 0.dp,
-                                                        bottom = when {
-                                                            oldTopPlayerEnabled -> 16.dp
-                                                            narrow && hasFloatingPlayer -> 132.dp
-                                                            narrow -> 24.dp
-                                                            else -> 132.dp
-                                                        },
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                        // Home paints beneath the frosted panel, but the floating player
-                                        // must be laid out within the uncovered area just like Search.
-                                        // Read the panel's animated measured width to avoid overlap
-                                        // while opening, closing, or resizing the desktop window.
-                                        val shelfEndInset = LocalDesktopShelfEndInset.current
-                                        val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
-                                        Box(
+                                    // Only the legacy top player uses compact chrome at narrow widths.
+                                    topBar(narrow)
+                                    if (!oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop) {
+                                        Spacer(
                                             Modifier
-                                                .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .padding(end = playerEndPadding)
-                                                .onSizeChanged { floatingPlayerDockHeightPx = it.height },
-                                            contentAlignment = Alignment.BottomCenter,
-                                        ) { bottomBar(false) }
+                                                .height(integratedTitleBarSpacerHeight),
+                                        )
+                                    }
+                                    Box(Modifier.fillMaxWidth().weight(1f).hazeSource(haze)) {
+                                        content(
+                                            PaddingValues(
+                                                start = 0.dp,
+                                                end = 0.dp,
+                                                bottom = when {
+                                                    oldTopPlayerEnabled -> 16.dp
+                                                    narrow && hasFloatingPlayer -> 132.dp
+                                                    narrow -> 24.dp
+                                                    else -> 132.dp
+                                                },
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Layer 2: glass right side panel, floating bottom player, and docked glass left sidebar.
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxHeight()
+                                    .onSizeChanged { sidePanelWidthPx.intValue = it.width },
+                            ) {
+                                trailing()
+                            }
+
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(start = activeSidebarWidth, end = playerEndPadding)
+                                    .onSizeChanged { floatingPlayerDockHeightPx = it.height },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) { bottomBar(false) }
+
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterStart)
+                                    .fillMaxHeight(),
+                            ) {
+                                sidebar(
+                                    inlineCollapsed,
+                                    {
+                                        if (narrow) onSidebarDrawerOpenChange(true)
+                                        else onSidebarCollapsedChange(!sidebarCollapsed)
+                                    },
+                                    { onSidebarDrawerOpenChange(false) },
+                                )
+                            }
+
+                            // A temporary Task-Manager-style drawer: no reflow of the content below.
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = drawerVisible,
+                                enter = fadeIn(animationSpec = tween(150)),
+                                exit = fadeOut(animationSpec = tween(120)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.26f))
+                                        .plainClickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { onSidebarDrawerOpenChange(false) },
+                                )
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = drawerVisible,
+                                modifier = Modifier.align(Alignment.CenterStart),
+                                enter = slideInHorizontally(
+                                    initialOffsetX = { -it / 3 }, animationSpec = tween(180),
+                                ),
+                                exit = slideOutHorizontally(
+                                    targetOffsetX = { -it / 3 }, animationSpec = tween(140),
+                                ),
+                            ) {
+                                val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+                                Box(
+                                    Modifier
+                                        .width(220.dp)
+                                        .fillMaxHeight()
+                                        .shadow(elevation = 18.dp, shape = drawerShape)
+                                        .clip(drawerShape),
+                                ) {
+                                    CompositionLocalProvider(LocalDesktopSidebarFloating provides true) {
+                                        sidebar(
+                                            false,
+                                            { onSidebarDrawerOpenChange(false) },
+                                            { onSidebarDrawerOpenChange(false) },
+                                        )
                                     }
                                 }
                             }
                         }
-
-                        // A temporary Task-Manager-style drawer: no reflow of the content below.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = drawerVisible,
-                            enter = fadeIn(animationSpec = tween(150)),
-                            exit = fadeOut(animationSpec = tween(120)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.26f))
-                                    .plainClickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) { onSidebarDrawerOpenChange(false) },
-                            )
-                        }
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = drawerVisible,
-                            modifier = Modifier.align(Alignment.CenterStart),
-                            enter = slideInHorizontally(
-                                initialOffsetX = { -it / 3 }, animationSpec = tween(180),
-                            ),
-                            exit = slideOutHorizontally(
-                                targetOffsetX = { -it / 3 }, animationSpec = tween(140),
-                            ),
-                        ) {
-                            val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
-                            Box(
-                                Modifier
-                                    .width(220.dp)
-                                    .fillMaxHeight()
-                                    .shadow(elevation = 18.dp, shape = drawerShape)
-                                    .clip(drawerShape),
-                            ) {
-                                sidebar(
-                                    false,
-                                    { onSidebarDrawerOpenChange(false) },
-                                    { onSidebarDrawerOpenChange(false) },
-                                )
-                            }
-                        }
                     }
-                    overlay()
+                    CompositionLocalProvider(
+                        LocalDesktopHaze provides if (captureOverlayBackdrop) overlayHaze else haze,
+                        LocalDesktopBackdrop provides if (captureOverlayBackdrop) overlayBackdrop else appBackdrop,
+                    ) {
+                        overlay()
+                    }
                 }
             }
             if (integratedCaptionActive && windowActions != null) {
@@ -7726,8 +8077,47 @@ internal fun DesktopFrame(
                     modifier = Modifier.align(Alignment.TopEnd),
                 )
             }
+            if (linuxImmersiveActive && windowActions != null) {
+                val forceLightControls = fullBleedTop || nowPlayingOverlayOpen
+                val isMaximized = placement == androidx.compose.ui.window.WindowPlacement.Maximized
+                if (linuxTheme.layout.hasLeading) {
+                    DesktopLinuxCaptionButtonCluster(
+                        buttons = linuxTheme.layout.leading,
+                        style = linuxTheme.style,
+                        isMaximized = isMaximized,
+                        isLeading = true,
+                        forceLightContent = forceLightControls,
+                        kdeCloseHoverColor = linuxTheme.kdeCloseHoverColor,
+                        onMinimize = windowActions.onMinimize,
+                        onToggleMaximize = windowActions.onToggleMaximize,
+                        onClose = windowActions.onClose,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+                if (linuxTheme.layout.hasTrailing) {
+                    DesktopLinuxCaptionButtonCluster(
+                        buttons = linuxTheme.layout.trailing,
+                        style = linuxTheme.style,
+                        isMaximized = isMaximized,
+                        isLeading = false,
+                        forceLightContent = forceLightControls,
+                        kdeCloseHoverColor = linuxTheme.kdeCloseHoverColor,
+                        onMinimize = windowActions.onMinimize,
+                        onToggleMaximize = windowActions.onToggleMaximize,
+                        onClose = windowActions.onClose,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                }
+            }
+            DesktopLinuxWindowEdgeResizeOverlay(
+                window = nativeWindow,
+                enabled = linuxImmersiveActive && placement == androidx.compose.ui.window.WindowPlacement.Floating,
+            )
             // Menus overlay the entire client area. They must never take space in the Column.
-            CompositionLocalProvider(LocalDesktopHaze provides menuHaze) {
+            CompositionLocalProvider(
+                LocalDesktopHaze provides menuHaze,
+                LocalDesktopBackdrop provides menuBackdrop,
+            ) {
                 DesktopMenuPortal(menuPortal)
             }
         }
@@ -7741,8 +8131,12 @@ internal fun DesktopFrame(
  * ink so a page of text stays readable over it.
  */
 @Composable
-private fun DesktopPageBackdrop(artworkUrl: String?, transparentBase: Boolean) {
-    val fallbackColor = if (DesktopTheme.isLight) DesktopTheme.palette.replaySurface else DesktopBackground
+private fun DesktopPageBackdrop(
+    artworkUrl: String?,
+    fallbackOverride: Color? = null,
+    transparentBase: Boolean,
+) {
+    val fallbackColor = fallbackOverride ?: if (DesktopTheme.isLight) DesktopTheme.palette.replaySurface else DesktopBackground
     Box(
         Modifier
             .fillMaxSize()
@@ -7803,6 +8197,7 @@ private fun DesktopArtistPage(
     onShelfItemClick: (ShelfItem, String?) -> Unit,
     /** Null for a guest: a channel subscription is the account's. */
     onToggleSubscription: ((SubscriptionState) -> Unit)?,
+    onBackdropColor: ((Color) -> Unit)? = null,
     contentPadding: PaddingValues,
 ) {
     // Use Continued's artist metadata and caching; keep Revived's UI and behaviour.
@@ -7830,6 +8225,10 @@ private fun DesktopArtistPage(
 
                 val palette = rememberDesktopArtworkPalette(if (appleArt?.background != null) null else artist.thumbnailUrl)
                 val artistBackground = appleArtistWash(appleArt?.background ?: palette.primary.toArgb())
+                DisposableEffect(artistBackground) {
+                    onBackdropColor?.invoke(artistBackground)
+                    onDispose {}
+                }
                 val artistForeground = Color.White
                 val artistSecondary = Color.White.copy(alpha = 0.72f)
                 val artistScheme = MaterialTheme.colorScheme.copy(
@@ -8791,34 +9190,48 @@ private fun DesktopHistoryPage(
     menu: (@Composable (Song) -> Unit)? = null,
 ) {
     val historyListState = rememberLazyListState()
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     DesktopPageScaffold(contentPadding) {
-        LazyColumn(
-            state = historyListState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(historyListState),
-            contentPadding = pagePadding(start = DesktopPageGutter, end = DesktopPageGutter, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            item(key = "history-heading") {
-                Text(
-                    "History",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = DesktopForeground,
-                    modifier = Modifier.padding(top = 0.dp, bottom = 12.dp),
-                )
+        Column(Modifier.fillMaxSize()) {
+            if (linuxHeaderActive) {
+                DesktopImmersivePageHeader(title = "History")
             }
-            if (history.isEmpty()) item { DesktopEmptyPage(BitChordIcons.Clock, "Nothing played yet", "Songs you play will show up here.") }
-            else items(history, key = Song::videoId) {
-                DesktopSongRow(
-                    song = it,
-                    liked = false,
-                    onClick = onSongClick,
-                    onToggleLike = null,
-                    onDownload = onDownload,
-                    onAddToPlaylist = onAddToPlaylist,
-                    downloaded = it.videoId in downloadedIds,
-                    downloadInProgress = it.videoId in downloadInProgress,
-                    menu = menu,
-                )
+            LazyColumn(
+                state = historyListState,
+                modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(historyListState),
+                contentPadding = pagePadding(
+                    start = DesktopPageGutter,
+                    top = if (linuxHeaderActive) 4.dp else 0.dp,
+                    end = DesktopPageGutter,
+                    bottom = 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!linuxHeaderActive) {
+                    item(key = "history-heading") {
+                        Text(
+                            "History",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = DesktopForeground,
+                            modifier = Modifier.padding(top = 0.dp, bottom = 12.dp),
+                        )
+                    }
+                }
+                if (history.isEmpty()) item { DesktopEmptyPage(BitChordIcons.Clock, "Nothing played yet", "Songs you play will show up here.") }
+                else items(history, key = Song::videoId) {
+                    DesktopSongRow(
+                        song = it,
+                        liked = false,
+                        onClick = onSongClick,
+                        onToggleLike = null,
+                        onDownload = onDownload,
+                        onAddToPlaylist = onAddToPlaylist,
+                        downloaded = it.videoId in downloadedIds,
+                        downloadInProgress = it.videoId in downloadInProgress,
+                        menu = menu,
+                    )
+                }
             }
         }
     }
@@ -9176,23 +9589,31 @@ private fun DesktopLocalMusicPage(
         filteredSongs.groupBy { it.albumName?.takeIf(String::isNotBlank) ?: "Unknown Album" }
             .entries.sortedBy { it.key.lowercase() }
     }
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     DesktopPageScaffold(contentPadding) {
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = DesktopPageGutter),
-        ) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 0.dp, bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+        Column(Modifier.fillMaxSize()) {
+            if (linuxHeaderActive) {
+                DesktopImmersivePageHeader(title = title)
+            }
+            Column(
+                Modifier.fillMaxWidth().weight(1f).padding(horizontal = DesktopPageGutter),
             ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = DesktopForeground,
-                )
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 0.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!linuxHeaderActive) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = DesktopForeground,
+                        )
+                    }
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -9332,6 +9753,7 @@ private fun DesktopLocalMusicPage(
                         ?: DesktopEmptyPage(emptyIcon, emptyTitle, emptyDescription)
                 DownloadsTab.ARTISTS -> DesktopLibraryGroupingContent(artists, view, onGroupClick = { drillDown = it })
                 DownloadsTab.ALBUMS -> DesktopLibraryGroupingContent(albums, view, onGroupClick = { drillDown = it })
+            }
             }
         }
     }
@@ -9597,18 +10019,24 @@ private fun DesktopCollectionPage(
         )
     }
     val collectionListState = remember(collection.browseId) { LazyListState() }
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     DesktopPageScaffold(contentPadding) {
-        LazyColumn(
-            state = collectionListState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(collectionListState),
-            contentPadding = pagePadding(
-                start = DesktopPageGutter,
-                top = DesktopPageGutter,
-                end = DesktopPageGutter,
-                bottom = 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
+        Column(Modifier.fillMaxSize()) {
+            if (linuxHeaderActive) {
+                Spacer(Modifier.height(linuxImmersive.titleBarHeight))
+            }
+            LazyColumn(
+                state = collectionListState,
+                modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(collectionListState),
+                contentPadding = pagePadding(
+                    start = DesktopPageGutter,
+                    top = if (linuxHeaderActive) 4.dp else DesktopPageGutter,
+                    end = DesktopPageGutter,
+                    bottom = 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
             item {
                 // A compact web-player-scale detail header for BOTH albums and playlists.
                 // Preserve the app's font family, theme, artwork renderer and menu behavior.
@@ -10038,6 +10466,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -10344,26 +10773,102 @@ internal fun hasActivePlayback(videoId: String, title: String, artist: String?):
 @Composable
 private fun Song.isNowPlaying(): Boolean = isSameTrackAs(LocalNowPlaying.current)
 
-/** The frosted pane shared by floating bars, Search, and Quick Search. */
+/** The Liquid Glass (or frosted Haze fallback) pane shared by floating bars, Search, and Quick Search. */
 @Composable
 internal fun Modifier.desktopBarGlass(
     shape: Shape,
     area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
-): Modifier =
-    desktopFrosted(
+): Modifier {
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    if (shape is CornerBasedShape &&
+        liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(area) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return desktopLiquidGlass(
+            shape = shape,
+            area = area,
+            blurRadiusDp = 8f,
+            surfaceOpacity = if (DesktopTheme.isDark) 0.40f else 0.48f,
+            lensMaxDp = 48f,
+            fallbackColor = DesktopBarGlass,
+        )
+    }
+    return desktopFrosted(
         DesktopBarGlass,
         tintAlpha = 0.55f,
         allowBlur = DesktopAppearanceSettings.blurEnabled(area),
     ).border(0.5.dp, DesktopBarEdge, shape)
+}
 
 /**
- * Menu glass shares Quick Search's exact frosted material, including tint,
- * noise, blur radius and edge. Keep its separate MENUS_POPUPS blur preference:
- * disabling Quick Search's blur must not unexpectedly disable every menu.
- * DesktopMenuGlass owns only the visual surface, never menu dimensions.
+ * Glass surface for modal dialogs sitting above a dimmed scrim.
+ * Attenuates the sampled backdrop with [scrim] before applying the glass tint so the dialog
+ * matches the dimmed scene around it instead of glowing at full undimmed brightness.
+ */
+@Composable
+internal fun Modifier.desktopDialogGlass(
+    shape: Shape,
+    scrim: Color = DesktopScrim,
+    area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
+): Modifier {
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val isDark = DesktopTheme.isDark
+    if (shape is CornerBasedShape &&
+        liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(area) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return this
+            .background(DesktopBackground, shape)
+            .desktopLiquidGlass(
+                shape = shape,
+                area = area,
+                blurRadiusDp = 16f,
+                surfaceOpacity = if (isDark) 0.44f else 0.64f,
+                lensMaxDp = 24f,
+                fallbackColor = DesktopBarGlass,
+                backdropScrim = scrim,
+            )
+    }
+    return this
+        .clip(shape)
+        .background(DesktopBackground, shape)
+        .desktopFrosted(
+            DesktopBarGlass,
+            tintAlpha = 0.55f,
+            allowBlur = DesktopAppearanceSettings.blurEnabled(area),
+            scrim = scrim,
+        )
+        .border(0.5.dp, DesktopBarEdge, shape)
+}
+
+/**
+ * Menu glass shares Quick Search's exact frosted material (or Liquid Glass when enabled),
+ * keeping its separate MENUS_POPUPS blur preference.
  */
 @Composable
 internal fun Modifier.desktopMenuGlass(shape: Shape): Modifier {
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    if (shape is CornerBasedShape &&
+        liquidGlassEnabled &&
+        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.MENUS_POPUPS) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return desktopLiquidGlass(
+            shape = shape,
+            area = DesktopBlurArea.MENUS_POPUPS,
+            blurRadiusDp = 12f,
+            surfaceOpacity = if (DesktopTheme.isDark) 0.48f else 0.58f,
+            lensMaxDp = 32f,
+            fallbackColor = DesktopBarGlass,
+            frostedFallbackAlpha = DesktopMenuGlassStyle.TINT_ALPHA,
+            frostedBlurRadiusDp = DesktopMenuGlassStyle.BLUR_RADIUS_DP.toFloat(),
+        )
+    }
     val isDark = DesktopTheme.isDark
     val rimBrush = Brush.verticalGradient(
         0.0f to if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.70f),
@@ -10428,13 +10933,14 @@ internal fun desktopChromeDivider(): Color = DesktopDivider
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
-private fun Modifier.desktopFrosted(
+internal fun Modifier.desktopFrosted(
     opaque: Color,
     tintAlpha: Float,
     allowBlur: Boolean,
     edge: DesktopChromeEdge = DesktopChromeEdge.NONE,
     fade: Float = 0f,
     blurRadius: Dp = 30.dp,
+    scrim: Color = Color.Transparent,
 ): Modifier {
     val haze = LocalDesktopHaze.current
     if (haze == null || !allowBlur) {
@@ -10449,7 +10955,10 @@ private fun Modifier.desktopFrosted(
         inputScale = HazeInputScale.FixedVisual(0.33f)
         // Dark enough that white text on the pane always wins, translucent enough that the
         // colour of what is behind it still comes through.
-        tints = listOf(HazeTint(DesktopTheme.palette.chromeSurface.copy(alpha = tintAlpha)))
+        tints = buildList {
+            if (scrim.alpha > 0f) add(HazeTint(scrim))
+            add(HazeTint(DesktopTheme.palette.chromeSurface.copy(alpha = tintAlpha)))
+        }
         noiseFactor = 0f
         // Assigned either way: the scope belongs to the node and outlives the draw, so a pane that
         // stops dissolving — the leading stretch of the top bar, when the window grows back out of
