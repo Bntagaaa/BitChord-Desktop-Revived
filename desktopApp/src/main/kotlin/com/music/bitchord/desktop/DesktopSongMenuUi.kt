@@ -581,6 +581,7 @@ internal data class DesktopCollectionMenuActions(
     val onStartMix: (() -> Unit)?,
     val onPlayNext: (() -> Unit)?,
     val onAddToQueue: (() -> Unit)?,
+    val onAddToPlaylist: (() -> Unit)? = null,
     val onDownloadAll: (() -> Unit)?,
     val onShare: (() -> Unit)?,
     val onSaveToLibrary: (() -> Unit)? = null,
@@ -615,6 +616,12 @@ internal fun DesktopCollectionContextMenu(
         }
         actions.onAddToQueue?.let { queue ->
             DesktopMenuRow(DesktopIcons.Actions.PlayLast, "Add to queue") { onDismiss(); queue() }
+        }
+        actions.onAddToPlaylist?.let { add ->
+            DesktopMenuRow(DesktopIcons.Actions.PlaylistAdd, DesktopStrings["add_to_playlist", "Add to playlist"]) {
+                onDismiss()
+                add()
+            }
         }
         actions.onSaveToLibrary?.let { save ->
             DesktopMenuRow(
