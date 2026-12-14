@@ -254,7 +254,33 @@ fun String?.durationMillis(): Long {
 }
 
 /** As [Song.artworkAt], for artwork that isn't a track's. */
-fun String?.artworkAt(px: Int): String? = this?.replace(SIZE_HINT, "w$px-h$px")
+fun String?.artworkAt(px: Int): String? {
+    if (this == null) return null
+    val sized = this.replace(SIZE_HINT, "w$px-h$px")
+    return if (isYouTubeThumbnailHost(this)) upgradeYouTubeThumbnail(sized, px) else sized
+}
+
+internal fun isYouTubeThumbnailHost(url: String): Boolean {
+    val host = url.substringAfter("://", "")
+        .ifEmpty { url.substringAfter("//", "") }
+        .substringBefore('/')
+        .substringBefore(':')
+        .substringBefore('?')
+        .lowercase()
+    return host == "i.ytimg.com" || host.endsWith(".ytimg.com") ||
+        host == "img.youtube.com" || host.endsWith(".youtube.com")
+}
+
+private val YT_THUMB_NAME_REGEX = Regex("/(default|mqdefault|hqdefault|sddefault)\\.([a-zA-Z0-9]+)")
+
+internal fun upgradeYouTubeThumbnail(url: String, px: Int): String {
+    val targetRendition = when {
+        px >= 480 -> "maxresdefault"
+        px >= 240 -> "sddefault"
+        else -> null
+    } ?: return url
+    return url.replace(YT_THUMB_NAME_REGEX, "/$targetRendition.$2")
+}
 
 private val SIZE_HINT = Regex("""w\d+-h\d+""")
 
@@ -290,6 +316,9 @@ const val NOTIFICATION_ART_PX = 544
  * track had artwork at all.
  */
 const val PLAYER_ART_PX = 1200
+
+/** Memory-cache namespace shared by the player and same-resolution widgets. */
+const val PLAYER_ART_MEMORY_CACHE_KEY_EXTRA = "bitchord_player_art_px"
 
 enum class BrowseType { ALBUM, ARTIST, PLAYLIST, OTHER }
 

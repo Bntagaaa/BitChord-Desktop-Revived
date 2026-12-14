@@ -179,6 +179,9 @@ private val DefaultHideStatusBar = MutableStateFlow(false)
 private val DefaultPlayerLayout = MutableStateFlow(PlayerLayout.CLASSIC)
 private val DefaultPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
 private val DefaultDisableBlendEffects = MutableStateFlow(false)
+private val DefaultHideLyricsPreview = MutableStateFlow(false)
+private val DefaultShowTotalDuration = MutableStateFlow(false)
+private val DefaultDisableSpotifyCanvas = MutableStateFlow(false)
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 
 /** Final calibrated desktop menu glass: fixed 47% tint and 35 dp blur.
@@ -284,7 +287,10 @@ interface PlayerSettingsSource {
     val audioQualityWifi: StateFlow<AudioQuality>
     val canvasOverCellular: StateFlow<Boolean>
     val fullBleedArtwork: StateFlow<Boolean>
+    val showTotalDuration: StateFlow<Boolean> get() = DefaultShowTotalDuration
     val hideSongStatus: StateFlow<Boolean>
+    /** Hides the lyrics preview strip on the main and mini player screens. */
+    val hideLyricsPreview: StateFlow<Boolean> get() = DefaultHideLyricsPreview
     val hideVolumeBar: StateFlow<Boolean>
     val lastPlayerScreen: StateFlow<LastPlayerScreen>
     val legacyMeshGradient: StateFlow<Boolean>
@@ -297,6 +303,7 @@ interface PlayerSettingsSource {
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>
     val meteredConnection: StateFlow<Boolean?>
     val preferUsbDac: StateFlow<Boolean>
+    val disableSpotifyCanvas: StateFlow<Boolean> get() = DefaultDisableSpotifyCanvas
     val prioritizeSpotifyCanvas: StateFlow<Boolean>
     val reduceAnimation: StateFlow<Boolean>
     val reduceDynamicBlur: StateFlow<Boolean>

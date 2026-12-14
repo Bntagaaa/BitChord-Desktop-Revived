@@ -687,10 +687,16 @@ private fun DesktopMiniPlayerTrack(
                         maxLines = 1,
                         softWrap = false,
                     )
+                    val showTotalDuration by DesktopAppearanceSettings.showTotalDuration.collectAsState()
+                    val totalDuration = durationMs.takeIf { it > 0L }
                     val remainingMs = durationMs - elapsedMs
                     val remainingSeconds = remainingMs / 1_000L
                     Text(
-                        text = remember(remainingSeconds) { "-" + formatTime(remainingMs) },
+                        text = if (showTotalDuration && totalDuration != null) {
+                            remember(totalDuration) { formatTime(totalDuration) }
+                        } else {
+                            remember(remainingSeconds) { "-" + formatTime(remainingMs) }
+                        },
                         color = foreground,
                         style = timeStyle,
                         textAlign = TextAlign.End,
