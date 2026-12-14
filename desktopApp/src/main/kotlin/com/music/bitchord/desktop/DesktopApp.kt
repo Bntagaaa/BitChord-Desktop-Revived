@@ -6875,7 +6875,7 @@ private fun DesktopSidebar(
     onConnectSpotify: () -> Unit,
 ) {
     val width by animateDpAsState(
-        targetValue = if (collapsed) 72.dp else 220.dp,
+        targetValue = if (collapsed) 72.dp else 200.dp,
         animationSpec = tween(durationMillis = 180),
         label = "Sidebar width",
     )
@@ -7940,7 +7940,7 @@ internal fun DesktopFrame(
                         val drawerVisible = DesktopSidebarWidthPolicy.isDrawerVisible(
                             maxWidth.value, sidebarDrawerOpen,
                         )
-                        val activeSidebarWidth = if (inlineCollapsed) 72.dp else 220.dp
+                        val activeSidebarWidth = if (inlineCollapsed) 72.dp else 200.dp
                         val contentLeadingInset = (linuxLeadingInset - activeSidebarWidth).coerceAtLeast(0.dp)
                         val scopedLinuxImmersiveState = baseLinuxImmersiveState.copy(
                             contentLeadingInset = contentLeadingInset,
@@ -8072,7 +8072,7 @@ internal fun DesktopFrame(
                                 val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
                                 Box(
                                     Modifier
-                                        .width(220.dp)
+                                        .width(200.dp)
                                         .fillMaxHeight()
                                         .shadow(elevation = 18.dp, shape = drawerShape)
                                         .clip(drawerShape),
