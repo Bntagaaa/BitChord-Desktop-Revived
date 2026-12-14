@@ -2969,7 +2969,7 @@ internal fun BitChordDesktopApp(
         // A focused search field disappears when a result opens a page. Return focus to the
         // shortcut host before that happens so Back and keyboard traversal work immediately.
         releaseShortcutTextFocus()
-        overlays.settingsPage = page
+        if (overlays.openSettingsPage(page, DesktopWindowMode::exit)) settingsSession++
     }
     // A tray Settings request remounts the main Window first, then opens a fresh settings page.
     val openSettingsRequest by DesktopWindowVisibility.settingsRequest.collectAsState()
@@ -4002,7 +4002,10 @@ internal fun BitChordDesktopApp(
             volume = it
             persistence.saveString("volume", it.toString())
         }
-        DesktopPlayerHost.onOpenConnect = { openSettingsPage(DesktopSettingsPage.CONNECT) }
+        DesktopPlayerHost.onOpenConnect = {
+            dismissExpandedPlayerForNavigation()
+            openSettingsPage(DesktopSettingsPage.CONNECT)
+        }
     }
 
     // The engine's measured stream, as the player's quality badge and stats line read it.
