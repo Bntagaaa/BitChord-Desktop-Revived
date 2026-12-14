@@ -485,10 +485,11 @@ class AddonClient(rawBaseUrl: String) {
         private const val PROBE_QUERY = "music"
 
         /**
-         * The shared client, with a ceiling on the whole call.
+         * The shared transport, with a ceiling on the whole call.
          *
-         * Derived from [Http.client] rather than built beside it, so the
-         * connection pool, dispatcher and DNS stay shared with the rest of the
+         * Derived from [Http.transportClient] rather than [Http.client] so an
+         * addon server cannot receive ambient WebDAV credentials while still
+         * sharing the connection pool, dispatcher and DNS with the rest of the
          * app. What is added is [OkHttpClient.Builder.callTimeout]: the base
          * client bounds each *read*, which a server dribbling a byte at a time
          * never trips, and an addon doing that would otherwise hold a
@@ -496,7 +497,7 @@ class AddonClient(rawBaseUrl: String) {
          * search in under five seconds and streams in under three.
          */
         private val client: OkHttpClient by lazy {
-            Http.client.newBuilder()
+            Http.transportClient.newBuilder()
                 .readTimeout(60, TimeUnit.SECONDS)
                 .callTimeout(45, TimeUnit.SECONDS)
                 .build()
