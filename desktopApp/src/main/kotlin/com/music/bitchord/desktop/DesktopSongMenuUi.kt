@@ -52,7 +52,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -80,7 +79,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -93,13 +91,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.music.bitchord.data.SongInfo
-import com.music.bitchord.data.SongInfoRepository
-import com.music.bitchord.data.compactCount
-import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.openableArtists
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlin.math.roundToInt
 
@@ -123,8 +116,6 @@ internal data class DesktopSongActions(
     val onAddToQueue: (Song) -> Unit,
     val onOpenAlbum: (String) -> Unit,
     val onOpenArtist: (String) -> Unit,
-    val onOpenArtistCredit: ((ArtistRef) -> Unit)? = null,
-    val onOpenArtistPicker: ((Song, List<ArtistRef>) -> Unit)? = null,
     val onSleepTimer: (Int?) -> Unit,
     val onSleepAfterTrack: () -> Unit,
     val onShare: (Song) -> Unit,
@@ -215,8 +206,6 @@ internal fun DesktopSongMenuFor(
         onAddToQueue = { actions.onAddToQueue(song); close() },
         onOpenAlbum = { id -> actions.onOpenAlbum(id); close() },
         onOpenArtist = { id -> actions.onOpenArtist(id); close() },
-        onOpenArtistCredit = actions.onOpenArtistCredit?.let { cb -> { ref -> cb(ref); close() } },
-        onOpenArtistPicker = actions.onOpenArtistPicker?.let { cb -> { s, list -> cb(s, list); close() } },
         onSleepTimer = { actions.onSleepTimer(it); close() },
         onSleepAfterTrack = { actions.onSleepAfterTrack(); close() },
         onShare = { actions.onShare(song); close() },
@@ -257,8 +246,6 @@ internal fun DesktopSongMenu(
     onAddToQueue: () -> Unit,
     onOpenAlbum: ((String) -> Unit)?,
     onOpenArtist: ((String) -> Unit)?,
-    onOpenArtistCredit: ((ArtistRef) -> Unit)? = null,
-    onOpenArtistPicker: ((Song, List<ArtistRef>) -> Unit)? = null,
     onSleepTimer: (Int?) -> Unit,
     onSleepAfterTrack: () -> Unit,
     onShare: () -> Unit,
@@ -314,111 +301,44 @@ internal fun DesktopSongMenu(
     val liked = likeStatus == LikeStatus.LIKE
     val disliked = likeStatus == LikeStatus.DISLIKE
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
-    if (showingSongInfo) {
-        val info by produceState<SongInfo?>(initialValue = null, song.videoId, showingSongInfo) {
-            value = SongInfoRepository.load(song)
-        }
-        val infoScroll = rememberScrollState()
-        Dialog(
-            onDismissRequest = { showingSongInfo = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            DesktopDialogFrame(onDismiss = { showingSongInfo = false }, maxWidth = 420.dp) {
-                DesktopDialogHeading(DesktopStrings["song_info", "Song Info"])
-                Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp)) {
-                    Text(
-                        song.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DesktopForeground,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        song.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = DesktopSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+    if (showingSongInfo) Dialog(
+        onDismissRequest = { showingSongInfo = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DesktopDialogFrame(onDismiss = { showingSongInfo = false }, maxWidth = 420.dp) {
+            DesktopDialogHeading("Song Info")
+            Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp)) {
+                Text(
+                    song.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DesktopForeground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    song.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+            song.albumName?.takeIf(String::isNotBlank)?.let { album ->
+                SongInfoRow(label = "Album", value = album)
                 HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-                Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .desktopTopScrollFade(infoScroll)
-                            .verticalScroll(infoScroll),
-                    ) {
-                        val unavailable = DesktopStrings["song_info_unavailable", "Unavailable"]
-                        val loading = info == null
-                        val standardRows = listOf(
-                            DesktopStrings["song_info_album", "Album"] to (info?.album ?: song.albumName),
-                            DesktopStrings["song_info_release_date", "Release date"] to (info?.releaseDate ?: info?.releaseYear),
-                            DesktopStrings["song_info_views", "Views"] to info?.views?.let(::compactCount),
-                            DesktopStrings["song_info_likes", "Likes"] to info?.likes,
-                            DesktopStrings["song_info_comments", "Comments"] to info?.comments,
-                            "Type" to if (song.isVideo) "Music video" else "Song",
-                        )
-                        standardRows.forEachIndexed { index, (label, value) ->
-                            if (index > 0) HorizontalDivider(
-                                Modifier.padding(start = 22.dp),
-                                thickness = 0.5.dp,
-                                color = DesktopCardEdge,
-                            )
-                            SongInfoRow(
-                                label = label,
-                                value = value ?: unavailable.takeIf { !loading },
-                                loading = loading && value == null,
-                            )
-                        }
-                        val credits = info?.credits.orEmpty()
-                        if (credits.isNotEmpty()) {
-                            HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-                            Text(
-                                text = DesktopStrings["song_info_credits", "Credits"],
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DesktopSecondary,
-                                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 4.dp),
-                            )
-                            credits.forEachIndexed { index, credit ->
-                                if (index > 0) HorizontalDivider(
-                                    Modifier.padding(start = 22.dp),
-                                    thickness = 0.5.dp,
-                                    color = DesktopCardEdge,
-                                )
-                                SongInfoCreditRow(role = credit.role, names = credit.text)
-                            }
-                        }
-                        if (info?.failed == true) {
-                            Text(
-                                text = DesktopStrings["song_info_error", "Some details could not be loaded."],
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 12.dp),
-                            )
-                        }
-                    }
-                    if (infoScroll.canScrollForward) {
-                        Icon(
-                            imageVector = DesktopIcons.Window.ExpandMore,
-                            contentDescription = null,
-                            tint = DesktopSecondary.copy(alpha = 0.7f),
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(16.dp),
-                        )
-                    }
-                }
-                HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = { showingSongInfo = false }) {
-                        Text(DesktopStrings["done", "Done"], color = DesktopAccent)
-                    }
+            }
+            SongInfoRow(label = "Type", value = if (song.isVideo) "Music video" else "Song")
+            HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { showingSongInfo = false }) {
+                    Text(DesktopStrings["done", "Done"], color = DesktopAccent)
                 }
             }
         }
@@ -561,27 +481,13 @@ internal fun DesktopSongMenu(
                 }
                 val albumId = song.albumId
                 val artistId = song.artistId
-                val creditedArtists = song.openableArtists()
-                val canOpenArtist = (creditedArtists.isNotEmpty() && (onOpenArtistPicker != null || onOpenArtistCredit != null)) ||
-                    (artistId != null && onOpenArtist != null)
-                if ((albumId != null && onOpenAlbum != null) || canOpenArtist) {
+                if ((albumId != null && onOpenAlbum != null) || (artistId != null && onOpenArtist != null)) {
                     DesktopMenuDivider()
                     if (albumId != null && onOpenAlbum != null) {
                         DesktopMenuRow(DesktopIcons.Actions.ViewAlbum, DesktopStrings["open_album", "Open album"], description = song.albumName) { onOpenAlbum(albumId) }
                     }
-                    if (canOpenArtist) {
-                        DesktopMenuRow(DesktopIcons.Actions.ViewArtist, DesktopStrings["open_artist", "Open artist"], description = song.artist) {
-                            when {
-                                creditedArtists.size > 1 && onOpenArtistPicker != null ->
-                                    onOpenArtistPicker(song, creditedArtists)
-                                creditedArtists.size == 1 && onOpenArtistCredit != null ->
-                                    onOpenArtistCredit(creditedArtists.first())
-                                creditedArtists.size == 1 && creditedArtists.first().browseId != null && onOpenArtist != null ->
-                                    onOpenArtist(creditedArtists.first().browseId!!)
-                                artistId != null && onOpenArtist != null ->
-                                    onOpenArtist(artistId)
-                            }
-                        }
+                    if (artistId != null && onOpenArtist != null) {
+                        DesktopMenuRow(DesktopIcons.Actions.ViewArtist, DesktopStrings["open_artist", "Open artist"], description = song.artist) { onOpenArtist(artistId) }
                     }
                 }
 
@@ -1332,7 +1238,7 @@ internal fun DesktopMoreButton(
 }
 
 @Composable
-private fun SongInfoRow(label: String, value: String?, loading: Boolean = false) {
+private fun SongInfoRow(label: String, value: String) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1343,46 +1249,15 @@ private fun SongInfoRow(label: String, value: String?, loading: Boolean = false)
             style = MaterialTheme.typography.bodyMedium,
             color = DesktopSecondary,
         )
-        if (loading && value == null) {
-            Spacer(Modifier.weight(1f))
-            CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 1.75.dp,
-                color = DesktopSecondary,
-            )
-        } else {
-            Text(
-                value.orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = DesktopForeground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.End,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SongInfoCreditRow(role: String, names: String) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 10.dp),
-    ) {
         Text(
-            text = role,
-            style = MaterialTheme.typography.bodySmall,
-            color = DesktopSecondary,
-        )
-        Text(
-            text = names,
-            modifier = Modifier.padding(top = 2.dp),
+            value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = DesktopForeground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
         )
     }
 }
