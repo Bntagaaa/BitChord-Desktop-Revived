@@ -599,7 +599,12 @@ internal fun DesktopMinimalGlassDialogFrame(
     )
 
     val scrimColor = Color.Black.copy(alpha = 0.42f)
-    val panelScrim = if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.50f) else Color.Transparent
+    val panelScrim = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.56f else 0.14f)
+    val panelLegibilityWash = if (DesktopTheme.isDark) {
+        Color(0xFF121318).copy(alpha = 0.34f)
+    } else {
+        Color(0xFFFAFAFC).copy(alpha = 0.54f)
+    }
     val startScale = if (closing) 0.97f else 0.965f
     val animValue = progress.value
 
@@ -628,7 +633,8 @@ internal fun DesktopMinimalGlassDialogFrame(
                     scaleX = s
                     scaleY = s
                 }
-                .desktopDialogGlass(shape, scrim = panelScrim),
+                .desktopDialogGlass(shape, scrim = panelScrim)
+                .background(panelLegibilityWash, shape),
         ) {
             Box(
                 Modifier
