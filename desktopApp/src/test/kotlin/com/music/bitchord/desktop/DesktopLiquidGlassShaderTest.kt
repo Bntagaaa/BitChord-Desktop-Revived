@@ -2,7 +2,6 @@ package com.music.bitchord.desktop
 
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.skiaImageFilter
 import com.music.bitchord.desktop.backdrop.RuntimeShader
 import com.music.bitchord.desktop.backdrop.internal.AmbientHighlightShaderString
 import com.music.bitchord.desktop.backdrop.internal.DefaultHighlightShaderString
@@ -52,7 +51,7 @@ class DesktopLiquidGlassShaderTest {
             val canvas = surface.canvas
             val paint = Paint().apply {
                 color = SkiaColor.makeARGB(255, 220, 60, 100)
-                imageFilter = chained.skiaImageFilter
+                imageFilter = chained.asSkiaImageFilter()
             }
             canvas.drawRect(Rect.makeWH(64f, 64f), paint)
             paint.close()
