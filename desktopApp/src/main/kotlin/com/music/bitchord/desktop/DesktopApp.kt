@@ -6926,7 +6926,7 @@ private fun DesktopSidebar(
                 shape = RectangleShape,
                 area = DesktopBlurArea.APP_CHROME,
                 blurRadiusDp = 140f,
-                surfaceOpacity = if (DesktopTheme.isDark) 0.42f else 0.65f,
+                surfaceOpacity = if (DesktopTheme.isDark) 0.34f else 0.58f,
                 saturation = 1.95f,
                 useLens = false,
                 highlight = null,
