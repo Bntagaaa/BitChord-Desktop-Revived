@@ -542,6 +542,13 @@ internal class DesktopModalPortalState {
         entries.remove(key)
     }
 
+    fun openDetached(content: @Composable (dismiss: () -> Unit) -> Unit) {
+        val key = Any()
+        entries[key] = {
+            content { entries.remove(key) }
+        }
+    }
+
     @Composable
     fun Content() {
         CompositionLocalProvider(LocalInsideDesktopModalPortal provides true) {
