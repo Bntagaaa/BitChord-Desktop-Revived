@@ -574,7 +574,7 @@ internal fun DesktopMinimalGlassDialogFrame(
     val scrimColor = Color.Black.copy(alpha = 0.54f)
     val panelScrim = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.48f else 0.14f)
     val panelForegroundTint = if (DesktopTheme.isDark) {
-        Color(0xFF282A32).copy(alpha = 0.42f)
+        Color(0xFF232225).copy(alpha = 0.42f)
     } else {
         Color(0xFFF6F7FA).copy(alpha = 0.54f)
     }
