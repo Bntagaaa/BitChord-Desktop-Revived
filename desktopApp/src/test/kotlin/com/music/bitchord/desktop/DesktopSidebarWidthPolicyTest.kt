@@ -49,4 +49,26 @@ class DesktopSidebarWidthPolicyTest {
             resolveDesktopSidebarSurfaceMode(floating = false, liquidGlassAvailable = false),
         )
     }
+
+    @Test
+    fun `windows mica takes precedence when docked while floating keeps glass`() {
+        for (liquidGlass in listOf(false, true)) {
+            assertEquals(
+                DesktopSidebarSurfaceMode.WINDOWS_MICA,
+                resolveDesktopSidebarSurfaceMode(
+                    floating = false,
+                    liquidGlassAvailable = liquidGlass,
+                    windowsMicaActive = true,
+                ),
+            )
+            assertEquals(
+                DesktopSidebarSurfaceMode.FLOATING_GLASS,
+                resolveDesktopSidebarSurfaceMode(
+                    floating = true,
+                    liquidGlassAvailable = liquidGlass,
+                    windowsMicaActive = true,
+                ),
+            )
+        }
+    }
 }

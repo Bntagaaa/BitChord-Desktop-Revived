@@ -18,6 +18,16 @@ namespace {
 constexpr wchar_t CAPTION_PROPERTY[] = L"BitChord.IntegratedCaption.v1";
 constexpr wchar_t CHILD_CAPTION_PROPERTY[] = L"BitChord.IntegratedCaptionChild.v1";
 
+constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+constexpr DWORD kDwmwaCaptionColor = 35;
+constexpr DWORD kDwmwaSystemBackdropType = 38;
+constexpr DWORD kDwmwaMicaEffect = 1029;
+constexpr int kDwmsbtNone = 1;
+constexpr int kDwmsbtMainWindow = 2;
+constexpr DWORD kDwmwaColorNone = 0xFFFFFFFEu;
+constexpr DWORD kDwmwaColorDefault = 0xFFFFFFFFu;
+
 JavaVM* g_caption_vm = nullptr;
 jclass g_caption_cls = nullptr;
 jmethodID g_state_method = nullptr;
@@ -49,6 +59,8 @@ struct PixelRect {
 struct CaptionState {
     WNDPROC original = nullptr;
     std::mutex mutex;
+    bool caption_active = false;
+    bool mica_backdrop = false;
     int title_bar_height_px = 0;
     bool fullscreen = false;
     bool overlay_blocked = false;
@@ -64,7 +76,10 @@ struct CaptionState {
 struct ChildCaptionState {
     WNDPROC original = nullptr;
     HWND parent = nullptr;
+    bool detached = false;
 };
+
+LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 CaptionState* get_state(HWND hwnd) {
     return reinterpret_cast<CaptionState*>(GetPropW(hwnd, CAPTION_PROPERTY));
@@ -72,6 +87,29 @@ CaptionState* get_state(HWND hwnd) {
 
 ChildCaptionState* get_child_state(HWND hwnd) {
     return reinterpret_cast<ChildCaptionState*>(GetPropW(hwnd, CHILD_CAPTION_PROPERTY));
+}
+
+CaptionState* ensure_caption_state(HWND hwnd) {
+    if (CaptionState* existing = get_state(hwnd)) {
+        return existing;
+    }
+    auto* state = new (std::nothrow) CaptionState();
+    if (state == nullptr) return nullptr;
+    if (!SetPropW(hwnd, CAPTION_PROPERTY, state)) {
+        delete state;
+        return nullptr;
+    }
+    SetLastError(0);
+    const LONG_PTR prev = SetWindowLongPtrW(
+        hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(caption_wnd_proc)
+    );
+    if (prev == 0 && GetLastError() != 0) {
+        RemovePropW(hwnd, CAPTION_PROPERTY);
+        delete state;
+        return nullptr;
+    }
+    state->original = reinterpret_cast<WNDPROC>(prev);
+    return state;
 }
 
 UINT window_dpi(HWND hwnd) {
@@ -164,14 +202,20 @@ LRESULT hit_test_window(HWND hwnd, CaptionState* state, POINT screen_pt) {
     return HTCLIENT;
 }
 
+LRESULT CALLBACK child_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
 void detach_child(HWND child) {
     ChildCaptionState* child_state = get_child_state(child);
     if (child_state == nullptr) return;
-    RemovePropW(child, CHILD_CAPTION_PROPERTY);
-    if (child_state->original != nullptr) {
+    if (child_state->original != nullptr &&
+        GetWindowLongPtrW(child, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(child_wnd_proc)) {
+        RemovePropW(child, CHILD_CAPTION_PROPERTY);
         SetWindowLongPtrW(child, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(child_state->original));
+        delete child_state;
+    } else {
+        // Another subclass (such as Skiko's live-resize hook) sits above us; stay passive until WM_NCDESTROY.
+        child_state->detached = true;
     }
-    delete child_state;
 }
 
 BOOL CALLBACK enum_detach_child(HWND child, LPARAM) {
@@ -187,23 +231,57 @@ LRESULT CALLBACK child_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     WNDPROC original = child_state->original;
     HWND parent = child_state->parent;
 
-    switch (msg) {
-        case WM_NCDESTROY: {
-            RemovePropW(hwnd, CHILD_CAPTION_PROPERTY);
+    if (msg == WM_NCDESTROY) {
+        RemovePropW(hwnd, CHILD_CAPTION_PROPERTY);
+        if (original != nullptr &&
+            GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(child_wnd_proc)) {
             SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(original));
-            delete child_state;
-            return CallWindowProcW(original, hwnd, msg, wParam, lParam);
+        }
+        delete child_state;
+        return original != nullptr
+            ? CallWindowProcW(original, hwnd, msg, wParam, lParam)
+            : DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    if (child_state->detached) {
+        return original != nullptr
+            ? CallWindowProcW(original, hwnd, msg, wParam, lParam)
+            : DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    switch (msg) {
+        case WM_ERASEBKGND: {
+            if (IsWindow(parent)) {
+                if (CaptionState* parent_state = get_state(parent)) {
+                    bool mica = false;
+                    {
+                        std::lock_guard<std::mutex> lock(parent_state->mutex);
+                        mica = parent_state->mica_backdrop;
+                    }
+                    if (mica) {
+                        return 1;
+                    }
+                }
+            }
+            break;
         }
 
         case WM_NCHITTEST: {
             if (IsWindow(parent)) {
                 if (CaptionState* parent_state = get_state(parent)) {
-                    const POINT screen_pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-                    const LRESULT hit = hit_test_window(parent, parent_state, screen_pt);
-                    if (hit != HTCLIENT) {
+                    bool active = false;
+                    {
                         std::lock_guard<std::mutex> lock(parent_state->mutex);
-                        parent_state->hovered_child = hwnd;
-                        return HTTRANSPARENT;
+                        active = parent_state->caption_active;
+                    }
+                    if (active) {
+                        const POINT screen_pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                        const LRESULT hit = hit_test_window(parent, parent_state, screen_pt);
+                        if (hit != HTCLIENT) {
+                            std::lock_guard<std::mutex> lock(parent_state->mutex);
+                            parent_state->hovered_child = hwnd;
+                            return HTTRANSPARENT;
+                        }
                     }
                 }
             }
@@ -216,7 +294,8 @@ LRESULT CALLBACK child_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     bool changed = false;
                     {
                         std::lock_guard<std::mutex> lock(parent_state->mutex);
-                        if (parent_state->hovered_button != 0 || parent_state->pressed_button != 0) {
+                        if (parent_state->caption_active &&
+                            (parent_state->hovered_button != 0 || parent_state->pressed_button != 0)) {
                             parent_state->hovered_button = 0;
                             parent_state->pressed_button = 0;
                             changed = true;
@@ -233,7 +312,12 @@ LRESULT CALLBACK child_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 }
 
 void attach_child(HWND child, HWND parent) {
-    if (!IsWindow(child) || child == parent || get_child_state(child) != nullptr) return;
+    if (!IsWindow(child) || child == parent) return;
+    if (ChildCaptionState* existing = get_child_state(child)) {
+        existing->parent = parent;
+        existing->detached = false;
+        return;
+    }
     DWORD child_pid = 0;
     DWORD parent_pid = 0;
     GetWindowThreadProcessId(child, &child_pid);
@@ -271,25 +355,59 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
     WNDPROC original = state->original;
+    bool caption_active = false;
+    bool mica_backdrop = false;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        caption_active = state->caption_active;
+        mica_backdrop = state->mica_backdrop;
+    }
 
     switch (msg) {
         case WM_NCDESTROY: {
             EnumChildWindows(hwnd, enum_detach_child, 0);
             RemovePropW(hwnd, CAPTION_PROPERTY);
-            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(original));
+            if (original != nullptr &&
+                GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(caption_wnd_proc)) {
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(original));
+            }
             delete state;
-            return CallWindowProcW(original, hwnd, msg, wParam, lParam);
+            return original != nullptr
+                ? CallWindowProcW(original, hwnd, msg, wParam, lParam)
+                : DefWindowProcW(hwnd, msg, wParam, lParam);
         }
 
         case WM_PARENTNOTIFY: {
-            if (LOWORD(wParam) == WM_CREATE) {
+            if ((caption_active || mica_backdrop) && LOWORD(wParam) == WM_CREATE) {
                 attach_child(reinterpret_cast<HWND>(lParam), hwnd);
             }
             break;
         }
 
+        case WM_ERASEBKGND: {
+            if (mica_backdrop) {
+                HDC hdc = reinterpret_cast<HDC>(wParam);
+                if (hdc != nullptr) {
+                    RECT rc{};
+                    if (GetClientRect(hwnd, &rc)) {
+                        FillRect(hdc, &rc, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+                    }
+                }
+                return 1;
+            }
+            break;
+        }
+
+        case WM_DWMCOMPOSITIONCHANGED: {
+            if (mica_backdrop) {
+                MARGINS margins{-1, -1, -1, -1};
+                DwmExtendFrameIntoClientArea(hwnd, &margins);
+            }
+            break;
+        }
+
         case WM_NCCALCSIZE: {
-            if (wParam == TRUE) {
+            if (caption_active && wParam == TRUE) {
                 bool is_fullscreen = false;
                 {
                     std::lock_guard<std::mutex> lock(state->mutex);
@@ -321,11 +439,15 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_NCHITTEST: {
-            const POINT screen_pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-            return hit_test_window(hwnd, state, screen_pt);
+            if (caption_active) {
+                const POINT screen_pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                return hit_test_window(hwnd, state, screen_pt);
+            }
+            break;
         }
 
         case WM_NCMOUSEMOVE: {
+            if (!caption_active) break;
             if (wParam == HTMINBUTTON || wParam == HTMAXBUTTON || wParam == HTCLOSE) {
                 const int btn = static_cast<int>(wParam);
                 int pressed = 0;
@@ -373,6 +495,7 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_NCMOUSELEAVE: {
+            if (!caption_active) break;
             HWND target = nullptr;
             bool changed = false;
             {
@@ -394,7 +517,7 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_NCLBUTTONDOWN: {
-            if (wParam == HTMINBUTTON || wParam == HTMAXBUTTON || wParam == HTCLOSE) {
+            if (caption_active && (wParam == HTMINBUTTON || wParam == HTMAXBUTTON || wParam == HTCLOSE)) {
                 const int btn = static_cast<int>(wParam);
                 {
                     std::lock_guard<std::mutex> lock(state->mutex);
@@ -409,7 +532,7 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_NCLBUTTONUP: {
-            if (wParam == HTMINBUTTON || wParam == HTMAXBUTTON || wParam == HTCLOSE) {
+            if (caption_active && (wParam == HTMINBUTTON || wParam == HTMAXBUTTON || wParam == HTCLOSE)) {
                 const int btn = static_cast<int>(wParam);
                 int pressed = 0;
                 int hovered = 0;
@@ -435,20 +558,23 @@ LRESULT CALLBACK caption_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_CAPTURECHANGED: {
+            if (!caption_active) break;
             bool changed = false;
+            int hovered = 0;
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 if (state->pressed_button != 0) {
                     state->pressed_button = 0;
+                    hovered = state->hovered_button;
                     changed = true;
                 }
             }
-            if (changed) notify_caption_state(state->hovered_button, 0);
+            if (changed) notify_caption_state(hovered, 0);
             break;
         }
 
         case WM_ACTIVATE: {
-            if (LOWORD(wParam) == WA_INACTIVE) {
+            if (caption_active && LOWORD(wParam) == WA_INACTIVE) {
                 bool changed = false;
                 {
                     std::lock_guard<std::mutex> lock(state->mutex);
@@ -491,40 +617,26 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeCaption_nativeAttach(
     HWND hwnd = reinterpret_cast<HWND>(static_cast<intptr_t>(hwndPtr));
     if (!IsWindow(hwnd)) return JNI_FALSE;
 
-    if (CaptionState* existing = get_state(hwnd)) {
-        {
-            std::lock_guard<std::mutex> lock(existing->mutex);
-            existing->title_bar_height_px = std::max(0, static_cast<int>(titleBarHeightPx));
-        }
-        EnumChildWindows(hwnd, enum_attach_child, reinterpret_cast<LPARAM>(hwnd));
-        return JNI_TRUE;
-    }
-
-    auto* state = new (std::nothrow) CaptionState();
+    CaptionState* state = ensure_caption_state(hwnd);
     if (state == nullptr) return JNI_FALSE;
-    state->title_bar_height_px = std::max(0, static_cast<int>(titleBarHeightPx));
 
-    if (!SetPropW(hwnd, CAPTION_PROPERTY, state)) {
-        delete state;
-        return JNI_FALSE;
+    bool mica = false;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->caption_active = true;
+        state->title_bar_height_px = std::max(0, static_cast<int>(titleBarHeightPx));
+        mica = state->mica_backdrop;
     }
-
-    SetLastError(0);
-    const LONG_PTR prev = SetWindowLongPtrW(
-        hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(caption_wnd_proc)
-    );
-    if (prev == 0 && GetLastError() != 0) {
-        RemovePropW(hwnd, CAPTION_PROPERTY);
-        delete state;
-        return JNI_FALSE;
-    }
-    state->original = reinterpret_cast<WNDPROC>(prev);
     EnumChildWindows(hwnd, enum_attach_child, reinterpret_cast<LPARAM>(hwnd));
 
     SetWindowPos(
         hwnd, nullptr, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
     );
+    if (mica) {
+        MARGINS margins{-1, -1, -1, -1};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+    }
     return JNI_TRUE;
 }
 
@@ -537,16 +649,133 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeCaption_nativeDetach(
     CaptionState* state = get_state(hwnd);
     if (state == nullptr) return;
 
-    EnumChildWindows(hwnd, enum_detach_child, 0);
-    RemovePropW(hwnd, CAPTION_PROPERTY);
-    if (state->original != nullptr) {
-        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(state->original));
+    bool keep_hook = false;
+    bool notify_clear = false;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->caption_active = false;
+        if (state->hovered_button != 0 || state->pressed_button != 0) {
+            state->hovered_button = 0;
+            state->pressed_button = 0;
+            notify_clear = true;
+        }
+        keep_hook = state->mica_backdrop;
     }
-    delete state;
+    if (notify_clear) {
+        notify_caption_state(0, 0);
+    }
+    if (!keep_hook) {
+        EnumChildWindows(hwnd, enum_detach_child, 0);
+        if (state->original != nullptr &&
+            GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(caption_wnd_proc)) {
+            RemovePropW(hwnd, CAPTION_PROPERTY);
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(state->original));
+            delete state;
+        }
+    }
     SetWindowPos(
         hwnd, nullptr, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
     );
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_music_bitchord_desktop_DesktopWindowsNativeCaption_nativeSetMicaBackdrop(
+    JNIEnv*, jclass, jlong hwndPtr, jboolean enabled, jboolean darkMode
+) {
+    HWND hwnd = reinterpret_cast<HWND>(static_cast<intptr_t>(hwndPtr));
+    if (!IsWindow(hwnd)) return JNI_FALSE;
+
+    const BOOL dark = (darkMode == JNI_TRUE) ? TRUE : FALSE;
+    if (FAILED(DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode, &dark, sizeof(dark)))) {
+        DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1, &dark, sizeof(dark));
+    }
+
+    if (enabled == JNI_TRUE) {
+        CaptionState* state = ensure_caption_state(hwnd);
+        if (state == nullptr) return JNI_FALSE;
+
+        int backdrop = kDwmsbtMainWindow;
+        HRESULT hr = DwmSetWindowAttribute(hwnd, kDwmwaSystemBackdropType, &backdrop, sizeof(backdrop));
+        if (FAILED(hr)) {
+            BOOL mica = TRUE;
+            hr = DwmSetWindowAttribute(hwnd, kDwmwaMicaEffect, &mica, sizeof(mica));
+        }
+        if (FAILED(hr)) {
+            bool keep_hook = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->mica_backdrop = false;
+                keep_hook = state->caption_active;
+            }
+            if (!keep_hook && state->original != nullptr &&
+                GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(caption_wnd_proc)) {
+                RemovePropW(hwnd, CAPTION_PROPERTY);
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(state->original));
+                delete state;
+            }
+            return JNI_FALSE;
+        }
+
+        DWORD captionColor = kDwmwaColorNone;
+        DwmSetWindowAttribute(hwnd, kDwmwaCaptionColor, &captionColor, sizeof(captionColor));
+
+        MARGINS margins{-1, -1, -1, -1};
+        if (FAILED(DwmExtendFrameIntoClientArea(hwnd, &margins))) {
+            bool keep_hook = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->mica_backdrop = false;
+                keep_hook = state->caption_active;
+            }
+            if (!keep_hook && state->original != nullptr &&
+                GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(caption_wnd_proc)) {
+                RemovePropW(hwnd, CAPTION_PROPERTY);
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(state->original));
+                delete state;
+            }
+            return JNI_FALSE;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->mica_backdrop = true;
+        }
+        EnumChildWindows(hwnd, enum_attach_child, reinterpret_cast<LPARAM>(hwnd));
+        InvalidateRect(hwnd, nullptr, TRUE);
+        return JNI_TRUE;
+    }
+
+    CaptionState* state = get_state(hwnd);
+    bool keep_hook = false;
+    if (state != nullptr) {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->mica_backdrop = false;
+        keep_hook = state->caption_active;
+    }
+
+    int backdrop = kDwmsbtNone;
+    if (FAILED(DwmSetWindowAttribute(hwnd, kDwmwaSystemBackdropType, &backdrop, sizeof(backdrop)))) {
+        BOOL mica = FALSE;
+        DwmSetWindowAttribute(hwnd, kDwmwaMicaEffect, &mica, sizeof(mica));
+    }
+    DWORD captionColor = kDwmwaColorDefault;
+    DwmSetWindowAttribute(hwnd, kDwmwaCaptionColor, &captionColor, sizeof(captionColor));
+
+    MARGINS margins{0, 0, 0, 0};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+
+    if (state != nullptr && !keep_hook) {
+        EnumChildWindows(hwnd, enum_detach_child, 0);
+        if (state->original != nullptr &&
+            GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(caption_wnd_proc)) {
+            RemovePropW(hwnd, CAPTION_PROPERTY);
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(state->original));
+            delete state;
+        }
+    }
+    InvalidateRect(hwnd, nullptr, TRUE);
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL

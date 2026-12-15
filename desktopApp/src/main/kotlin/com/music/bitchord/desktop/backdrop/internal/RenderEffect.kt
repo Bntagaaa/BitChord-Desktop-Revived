@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asSkiaColorFilter
-import androidx.compose.ui.graphics.skiaImageFilter
 import com.music.bitchord.desktop.backdrop.RuntimeShader
 import com.music.bitchord.desktop.backdrop.asSkiaBuilder
 import org.jetbrains.skia.ImageFilter
@@ -18,8 +17,8 @@ import org.jetbrains.skia.ImageFilter
 internal fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
     return if (this != null) {
         ImageFilter.makeCompose(
-            other.skiaImageFilter,
-            this.skiaImageFilter,
+            other.compatSkiaImageFilter(),
+            this.compatSkiaImageFilter(),
         ).asComposeRenderEffect()
     } else {
         other
@@ -43,7 +42,7 @@ internal fun ColorFilterEffect(
 ): RenderEffect {
     return ImageFilter.makeColorFilter(
         colorFilter.asSkiaColorFilter(),
-        renderEffect?.skiaImageFilter,
+        renderEffect?.compatSkiaImageFilter(),
         null,
     ).asComposeRenderEffect()
 }

@@ -24,6 +24,10 @@ else()
     target_include_directories(bitchord_window PRIVATE ${JNI_INCLUDE_DIRS})
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND NOT CMAKE_HOST_WIN32)
+    target_include_directories(bitchord_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../win32)
+endif()
+
 target_link_libraries(bitchord_window PRIVATE user32 ole32 uuid dwmapi gdi32 comctl32)
 
 if(MINGW)

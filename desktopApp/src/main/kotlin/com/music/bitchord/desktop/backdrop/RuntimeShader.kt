@@ -8,7 +8,7 @@ package com.music.bitchord.desktop.backdrop
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.asComposeShader as composeShaderFromSkia
+import com.music.bitchord.desktop.backdrop.internal.compatComposeShader
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.Shader as SkiaShader
@@ -19,7 +19,7 @@ fun RuntimeShader(shaderString: String): RuntimeShader {
 }
 
 fun RuntimeShader.asComposeShader(): Shader {
-    return (this as SkiaRuntimeShader).builder.makeShader().composeShaderFromSkia()
+    return (this as SkiaRuntimeShader).builder.makeShader().compatComposeShader()
 }
 
 fun RuntimeShader.asSkiaShader(): SkiaShader {
