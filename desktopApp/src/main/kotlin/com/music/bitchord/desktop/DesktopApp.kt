@@ -6893,10 +6893,15 @@ private fun DesktopSidebar(
             }
         }
     }
-    val sidebarColor = if (micaSidebarEnabled && DesktopSidebarMica.isSupported) {
-        DesktopSidebarMica.surface(wallpaperTone, DesktopTheme.isDark, DesktopTheme.palette.sidebarSurface)
+    val baseSidebarSurface = if (DesktopTheme.isDark && DesktopTheme.palette.sidebarSurface != Color.Black) {
+        Color(0xFF1A1A1D)
     } else {
         DesktopTheme.palette.sidebarSurface
+    }
+    val sidebarColor = if (micaSidebarEnabled && DesktopSidebarMica.isSupported) {
+        DesktopSidebarMica.surface(wallpaperTone, DesktopTheme.isDark, baseSidebarSurface)
+    } else {
+        baseSidebarSurface
     }
     // Docked Apple Music macOS sidebar with Liquid Glass blur.
     // The narrow-window floating drawer always uses blurred glass with an opaque backing.
