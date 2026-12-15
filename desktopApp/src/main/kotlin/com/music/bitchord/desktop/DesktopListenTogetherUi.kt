@@ -104,7 +104,8 @@ internal fun DesktopListenTogetherDialog(autoplayEnabled: Boolean, onDismiss: ()
                 }
                 // A page is left by the window's back, as every other page is.
                 if (!LocalDesktopPanelIsPage.current) {
-                    IconButton(onClick = onDismiss) { Icon(DesktopIcons.Actions.Close, "Close") }
+                    val dismissPanel = LocalDesktopDialogDismiss.current ?: onDismiss
+                    IconButton(onClick = dismissPanel) { Icon(DesktopIcons.Actions.Close, "Close") }
                 }
             }
             if (!LocalDesktopPanelIsPage.current) HorizontalDivider(color = DesktopCardEdge)

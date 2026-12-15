@@ -824,9 +824,12 @@ internal fun DesktopChoiceDialog(
             }
         }
         DesktopCardRule()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(DesktopStrings["cancel", "Cancel"], color = DesktopSecondary) }
-        }
+        DesktopDialogButtons(
+            confirmLabel = DesktopStrings["cancel", "Cancel"],
+            dismissLabel = null,
+            onConfirm = onDismiss,
+            onDismiss = onDismiss,
+        )
     }
 }
 

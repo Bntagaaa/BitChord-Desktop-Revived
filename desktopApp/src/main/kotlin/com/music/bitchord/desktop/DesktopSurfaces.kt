@@ -497,6 +497,8 @@ internal fun DesktopDialogField(
     }
 }
 
+internal val LocalDesktopDialogDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 internal fun DesktopDialogButtons(
     busy: Boolean = false,
@@ -507,6 +509,7 @@ internal fun DesktopDialogButtons(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val animatedDismiss = LocalDesktopDialogDismiss.current ?: onDismiss
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         DesktopMinimalGlassDialogButtons(
             busy = busy,
@@ -515,7 +518,7 @@ internal fun DesktopDialogButtons(
             dismissLabel = dismissLabel,
             destructive = destructive,
             onConfirm = onConfirm,
-            onDismiss = onDismiss,
+            onDismiss = animatedDismiss,
         )
     }
 }
@@ -568,13 +571,8 @@ internal fun DesktopMinimalGlassDialogFrame(
         onDismiss = if (dismissOnEscape) requestDismiss else null,
     )
 
-    val scrimColor = Color.Black.copy(alpha = 0.42f)
-    val panelScrim = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.56f else 0.14f)
-    val panelLegibilityWash = if (DesktopTheme.isDark) {
-        Color(0xFF121318).copy(alpha = 0.34f)
-    } else {
-        Color(0xFFFAFAFC).copy(alpha = 0.54f)
-    }
+    val scrimColor = Color.Black.copy(alpha = 0.54f)
+    val panelScrim = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.48f else 0.14f)
     val startScale = if (closing) 0.97f else 0.965f
     val animValue = progress.value
 
@@ -598,13 +596,12 @@ internal fun DesktopMinimalGlassDialogFrame(
                 .widthIn(max = maxWidth)
                 .fillMaxWidth()
                 .graphicsLayer {
-                    alpha = animValue
+                    alpha = animValue.coerceAtLeast(0.01f)
                     val s = lerp(startScale, 1f, animValue)
                     scaleX = s
                     scaleY = s
                 }
-                .desktopDialogGlass(shape, scrim = panelScrim)
-                .background(panelLegibilityWash, shape),
+                .desktopDialogGlass(shape, scrim = panelScrim),
         ) {
             Box(
                 Modifier
@@ -616,10 +613,12 @@ internal fun DesktopMinimalGlassDialogFrame(
                         onClick = {},
                     ),
             )
-            Column(
-                modifier = Modifier.padding(contentPadding),
-                content = { content(requestDismiss) },
-            )
+            CompositionLocalProvider(LocalDesktopDialogDismiss provides requestDismiss) {
+                Column(
+                    modifier = Modifier.padding(contentPadding),
+                    content = { content(requestDismiss) },
+                )
+            }
         }
     }
 }

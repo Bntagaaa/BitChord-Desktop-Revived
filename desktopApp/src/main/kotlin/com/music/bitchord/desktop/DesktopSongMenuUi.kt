@@ -411,15 +411,12 @@ internal fun DesktopSongMenu(
                     }
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = { showingSongInfo = false }) {
-                        Text(DesktopStrings["done", "Done"], color = DesktopAccent)
-                    }
-                }
+                DesktopDialogButtons(
+                    confirmLabel = DesktopStrings["done", "Done"],
+                    dismissLabel = null,
+                    onConfirm = { showingSongInfo = false },
+                    onDismiss = { showingSongInfo = false },
+                )
             }
         }
     }
@@ -794,14 +791,12 @@ internal fun DesktopAlbumInfoDialog(
                 }
                 copyright?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary) }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text(DesktopStrings["done", "Done"], color = DesktopAccent)
-                }
-            }
+            DesktopDialogButtons(
+                confirmLabel = DesktopStrings["done", "Done"],
+                dismissLabel = null,
+                onConfirm = onDismiss,
+                onDismiss = onDismiss,
+            )
         }
     }
 }

@@ -1603,41 +1603,37 @@ private fun DesktopSourceEditorDialog(
             )
         }
         Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!isNew) {
+        if (!isNew) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(onClick = onRemove) {
                     Text(DesktopStrings["remove", "Remove"], color = DesktopDestructive)
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) {
-                Text(DesktopStrings["cancel", "Cancel"], color = DesktopSecondary)
-            }
-            TextButton(
-                onClick = {
-                    onTest(candidate)
-                    identify(thenSave = false)
-                },
-                enabled = canAct,
-            ) {
-                Text(
-                    if (checking) "Checking…" else "Test",
-                    color = if (canAct) DesktopAccent else DesktopSecondary,
-                )
-            }
-            TextButton(
-                onClick = { identify(thenSave = true) },
-                enabled = canAct,
-            ) {
-                Text(
-                    DesktopStrings["save", "Save"],
-                    color = if (canAct) DesktopAccent else DesktopSecondary,
-                )
+                TextButton(
+                    onClick = {
+                        onTest(candidate)
+                        identify(thenSave = false)
+                    },
+                    enabled = canAct,
+                ) {
+                    Text(
+                        if (checking) "Checking…" else "Test",
+                        color = if (canAct) DesktopAccent else DesktopSecondary,
+                    )
+                }
             }
         }
+        DesktopDialogButtons(
+            busy = checking,
+            confirmLabel = DesktopStrings["save", "Save"],
+            confirmEnabled = canAct,
+            dismissLabel = DesktopStrings["cancel", "Cancel"],
+            onConfirm = { identify(thenSave = true) },
+            onDismiss = onDismiss,
+        )
     }
 }
 
