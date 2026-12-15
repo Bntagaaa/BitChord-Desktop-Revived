@@ -598,8 +598,8 @@ internal fun DesktopMinimalGlassDialogFrame(
         onDismiss = if (dismissOnEscape) requestDismiss else null,
     )
 
-    val scrimColor = Color.Black.copy(alpha = 0.26f)
-    val panelScrim = if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.48f) else Color.Transparent
+    val scrimColor = Color.Black.copy(alpha = 0.42f)
+    val panelScrim = if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.50f) else Color.Transparent
     val startScale = if (closing) 0.97f else 0.965f
     val animValue = progress.value
 
