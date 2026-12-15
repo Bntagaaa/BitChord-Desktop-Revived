@@ -23,7 +23,7 @@
 [![License](https://img.shields.io/github/license/Bntagaaa/BitChord-Desktop-Revived?style=for-the-badge&labelColor=0d1117)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/Bntagaaa/BitChord-Desktop-Revived/total?style=for-the-badge&labelColor=0d1117)](https://github.com/Bntagaaa/BitChord-Desktop-Revived/releases)
 [![Join Our Discord Server](https://img.shields.io/badge/JOIN%20OUR-DISCORD%20SERVER-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/YqCYWg4aMx)
-[![Saweria](https://img.shields.io/badge/SAWERIA-SUPPORT_BNTAGAAA-FFDD00?style=for-the-badge&labelColor=555555)](https://saweria.co/USERNAME_SAWERIA_KAMU)
+[![Saweria](https://img.shields.io/badge/SAWERIA-SUPPORT_BNTAGAAA-FFDD00?style=for-the-badge&labelColor=555555)](https://saweria.co/bntagaaa)
 
 
 [**Downloads**](#downloads) · [**Features**](#features) · [**Build**](#building-from-source) · [**Credits**](#credits--upstream)
