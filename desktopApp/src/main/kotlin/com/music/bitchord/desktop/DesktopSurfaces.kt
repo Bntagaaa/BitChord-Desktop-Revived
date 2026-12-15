@@ -111,21 +111,30 @@ internal val DesktopSettingsPageGutter = 28.dp
  */
 internal val DesktopSettingsPageWidth = 840.dp
 
+internal val LocalDesktopSettingsTitleInsets = staticCompositionLocalOf { 0.dp to 0.dp }
+
 /** A page of Settings: a column down the middle of the page area, as tall as the area. */
 @Composable
 internal fun DesktopSettingsPageFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val gutter = if (maxWidth < 500.dp) 16.dp else DesktopSettingsPageGutter
-        Column(
-            Modifier
-                .widthIn(max = DesktopSettingsPageWidth)
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(horizontal = gutter),
-            content = content,
-        )
+        val sideSlack = ((maxWidth - DesktopSettingsPageWidth) / 2f).coerceAtLeast(0.dp)
+        val extraStart = if (linuxHeaderActive) (linuxImmersive.contentLeadingInset - sideSlack - gutter).coerceAtLeast(0.dp) else 0.dp
+        val extraEnd = if (linuxHeaderActive) (linuxImmersive.pageTrailingInset - sideSlack - gutter).coerceAtLeast(0.dp) else 0.dp
+        CompositionLocalProvider(LocalDesktopSettingsTitleInsets provides (extraStart to extraEnd)) {
+            Column(
+                Modifier
+                    .widthIn(max = DesktopSettingsPageWidth)
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .padding(horizontal = gutter),
+                content = content,
+            )
+        }
     }
 }
 

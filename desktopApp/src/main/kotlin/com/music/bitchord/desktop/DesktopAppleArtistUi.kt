@@ -175,7 +175,28 @@ internal fun DesktopAppleArtistHeader(
                     1f to background.copy(alpha = 0.92f),
                 )))
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 12.dp)) {
+            val linuxImmersive = LocalDesktopLinuxImmersive.current
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .then(
+                        if (linuxImmersive.active) {
+                            Modifier
+                                .padding(
+                                    end = if (linuxImmersive.pageTrailingInset > 0.dp) {
+                                        linuxImmersive.pageTrailingInset
+                                    } else {
+                                        12.dp
+                                    },
+                                )
+                                .height(linuxImmersive.titleBarHeight)
+                        } else {
+                            Modifier.padding(top = 11.dp, end = 12.dp)
+                        },
+                    )
+                    .registerTitleBarInteractive("artist_more"),
+                contentAlignment = Alignment.Center,
+            ) {
                 DesktopAppleArtistButton(30, "More", onClick = { menu = true }) {
                     Icon(DesktopIcons.Actions.More, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
