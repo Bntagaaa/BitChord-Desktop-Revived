@@ -6993,7 +6993,7 @@ private fun DesktopSidebar(
                             if (linuxImmersive.active) Modifier.height(linuxImmersive.titleBarHeight)
                             else Modifier.padding(top = 1.dp, bottom = 10.dp),
                         )
-                        .padding(start = 4.dp),
+                        .padding(start = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
@@ -7004,7 +7004,7 @@ private fun DesktopSidebar(
                     )
                     // Keep the compact, proportional wordmark clear at 80% through 125%
                     // UI zoom. The SVG also has breathing room around its glyph outlines.
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Image(
                         painter = painterResource(Res.drawable.bitchord_wordmark),
                         contentDescription = "BitChord",
@@ -7249,7 +7249,7 @@ private fun DesktopSidebar(
                         .clip(RoundedCornerShape(7.dp))
                         .desktopHoverFill(corner = 7.dp, alpha = 0.07f)
                         .clickable(onClick = onOpenAccounts)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(start = 14.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DesktopAccountButton(
