@@ -6993,7 +6993,7 @@ private fun DesktopSidebar(
                             if (linuxImmersive.active) Modifier.height(linuxImmersive.titleBarHeight)
                             else Modifier.padding(top = 1.dp, bottom = 10.dp),
                         )
-                        .padding(start = 6.dp),
+                        .padding(start = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
@@ -7086,7 +7086,7 @@ private fun DesktopSidebar(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
             } else {
                 Spacer(Modifier.height(8.dp))
@@ -7298,7 +7298,7 @@ private fun DesktopSidebarSectionHeader(
             .fillMaxWidth()
             .clip(RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -7440,7 +7440,7 @@ private fun DesktopSidebarItem(
             .background(if (selected) selectedFill else Color.Transparent)
             .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.5.dp),
+            .padding(start = 16.dp, end = 10.dp, top = 4.5.dp, bottom = 4.5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
