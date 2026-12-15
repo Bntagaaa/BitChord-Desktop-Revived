@@ -792,7 +792,7 @@ internal fun DesktopChoiceDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 380, popup = true) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368, popup = true) {
         Column(
             Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.Start,

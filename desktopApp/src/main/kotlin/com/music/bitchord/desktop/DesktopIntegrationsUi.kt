@@ -81,7 +81,7 @@ internal fun DesktopLastfmLoginDialog(onDismiss: () -> Unit) {
         }
     }
 
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 380) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368) {
         DialogHeading(
             title = DesktopStrings["d_sign_in_to_last_fm", "Sign in to Last.fm"],
             message = error ?: "Your password is sent to Last.fm once and never stored.",
@@ -239,7 +239,7 @@ internal fun DesktopListenBrainzTokenDialog(onDismiss: () -> Unit) {
         onDismiss()
     }
 
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 380) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368) {
         DialogHeading(
             title = DesktopStrings["listenbrainz_token", "ListenBrainz token"],
             message = DesktopStrings["d_found_on_your_listenbrainz_profile_under_settings", "Found on your ListenBrainz profile, under Settings."],
@@ -410,7 +410,7 @@ internal fun DesktopTextValueDialog(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 400, popup = true) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368, popup = true) {
         DialogHeading(title = title, message = message)
         DialogField(
             value = value,

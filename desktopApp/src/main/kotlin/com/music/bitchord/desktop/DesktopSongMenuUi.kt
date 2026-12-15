@@ -289,7 +289,7 @@ internal fun DesktopSongMenu(
                 customTimer = false
             }
         }
-        DesktopDialogFrame(onDismiss = { customTimer = false }, maxWidth = 380.dp) {
+        DesktopDialogFrame(onDismiss = { customTimer = false }, maxWidth = 368.dp) {
             DesktopDialogHeading("Custom sleep timer", "Minutes (5–720)")
             Spacer(Modifier.height(16.dp))
             DesktopDialogField(
@@ -323,7 +323,7 @@ internal fun DesktopSongMenu(
             onDismissRequest = { showingSongInfo = false },
             properties = desktopDialogProperties(),
         ) {
-            DesktopDialogFrame(onDismiss = { showingSongInfo = false }, maxWidth = 420.dp) {
+            DesktopDialogFrame(onDismiss = { showingSongInfo = false }, maxWidth = 380.dp) {
                 DesktopDialogHeading(DesktopStrings["song_info", "Song Info"])
                 Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp)) {
                     Text(
@@ -773,7 +773,7 @@ internal fun DesktopAlbumInfoDialog(
         onDismissRequest = onDismiss,
         properties = desktopDialogProperties(),
     ) {
-        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 480.dp) {
+        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 420.dp) {
             DesktopDialogHeading(DesktopStrings["album_info", "Album Info"])
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)

@@ -92,7 +92,7 @@ internal fun DesktopHomeLayoutDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, scrimColor = Color.Transparent),
     ) {
-        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 460.dp, dismissOnEscape = true) {
+        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 400.dp, dismissOnEscape = true) {
             DesktopDialogHeading(
                 title = DesktopStrings["customize_home", "Customize Home"],
                 subtitle = DesktopStrings[

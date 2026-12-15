@@ -377,7 +377,7 @@ internal fun desktopDialogProperties(
 @Composable
 internal fun DesktopDialogFrame(
     onDismiss: () -> Unit,
-    maxWidth: Dp = 480.dp,
+    maxWidth: Dp = 368.dp,
     dismissOnEscape: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -523,12 +523,12 @@ internal fun DesktopDialogButtons(
     }
 }
 
-private val MinimalGlassOpenEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
-private val MinimalGlassCloseEasing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+internal val MinimalGlassOpenEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+internal val MinimalGlassCloseEasing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
 
 /**
  * Compact macOS Tahoe-inspired modal frame using the branch's existing [desktopDialogGlass]
- * surface and a restrained Minimal Glass scale/fade transition.
+ * surface and a zero-recomposition Minimal Glass scale/fade transition.
  */
 @Composable
 internal fun DesktopMinimalGlassDialogFrame(
@@ -541,23 +541,23 @@ internal fun DesktopMinimalGlassDialogFrame(
 ) {
     val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    var closing by remember { mutableStateOf(false) }
+    val closingRef = remember { booleanArrayOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(reduceMotion) {
         if (reduceMotion) {
             progress.snapTo(1f)
-        } else if (!closing) {
+        } else if (!closingRef[0]) {
             progress.animateTo(1f, tween(durationMillis = 240, easing = MinimalGlassOpenEasing))
         }
     }
 
     val requestDismiss: () -> Unit = {
-        if (!closing && canDismiss()) {
+        if (!closingRef[0] && canDismiss()) {
             if (reduceMotion) {
                 onDismiss()
             } else {
-                closing = true
+                closingRef[0] = true
                 scope.launch {
                     progress.animateTo(0f, tween(durationMillis = 160, easing = MinimalGlassCloseEasing))
                     onDismiss()
@@ -578,14 +578,12 @@ internal fun DesktopMinimalGlassDialogFrame(
     } else {
         Color(0xFFF6F7FA).copy(alpha = 0.54f)
     }
-    val startScale = if (closing) 0.97f else 0.965f
-    val animValue = progress.value
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = animValue }
+                .graphicsLayer { alpha = progress.value }
                 .background(scrimColor)
                 .focusProperties { canFocus = false }
                 .plainClickable(
@@ -601,8 +599,10 @@ internal fun DesktopMinimalGlassDialogFrame(
                 .widthIn(max = maxWidth)
                 .fillMaxWidth()
                 .graphicsLayer {
-                    alpha = animValue.coerceAtLeast(0.01f)
-                    val s = lerp(startScale, 1f, animValue)
+                    val v = progress.value
+                    val startScale = if (closingRef[0]) 0.97f else 0.965f
+                    alpha = v.coerceAtLeast(0.01f)
+                    val s = lerp(startScale, 1f, v)
                     scaleX = s
                     scaleY = s
                 }
