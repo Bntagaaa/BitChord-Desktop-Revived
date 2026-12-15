@@ -140,13 +140,13 @@ internal fun Modifier.desktopMicaEdgeGlow(
 ): Modifier {
     if (!DesktopAppearanceSettings.blurEnabled(area)) return this
 
-    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    // The Mica edge glow is card bleed, independent of the Liquid Glass toggle, so it survives
+    // turning Liquid Glass off and on again.
     val backdrop = LocalDesktopBackdrop.current
-    if (!liquidGlassEnabled || backdrop == null || !isRuntimeShaderSupported()) return this
-
     val density = LocalDensity.current
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
     val isDark = DesktopTheme.isDark
+    if (backdrop == null || !isRuntimeShaderSupported()) return this
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
 
     return this.drawBackdrop(
         backdrop = backdrop,

@@ -6936,6 +6936,10 @@ private fun DesktopSidebar(
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
     val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable, windowsMicaActive)
+    // Mica glow is independent of the Liquid Glass toggle (only needs blur + a backdrop).
+    val micaGlowAvailable = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
     val sidebarSurface = when (surfaceMode) {
         DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
         DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
@@ -6944,7 +6948,7 @@ private fun DesktopSidebar(
             } else {
                 Modifier
             }
-            if (liquidGlassAvailable) {
+            if (micaGlowAvailable) {
                 tintMod.desktopMicaEdgeGlow(
                     area = DesktopBlurArea.APP_CHROME,
                     blurRadiusDp = 140f,
