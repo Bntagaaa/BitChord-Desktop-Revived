@@ -1120,29 +1120,39 @@ internal fun DesktopSettingsScreen(
     }
 
     editingSource?.let { config ->
-        DesktopSourceEditorDialog(
-            config = config,
-            configuredSources = sourceConfigs,
-            isNew = sourceConfigs.none { it.id == config.id },
-            status = sourceStatus[config.id],
-            onDismiss = { editingSource = null },
-            onSave = {
-                onSaveSource(it)
-                editingSource = null
-            },
-            onRemove = {
-                onRemoveSource(config)
-                editingSource = null
-            },
-            onTest = onTestSource,
-        )
+        Dialog(
+            onDismissRequest = { editingSource = null },
+            properties = desktopDialogProperties(),
+        ) {
+            DesktopSourceEditorDialog(
+                config = config,
+                configuredSources = sourceConfigs,
+                isNew = sourceConfigs.none { it.id == config.id },
+                status = sourceStatus[config.id],
+                onDismiss = { editingSource = null },
+                onSave = {
+                    onSaveSource(it)
+                    editingSource = null
+                },
+                onRemove = {
+                    onRemoveSource(config)
+                    editingSource = null
+                },
+                onTest = onTestSource,
+            )
+        }
     }
 
     pendingResetMode?.let { mode ->
-        DesktopResetConfirmationDialog(
-            mode = mode,
-            onDismiss = { pendingResetMode = null },
-        )
+        Dialog(
+            onDismissRequest = { pendingResetMode = null },
+            properties = desktopDialogProperties(),
+        ) {
+            DesktopResetConfirmationDialog(
+                mode = mode,
+                onDismiss = { pendingResetMode = null },
+            )
+        }
     }
     if (confirmImportBackup) {
         Dialog(
