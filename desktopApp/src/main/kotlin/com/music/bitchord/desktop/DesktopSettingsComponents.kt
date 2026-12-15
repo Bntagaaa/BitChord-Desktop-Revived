@@ -284,7 +284,7 @@ internal fun DesktopSettingsSwitch(
     )
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val input = if (onCheckedChange == null) Modifier else Modifier
-        .settingsInteraction(interaction, enabled)
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
         .toggleable(
             value = checked, enabled = enabled, role = Role.Switch,
             interactionSource = interaction, indication = null, onValueChange = onCheckedChange,

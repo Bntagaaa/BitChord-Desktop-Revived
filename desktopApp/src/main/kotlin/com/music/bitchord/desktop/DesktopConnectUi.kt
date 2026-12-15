@@ -21,12 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -668,32 +668,40 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                 Text(if (isPublic) "Allow BitChord on Public LAN" else fw.repairLabel)
                             }
                             if (confirmPublic) {
-                                AlertDialog(
+                                Dialog(
                                     onDismissRequest = { confirmPublic = false },
-                                    title = { Text("Allow on Public network?") },
-                                    text = {
+                                    properties = desktopDialogProperties(),
+                                ) {
+                                    DesktopMinimalGlassDialogFrame(
+                                        onDismiss = { confirmPublic = false },
+                                        maxWidth = 380.dp,
+                                    ) { requestDismiss ->
+                                        Text(
+                                            "Allow on Public network?",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DesktopForeground,
+                                        )
+                                        Spacer(Modifier.height(6.dp))
                                         Text(
                                             "Your network is currently set to Public. Adding a firewall rule for Public networks exposes Cross Control on untrusted Wi-Fi. Prefer switching your home Wi-Fi to Private in Windows Settings, or continue to allow on Public networks.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = DesktopForeground.copy(alpha = 0.78f),
                                         )
-                                    },
-                                    confirmButton = {
-                                        Button(
-                                            onClick = {
+                                        Spacer(Modifier.height(16.dp))
+                                        DesktopMinimalGlassDialogButtons(
+                                            confirmLabel = "Allow anyway",
+                                            dismissLabel = DesktopStrings["cancel", "Cancel"],
+                                            onConfirm = {
                                                 confirmPublic = false
                                                 coroutineScope.launch {
                                                     CrossControlDiagnosticsManager.repairFirewall(allowPublicProfile = true)
                                                 }
                                             },
-                                        ) {
-                                            Text("Allow anyway")
-                                        }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { confirmPublic = false }) {
-                                            Text("Cancel")
-                                        }
-                                    },
-                                )
+                                            onDismiss = requestDismiss,
+                                        )
+                                    }
+                                }
                             }
                         }
                         Spacer(Modifier.weight(1f))
@@ -816,22 +824,34 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
 internal fun DesktopConnectPairApprovalDialog() {
     val pending by DesktopConnectHost.pendingPairRequest.collectAsState()
     val req = pending ?: return
-    AlertDialog(
+    Dialog(
         onDismissRequest = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) },
-        title = { Text("Connect request") },
-        text = {
+        properties = desktopDialogProperties(),
+    ) {
+        DesktopMinimalGlassDialogFrame(
+            onDismiss = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) },
+            maxWidth = 368.dp,
+        ) { requestDismiss ->
+            Text(
+                "Connect request",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = DesktopForeground,
+            )
+            Spacer(Modifier.height(6.dp))
             val fpLine = req.clientFingerprint.takeIf { it.isNotBlank() }?.let { "\nDevice key: $it" }.orEmpty()
-            Text("${req.clientName} (${req.remoteAddress}) wants to connect to BitChord on this PC.$fpLine")
-        },
-        confirmButton = {
-            Button(onClick = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = true) }) {
-                Text("Allow")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) }) {
-                Text("Decline")
-            }
-        },
-    )
+            Text(
+                "${req.clientName} (${req.remoteAddress}) wants to connect to BitChord on this PC.$fpLine",
+                style = MaterialTheme.typography.bodySmall,
+                color = DesktopForeground.copy(alpha = 0.78f),
+            )
+            Spacer(Modifier.height(16.dp))
+            DesktopMinimalGlassDialogButtons(
+                confirmLabel = "Allow",
+                dismissLabel = "Decline",
+                onConfirm = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = true) },
+                onDismiss = requestDismiss,
+            )
+        }
+    }
 }

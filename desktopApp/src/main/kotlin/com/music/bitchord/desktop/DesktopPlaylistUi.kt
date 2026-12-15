@@ -430,6 +430,7 @@ internal fun DesktopDeletePlaylistDialog(
             busy = busy,
             confirmLabel = DesktopStrings["delete", "Delete"],
             confirmEnabled = true,
+            destructive = true,
             onConfirm = onDelete,
             onDismiss = onDismiss,
         )
