@@ -544,15 +544,18 @@ internal class DesktopModalPortalState {
 
     @Composable
     fun Content() {
-        entries.entries.forEach { (entryKey, content) ->
-            key(entryKey) {
-                content()
+        CompositionLocalProvider(LocalInsideDesktopModalPortal provides true) {
+            entries.entries.forEach { (entryKey, content) ->
+                key(entryKey) {
+                    content()
+                }
             }
         }
     }
 }
 
 internal val LocalDesktopModalPortal = staticCompositionLocalOf<DesktopModalPortalState?> { null }
+internal val LocalInsideDesktopModalPortal = staticCompositionLocalOf { false }
 
 /**
  * Projects modal overlays into the root overlay layer above [appBackdrop] / [playerBackdrop]
@@ -588,6 +591,19 @@ internal fun DesktopMinimalGlassDialogFrame(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.(requestDismiss: () -> Unit) -> Unit,
 ) {
+    if (LocalDesktopModalPortal.current != null && !LocalInsideDesktopModalPortal.current) {
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = onDismiss,
+                canDismiss = canDismiss,
+                maxWidth = maxWidth,
+                dismissOnEscape = dismissOnEscape,
+                contentPadding = contentPadding,
+                content = content,
+            )
+        }
+        return
+    }
     val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val closingRef = remember { booleanArrayOf(false) }

@@ -109,7 +109,11 @@ internal fun DesktopIntegrationsPage(
         }
         ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onEdit = { editing = it })
     }
-    editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
+    editing?.let { field ->
+        DesktopModalPortal {
+            IntegrationFieldEditor(field, onDismiss = { editing = null })
+        }
+    }
 }
 
 @Composable

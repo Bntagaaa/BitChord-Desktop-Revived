@@ -5164,6 +5164,7 @@ internal fun BitChordDesktopApp(
                         }
                     }
                     CompositionLocalProvider(
+                        LocalInsideDesktopModalPortal provides true,
                         LocalDesktopHaze provides activeOverlayHaze,
                         LocalDesktopBackdrop provides activeOverlayBackdrop,
                     ) {
