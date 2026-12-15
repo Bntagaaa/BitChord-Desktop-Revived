@@ -307,6 +307,14 @@ import bitchord.desktopapp.generated.resources.sf_pro_display_heavy
 import bitchord.desktopapp.generated.resources.sf_pro_display_medium
 import bitchord.desktopapp.generated.resources.sf_pro_display_regular
 import bitchord.desktopapp.generated.resources.sf_pro_display_semibold
+import bitchord.desktopapp.generated.resources.sidebar_nav_downloads
+import bitchord.desktopapp.generated.resources.sidebar_nav_history
+import bitchord.desktopapp.generated.resources.sidebar_nav_home
+import bitchord.desktopapp.generated.resources.sidebar_nav_library
+import bitchord.desktopapp.generated.resources.sidebar_nav_local_music
+import bitchord.desktopapp.generated.resources.sidebar_nav_new
+import bitchord.desktopapp.generated.resources.sidebar_nav_radio
+import bitchord.desktopapp.generated.resources.sidebar_nav_search
 import com.music.bitchord.sharedui.resources.Res as SharedUiRes
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ArtistPage
@@ -4673,10 +4681,6 @@ internal fun BitChordDesktopApp(
                             dismissDrawer()
                             overlays.settingsPage = DesktopSettingsPage.SPOTIFY_CANVAS
                         },
-                        onOpenSettings = {
-                            dismissDrawer()
-                            openSettings()
-                        },
                     )
                 },
                 topBar = { _ ->
@@ -5184,6 +5188,7 @@ internal fun BitChordDesktopApp(
                                     activeProfileId = DesktopAccounts.activeProfileId()
                                 }
                             },
+                            onOpenSettings = { openSettings() },
                             onDismiss = { overlays.accounts = false },
                         )
                     }
@@ -6868,10 +6873,9 @@ private fun DesktopSidebar(
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
     onOpenSpotifyPlaylist: (SpotifyPlaylist) -> Unit,
     onConnectSpotify: () -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     val width by animateDpAsState(
-        targetValue = if (collapsed) 72.dp else 220.dp,
+        targetValue = if (collapsed) 72.dp else 200.dp,
         animationSpec = tween(durationMillis = 180),
         label = "Sidebar width",
     )
@@ -6889,10 +6893,15 @@ private fun DesktopSidebar(
             }
         }
     }
-    val sidebarColor = if (micaSidebarEnabled && DesktopSidebarMica.isSupported) {
-        DesktopSidebarMica.surface(wallpaperTone, DesktopTheme.isDark, DesktopTheme.palette.sidebarSurface)
+    val baseSidebarSurface = if (DesktopTheme.isDark && DesktopTheme.palette.sidebarSurface != Color.Black) {
+        Color(0xFF1A1A1D)
     } else {
         DesktopTheme.palette.sidebarSurface
+    }
+    val sidebarColor = if (micaSidebarEnabled && DesktopSidebarMica.isSupported) {
+        DesktopSidebarMica.surface(wallpaperTone, DesktopTheme.isDark, baseSidebarSurface)
+    } else {
+        baseSidebarSurface
     }
     // Docked Apple Music macOS sidebar with Liquid Glass blur.
     // The narrow-window floating drawer always uses blurred glass with an opaque backing.
@@ -6987,26 +6996,26 @@ private fun DesktopSidebar(
                         .fillMaxWidth()
                         .then(
                             if (linuxImmersive.active) Modifier.height(linuxImmersive.titleBarHeight)
-                            else Modifier.padding(top = 1.dp, bottom = 16.dp),
+                            else Modifier.padding(top = 1.dp, bottom = 10.dp),
                         )
-                        .padding(start = 9.dp),
+                        .padding(start = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
                         painter = painterResource(Res.drawable.bitchord_logo_original),
                         contentDescription = null,
                         colorFilter = ColorFilter.tint(DesktopForeground),
-                        modifier = Modifier.width(28.dp).height(18.dp),
+                        modifier = Modifier.width(24.dp).height(15.dp),
                     )
                     // Keep the compact, proportional wordmark clear at 80% through 125%
                     // UI zoom. The SVG also has breathing room around its glyph outlines.
-                    Spacer(Modifier.width(13.dp))
+                    Spacer(Modifier.width(8.dp))
                     Image(
                         painter = painterResource(Res.drawable.bitchord_wordmark),
                         contentDescription = "BitChord",
                         modifier = Modifier
-                            .width(84.dp * wordmarkScaleCompensation)
-                            .height(18.dp * wordmarkScaleCompensation),
+                            .width(74.dp * wordmarkScaleCompensation)
+                            .height(15.dp * wordmarkScaleCompensation),
                         alignment = Alignment.CenterStart,
                         contentScale = ContentScale.Fit,
                         colorFilter = ColorFilter.tint(DesktopForeground),
@@ -7028,44 +7037,95 @@ private fun DesktopSidebar(
                 DesktopStrings["home", "Home"],
                 !settingsOpen && destination == DesktopDestination.LISTEN_NOW,
                 collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_home,
                 modifier = Modifier.registerTitleBarInteractive("sidebar_nav_home"),
             ) {
                 onDestinationSelected(DesktopDestination.LISTEN_NOW)
             }
-            DesktopSidebarItem(DesktopPrimaryNavigationIcons.New, "New", !settingsOpen && destination == DesktopDestination.NEW, collapsed = collapsed) {
+            Spacer(Modifier.height(1.dp))
+            DesktopSidebarItem(
+                DesktopPrimaryNavigationIcons.New,
+                "New",
+                !settingsOpen && destination == DesktopDestination.NEW,
+                collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_new,
+            ) {
                 onDestinationSelected(DesktopDestination.NEW)
             }
-            DesktopSidebarItem(DesktopPrimaryNavigationIcons.Search, "Search",
-                !settingsOpen && (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE), collapsed = collapsed) {
+            Spacer(Modifier.height(1.dp))
+            DesktopSidebarItem(
+                DesktopPrimaryNavigationIcons.Search,
+                "Search",
+                !settingsOpen && (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE),
+                collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_search,
+            ) {
                 onDestinationSelected(DesktopDestination.SEARCH)
             }
-            DesktopSidebarItem(DesktopPrimaryNavigationIcons.Radio, "Radio", !settingsOpen && destination == DesktopDestination.RADIO, collapsed = collapsed) {
+            Spacer(Modifier.height(1.dp))
+            DesktopSidebarItem(
+                DesktopPrimaryNavigationIcons.Radio,
+                "Radio",
+                !settingsOpen && destination == DesktopDestination.RADIO,
+                collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_radio,
+            ) {
                 onDestinationSelected(DesktopDestination.RADIO)
             }
+            Spacer(Modifier.height(1.dp))
             // Match the mobile tab bar glyphs; Library and Spotify remain independent destinations.
-            DesktopSidebarItem(DesktopPrimaryNavigationIcons.Library, "Library", !settingsOpen && destination == DesktopDestination.LIBRARY, collapsed = collapsed) {
+            DesktopSidebarItem(
+                DesktopPrimaryNavigationIcons.Library,
+                "Library",
+                !settingsOpen && destination == DesktopDestination.LIBRARY,
+                collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_library,
+            ) {
                 onDestinationSelected(DesktopDestination.LIBRARY)
             }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = desktopChromeDivider())
-            Spacer(Modifier.height(12.dp))
-            DesktopSidebarItem(BitChordIcons.Clock, "History", !settingsOpen && destination == DesktopDestination.HISTORY, collapsed = collapsed) {
+            if (!collapsed) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Library",
+                    color = DesktopSecondary.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            } else {
+                Spacer(Modifier.height(8.dp))
+            }
+            DesktopSidebarItem(
+                BitChordIcons.Clock,
+                "History",
+                !settingsOpen && destination == DesktopDestination.HISTORY,
+                collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_history,
+            ) {
                 onDestinationSelected(DesktopDestination.HISTORY)
             }
+            Spacer(Modifier.height(1.dp))
             val queued by DesktopDownloadQueue.active.collectAsState()
             DesktopSidebarItem(
                 BitChordIcons.Download,
                 if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
                 !settingsOpen && destination == DesktopDestination.DOWNLOADS,
                 collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_downloads,
             ) {
                 onDestinationSelected(DesktopDestination.DOWNLOADS)
             }
-            DesktopSidebarItem(BitChordIcons.Library, "Local Music", !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC, collapsed = collapsed) {
+            Spacer(Modifier.height(1.dp))
+            DesktopSidebarItem(
+                BitChordIcons.Library,
+                "Local Music",
+                !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC,
+                collapsed = collapsed,
+                logo = Res.drawable.sidebar_nav_local_music,
+            ) {
                 onDestinationSelected(DesktopDestination.LOCAL_MUSIC)
             }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = desktopChromeDivider())
             Spacer(Modifier.height(8.dp))
             val playlistNavState = rememberLazyListState()
             if (collapsed) {
@@ -7178,46 +7238,42 @@ private fun DesktopSidebar(
                     }
                 }
             }
-            HorizontalDivider(color = desktopChromeDivider())
-            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = desktopChromeDivider().copy(alpha = 0.55f),
+            )
+            Spacer(Modifier.height(6.dp))
             if (showAccountInSidebar) {
                 if (collapsed) {
-                    Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
                         DesktopAccountButton(avatar = accountAvatar, onClick = onOpenAccounts)
                     }
                 } else Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .desktopHoverFill(corner = 8.dp, alpha = 0.07f)
+                        .clip(RoundedCornerShape(7.dp))
+                        .desktopHoverFill(corner = 7.dp, alpha = 0.07f)
                         .clickable(onClick = onOpenAccounts)
-                        .padding(horizontal = 4.dp, vertical = 5.dp),
+                        .padding(start = 14.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DesktopAccountButton(avatar = accountAvatar, onClick = onOpenAccounts)
+                    DesktopAccountButton(
+                        avatar = accountAvatar,
+                        onClick = onOpenAccounts,
+                        avatarSize = 22.dp,
+                        containerSize = 24.dp,
+                    )
                     Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            accountName,
-                            color = DesktopForeground,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            if (accountName == "Sign in") "Connect account" else "Account",
-                            color = DesktopSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        accountName,
+                        color = DesktopForeground.copy(alpha = 0.90f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                Spacer(Modifier.height(4.dp))
-            }
-            DesktopSidebarItem(DesktopIcons.Settings.General, "Settings", settingsOpen, collapsed = collapsed) {
-                onOpenSettings()
             }
         }
         }
@@ -7245,16 +7301,16 @@ private fun DesktopSidebarSectionHeader(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = title,
-            color = DesktopSecondary.copy(alpha = 0.72f),
-            style = MaterialTheme.typography.labelMedium,
+            color = DesktopSecondary.copy(alpha = 0.62f),
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
@@ -7352,21 +7408,11 @@ private fun DesktopSidebarItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val navShape = RoundedCornerShape(8.dp)
+    val navShape = RoundedCornerShape(7.dp)
     val isDark = DesktopTheme.isDark
-    val selectedRim = if (selected) {
-        Modifier.border(
-            width = 0.75.dp,
-            brush = Brush.verticalGradient(
-                0.0f to if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.65f),
-                0.4f to if (isDark) Color.White.copy(alpha = 0.08f) else Color(0x181D2636),
-                1.0f to if (isDark) Color.White.copy(alpha = 0.04f) else Color(0x261D2636),
-            ),
-            shape = navShape,
-        )
-    } else {
-        Modifier
-    }
+    val sidebarIconAccent = DesktopTheme.palette.navAccent
+    val selectedFill = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)
+    val textColor = if (selected) DesktopForeground else DesktopForeground.copy(alpha = 0.90f)
     if (collapsed) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
@@ -7374,23 +7420,19 @@ private fun DesktopSidebarItem(
             state = rememberTooltipState(),
         ) {
             Box(
-                modifier.fillMaxWidth().height(42.dp)
+                modifier.fillMaxWidth().height(38.dp)
                     .clip(navShape)
-                    .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
-                    .then(selectedRim)
+                    .background(if (selected) selectedFill else Color.Transparent)
                     .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) Box(
-                    Modifier.align(Alignment.CenterStart).width(3.dp).height(18.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(DesktopTheme.palette.navAccent),
-                )
-                when {
-                    leading != null -> leading()
-                    logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
-                    else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        leading != null -> leading()
+                        logo != null -> Icon(painterResource(logo), label, tint = sidebarIconAccent, modifier = Modifier.size(19.dp))
+                        else -> Icon(icon, label, tint = sidebarIconAccent, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -7400,33 +7442,25 @@ private fun DesktopSidebarItem(
         modifier
             .fillMaxWidth()
             .clip(navShape)
-            .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
-            .then(selectedRim)
+            .background(if (selected) selectedFill else Color.Transparent)
             .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(start = 16.dp, end = 10.dp, top = 4.5.dp, bottom = 4.5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Box(
-                Modifier.width(3.dp).height(18.dp)
-                    .clip(RoundedCornerShape(3.dp)).background(DesktopTheme.palette.navAccent),
-            )
-        } else {
-            Spacer(Modifier.width(3.dp))
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            when {
+                leading != null -> leading()
+                logo != null -> Icon(painterResource(logo), label, tint = sidebarIconAccent, modifier = Modifier.size(19.dp))
+                else -> Icon(icon, label, tint = sidebarIconAccent, modifier = Modifier.size(18.dp))
+            }
         }
-        Spacer(Modifier.width(6.dp))
-        when {
-            leading != null -> leading()
-            logo != null -> Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
-            else -> Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
             label,
-            color = if (selected) DesktopForeground else DesktopSecondary,
+            color = textColor,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -7911,7 +7945,7 @@ internal fun DesktopFrame(
                         val drawerVisible = DesktopSidebarWidthPolicy.isDrawerVisible(
                             maxWidth.value, sidebarDrawerOpen,
                         )
-                        val activeSidebarWidth = if (inlineCollapsed) 72.dp else 220.dp
+                        val activeSidebarWidth = if (inlineCollapsed) 72.dp else 200.dp
                         val contentLeadingInset = (linuxLeadingInset - activeSidebarWidth).coerceAtLeast(0.dp)
                         val scopedLinuxImmersiveState = baseLinuxImmersiveState.copy(
                             contentLeadingInset = contentLeadingInset,
@@ -8043,7 +8077,7 @@ internal fun DesktopFrame(
                                 val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
                                 Box(
                                     Modifier
-                                        .width(220.dp)
+                                        .width(200.dp)
                                         .fillMaxHeight()
                                         .shadow(elevation = 18.dp, shape = drawerShape)
                                         .clip(drawerShape),

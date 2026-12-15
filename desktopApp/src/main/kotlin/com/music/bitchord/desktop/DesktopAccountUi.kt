@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.Dispatchers
@@ -59,16 +60,18 @@ import kotlinx.coroutines.withContext
 internal fun DesktopAccountButton(
     avatar: String?,
     onClick: () -> Unit,
+    avatarSize: Dp = 26.dp,
+    containerSize: Dp = 36.dp,
 ) {
     Box(
-        Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick),
+        Modifier.size(containerSize).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (avatar != null) {
             DesktopArtwork(
                 avatar,
                 Modifier
-                    .size(26.dp)
+                    .size(avatarSize)
                     .clip(CircleShape)
                     .border(1.dp, DesktopForeground.copy(alpha = 0.18f), CircleShape),
                 contentScale = ContentScale.Crop,
@@ -77,7 +80,7 @@ internal fun DesktopAccountButton(
         } else {
             Box(
                 Modifier
-                    .size(26.dp)
+                    .size(avatarSize)
                     .clip(CircleShape)
                     .background(DesktopForeground.copy(alpha = 0.14f))
                     .border(1.dp, DesktopForeground.copy(alpha = 0.18f), CircleShape),
@@ -87,7 +90,7 @@ internal fun DesktopAccountButton(
                     DesktopIcons.Settings.Account,
                     DesktopStrings["accounts", "Accounts"],
                     tint = DesktopForeground.copy(alpha = 0.85f),
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size((avatarSize.value * 0.62f).dp),
                 )
             }
         }
@@ -107,6 +110,7 @@ internal fun DesktopAccountSelector(
     onSelect: (DesktopGoogleAccount, DesktopYouTubeProfile) -> Unit,
     onAddAccount: () -> Unit,
     onRemoveAccount: (DesktopGoogleAccount) -> Unit,
+    onOpenSettings: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     DesktopRegisterFlyout(DesktopFlyoutLayer.ACCOUNT, onDismiss = onDismiss)
@@ -212,6 +216,15 @@ internal fun DesktopAccountSelector(
                         DesktopSelectorAction(DesktopIcons.Settings.ManageAccounts, "Manage accounts") {
                             managing = !managing
                         }
+                    }
+                }
+                item {
+                    DesktopSelectorAction(
+                        DesktopIcons.Settings.General,
+                        DesktopStrings["settings", "Settings"],
+                    ) {
+                        onDismiss()
+                        onOpenSettings()
                     }
                 }
                 item { Spacer(Modifier.height(6.dp)) }
