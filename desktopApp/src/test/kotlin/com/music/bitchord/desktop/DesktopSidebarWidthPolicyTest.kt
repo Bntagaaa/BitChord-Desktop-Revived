@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -70,5 +71,15 @@ class DesktopSidebarWidthPolicyTest {
                 ),
             )
         }
+    }
+
+    @Test
+    fun `windows mica sidebar stays transparent by default and adopts artist accent when present`() {
+        assertEquals(Color.Transparent, resolveWindowsMicaArtistTint(null, isDarkTheme = true))
+        assertEquals(Color.Transparent, resolveWindowsMicaArtistTint(null, isDarkTheme = false))
+
+        val artistColor = Color(0xFF421824)
+        assertEquals(artistColor.copy(alpha = 0.66f), resolveWindowsMicaArtistTint(artistColor, isDarkTheme = true))
+        assertEquals(artistColor.copy(alpha = 0.42f), resolveWindowsMicaArtistTint(artistColor, isDarkTheme = false))
     }
 }

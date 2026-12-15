@@ -4409,6 +4409,9 @@ internal fun BitChordDesktopApp(
             LaunchedEffect(artistPageVisible) {
                 if (!artistPageVisible) artistBackdropColor = null
             }
+            CompositionLocalProvider(
+                LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { artistPageVisible },
+            ) {
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -6429,6 +6432,7 @@ internal fun BitChordDesktopApp(
                 }
 
             }
+            }
         }
         }
     }
@@ -6839,6 +6843,13 @@ internal val LocalDesktopSidebarFloating = compositionLocalOf { false }
 
 internal val LocalDesktopWindowsMicaActive = compositionLocalOf { false }
 
+internal val LocalDesktopArtistAccentColor = compositionLocalOf<Color?> { null }
+
+internal fun resolveWindowsMicaArtistTint(
+    artistAccent: Color?,
+    isDarkTheme: Boolean,
+): Color = artistAccent?.copy(alpha = if (isDarkTheme) 0.66f else 0.42f) ?: Color.Transparent
+
 internal enum class DesktopSidebarSurfaceMode {
     FLOATING_GLASS,
     WINDOWS_MICA,
@@ -6891,6 +6902,12 @@ private fun DesktopSidebar(
     val micaSidebarEnabled by DesktopAppearanceSettings.micaSidebar.collectAsState()
     val wallpaperTone by DesktopSidebarMica.wallpaperTone.collectAsState()
     val windowsMicaActive = LocalDesktopWindowsMicaActive.current
+    val artistAccentColor = LocalDesktopArtistAccentColor.current
+    val windowsMicaArtistTint by animateColorAsState(
+        targetValue = resolveWindowsMicaArtistTint(artistAccentColor, DesktopTheme.isDark),
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 280),
+        label = "windows-mica-artist-tint",
+    )
     LaunchedEffect(micaSidebarEnabled, windowsMicaActive) {
         if (micaSidebarEnabled && DesktopSidebarMica.isSupported && !windowsMicaActive) {
             while (true) {
@@ -6921,14 +6938,21 @@ private fun DesktopSidebar(
     val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable, windowsMicaActive)
     val sidebarSurface = when (surfaceMode) {
         DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
-        DesktopSidebarSurfaceMode.WINDOWS_MICA -> if (liquidGlassAvailable) {
-            Modifier.desktopMicaEdgeGlow(
-                area = DesktopBlurArea.APP_CHROME,
-                blurRadiusDp = 140f,
-                saturation = 1.95f,
-            )
-        } else {
-            Modifier
+        DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
+            val tintMod = if (windowsMicaArtistTint.alpha > 0f) {
+                Modifier.background(windowsMicaArtistTint)
+            } else {
+                Modifier
+            }
+            if (liquidGlassAvailable) {
+                tintMod.desktopMicaEdgeGlow(
+                    area = DesktopBlurArea.APP_CHROME,
+                    blurRadiusDp = 140f,
+                    saturation = 1.95f,
+                )
+            } else {
+                tintMod
+            }
         }
         DesktopSidebarSurfaceMode.FLOATING_GLASS,
         DesktopSidebarSurfaceMode.LIQUID_GLASS -> {
