@@ -154,10 +154,7 @@ internal fun DesktopDiscordIntegrationPage(
     }
 
     choosing?.let { choice ->
-        Dialog(
-            onDismissRequest = { choosing = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopChoiceDialog(
                 title = choice.title,
                 message = choice.message,
@@ -169,10 +166,7 @@ internal fun DesktopDiscordIntegrationPage(
         }
     }
     editing?.let { field ->
-        Dialog(
-            onDismissRequest = { editing = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             IntegrationFieldEditor(field, onDismiss = { editing = null })
         }
     }

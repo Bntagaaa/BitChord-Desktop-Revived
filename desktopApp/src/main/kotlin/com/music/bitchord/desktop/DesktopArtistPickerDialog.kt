@@ -114,10 +114,7 @@ internal fun DesktopArtistPickerDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, scrimColor = Color.Transparent),
-    ) {
+    DesktopModalPortal {
         DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 368.dp, dismissOnEscape = true) {
             val subtitle = buildString {
                 append(song.title)

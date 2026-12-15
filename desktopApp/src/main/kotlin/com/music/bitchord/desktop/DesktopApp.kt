@@ -4085,14 +4085,17 @@ internal fun BitChordDesktopApp(
         DesktopPlayerHost.pipeline.value = playbackEngine.pipeline()
     }
     DesktopPlayerHost.pipelineDialog = { onDismiss ->
-        DesktopAudioPipelineDialog(
-            format = playback.streamFormat,
-            sourceName = playback.streamSourceId?.let { id ->
-                sourceConfigs.firstOrNull { it.id == id }?.displayName
-            },
-            pipeline = playbackEngine.pipeline(),
-            onDismiss = onDismiss,
-        )
+        var synced by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            overlays.pipeline = true
+            synced = true
+        }
+        LaunchedEffect(overlays.pipeline, synced) {
+            if (synced && !overlays.pipeline) onDismiss()
+        }
+        DisposableEffect(Unit) {
+            onDispose { overlays.pipeline = false }
+        }
     }
 
     // What the player and the lyrics column beside the page both read, worked out once for the two.
@@ -4384,6 +4387,7 @@ internal fun BitChordDesktopApp(
                     thumbOpacity = if (translucent) 0.92f else 1f,
                 )
             },
+            LocalDesktopModalPortal provides remember { DesktopModalPortalState() },
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,
             LocalDesktopSmoothScrollEnabled provides !DesktopAppearanceSettings.reduceAnimation.value,
@@ -4392,6 +4396,7 @@ internal fun BitChordDesktopApp(
                 showFirstLaunchWelcome || overlays.shortcuts || overlays.quickSearch
             },
         ) {
+            val modalPortal = LocalDesktopModalPortal.current!!
             val homePanelOverlaysFeed = true
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
@@ -4913,6 +4918,7 @@ internal fun BitChordDesktopApp(
                     val flyoutOpen = isDesktopFlyoutOpen()
                     val capturePlayerBackdrop = playerVisible && !reduceBlur && (
                         flyoutOpen ||
+                        modalPortal.hasEntries ||
                         playerMenuOpen ||
                         overlays.quickSearch ||
                         overlays.shortcuts ||
@@ -5375,6 +5381,7 @@ internal fun BitChordDesktopApp(
                             onDismiss = ::dismissQuickSearch,
                         )
                     }
+                    modalPortal.Content()
                     if (showFirstLaunchWelcome) {
                         DesktopWelcomeScreen(
                             // Preserve existing sign-ins on an upgrade or a second portable copy.
@@ -8460,33 +8467,33 @@ private fun DesktopArtistPage(
                                 }
                             }
                             if (showingArtistInfo && artistBio != null) {
-                                DesktopDialogFrame(
-                                    onDismiss = { showingArtistInfo = false },
-                                    maxWidth = 520.dp,
-                                    dismissOnEscape = true,
-                                ) {
-                                    DesktopDialogHeading(name, "About")
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 360.dp)
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                                DesktopModalPortal {
+                                    DesktopDialogFrame(
+                                        onDismiss = { showingArtistInfo = false },
+                                        maxWidth = 420.dp,
+                                        dismissOnEscape = true,
                                     ) {
-                                        Text(
-                                            artistBio,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            lineHeight = 21.sp,
-                                        )
-                                    }
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.End,
-                                    ) {
-                                        TextButton(onClick = { showingArtistInfo = false }) {
-                                            Text(DesktopStrings["close", "Close"])
+                                        DesktopDialogHeading(name, "About")
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 360.dp)
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(horizontal = 22.dp, vertical = 12.dp),
+                                        ) {
+                                            Text(
+                                                artistBio,
+                                                color = DesktopForeground.copy(alpha = 0.85f),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                lineHeight = 21.sp,
+                                            )
                                         }
+                                        DesktopDialogButtons(
+                                            confirmLabel = DesktopStrings["close", "Close"],
+                                            dismissLabel = null,
+                                            onConfirm = { showingArtistInfo = false },
+                                            onDismiss = { showingArtistInfo = false },
+                                        )
                                     }
                                 }
                             }

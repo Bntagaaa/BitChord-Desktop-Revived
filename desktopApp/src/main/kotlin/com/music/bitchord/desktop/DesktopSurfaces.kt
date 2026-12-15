@@ -33,9 +33,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -510,6 +515,7 @@ internal fun DesktopDialogButtons(
     onDismiss: () -> Unit,
 ) {
     val animatedDismiss = LocalDesktopDialogDismiss.current ?: onDismiss
+    val effectiveConfirm = if (dismissLabel == null) (LocalDesktopDialogDismiss.current ?: onConfirm) else onConfirm
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         DesktopMinimalGlassDialogButtons(
             busy = busy,
@@ -517,9 +523,52 @@ internal fun DesktopDialogButtons(
             confirmEnabled = confirmEnabled,
             dismissLabel = dismissLabel,
             destructive = destructive,
-            onConfirm = onConfirm,
+            onConfirm = effectiveConfirm,
             onDismiss = animatedDismiss,
         )
+    }
+}
+
+@Stable
+internal class DesktopModalPortalState {
+    private val entries = mutableStateMapOf<Any, @Composable () -> Unit>()
+    val hasEntries: Boolean get() = entries.isNotEmpty()
+
+    fun set(key: Any, content: @Composable () -> Unit) {
+        entries[key] = content
+    }
+
+    fun remove(key: Any) {
+        entries.remove(key)
+    }
+
+    @Composable
+    fun Content() {
+        entries.entries.forEach { (entryKey, content) ->
+            key(entryKey) {
+                content()
+            }
+        }
+    }
+}
+
+internal val LocalDesktopModalPortal = staticCompositionLocalOf<DesktopModalPortalState?> { null }
+
+/**
+ * Projects modal overlays into the root overlay layer above [appBackdrop] / [playerBackdrop]
+ * so in-page dialogs never draw recursively into a recording backdrop or spawn extra AWT Dialogs.
+ */
+@Composable
+internal fun DesktopModalPortal(content: @Composable () -> Unit) {
+    val portal = LocalDesktopModalPortal.current
+    if (portal == null) {
+        content()
+        return
+    }
+    val entryKey = remember { Any() }
+    SideEffect { portal.set(entryKey, content) }
+    DisposableEffect(portal, entryKey) {
+        onDispose { portal.remove(entryKey) }
     }
 }
 
@@ -605,25 +654,30 @@ internal fun DesktopMinimalGlassDialogFrame(
                     val s = lerp(startScale, 1f, v)
                     scaleX = s
                     scaleY = s
-                }
-                .desktopDialogGlass(shape, scrim = panelScrim)
-                .background(panelForegroundTint, shape),
+                },
         ) {
             Box(
                 Modifier
-                    .matchParentSize()
-                    .focusProperties { canFocus = false }
-                    .plainClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-            )
-            CompositionLocalProvider(LocalDesktopDialogDismiss provides requestDismiss) {
-                Column(
-                    modifier = Modifier.padding(contentPadding),
-                    content = { content(requestDismiss) },
+                    .fillMaxWidth()
+                    .desktopDialogGlass(shape, scrim = panelScrim)
+                    .background(panelForegroundTint, shape),
+            ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .focusProperties { canFocus = false }
+                        .plainClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
                 )
+                CompositionLocalProvider(LocalDesktopDialogDismiss provides requestDismiss) {
+                    Column(
+                        modifier = Modifier.padding(contentPadding),
+                        content = { content(requestDismiss) },
+                    )
+                }
             }
         }
     }

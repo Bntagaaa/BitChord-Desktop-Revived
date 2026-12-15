@@ -1120,10 +1120,7 @@ internal fun DesktopSettingsScreen(
     }
 
     editingSource?.let { config ->
-        Dialog(
-            onDismissRequest = { editingSource = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopSourceEditorDialog(
                 config = config,
                 configuredSources = sourceConfigs,
@@ -1144,10 +1141,7 @@ internal fun DesktopSettingsScreen(
     }
 
     pendingResetMode?.let { mode ->
-        Dialog(
-            onDismissRequest = { pendingResetMode = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopResetConfirmationDialog(
                 mode = mode,
                 onDismiss = { pendingResetMode = null },
@@ -1155,10 +1149,7 @@ internal fun DesktopSettingsScreen(
         }
     }
     if (confirmImportBackup) {
-        Dialog(
-            onDismissRequest = { confirmImportBackup = false },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { confirmImportBackup = false },
                 maxWidth = 368.dp,
@@ -1200,10 +1191,7 @@ internal fun DesktopSettingsScreen(
         }
     }
     backupStatusDialog?.let { (title, message) ->
-        Dialog(
-            onDismissRequest = { backupStatusDialog = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { backupStatusDialog = null },
                 maxWidth = 368.dp,

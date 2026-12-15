@@ -88,10 +88,7 @@ internal fun DesktopHomeLayoutDialog(
     }
     val scroll = rememberScrollState()
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, scrimColor = Color.Transparent),
-    ) {
+    DesktopModalPortal {
         DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 400.dp, dismissOnEscape = true) {
             DesktopDialogHeading(
                 title = DesktopStrings["customize_home", "Customize Home"],

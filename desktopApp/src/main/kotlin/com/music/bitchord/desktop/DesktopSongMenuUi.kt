@@ -276,10 +276,7 @@ internal fun DesktopSongMenu(
     var pickingSleepTimer by remember(song.videoId, showSleepTimer) { mutableStateOf(false) }
     var customTimer by remember(song.videoId, showSleepTimer) { mutableStateOf(false) }
     var customMinutes by remember(song.videoId, showSleepTimer) { mutableStateOf("30") }
-    if (showSleepTimer && customTimer) Dialog(
-        onDismissRequest = { customTimer = false },
-        properties = desktopDialogProperties(),
-    ) {
+    if (showSleepTimer && customTimer) DesktopModalPortal {
         val focusRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
         val parsed = DesktopSleepTimer.customMinutes(customMinutes)
@@ -319,10 +316,7 @@ internal fun DesktopSongMenu(
             value = SongInfoRepository.load(song)
         }
         val infoScroll = rememberScrollState()
-        Dialog(
-            onDismissRequest = { showingSongInfo = false },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopDialogFrame(onDismiss = { showingSongInfo = false }, maxWidth = 380.dp) {
                 DesktopDialogHeading(DesktopStrings["song_info", "Song Info"])
                 Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp)) {
@@ -769,10 +763,7 @@ internal fun DesktopAlbumInfoDialog(
     copyright: String?,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = desktopDialogProperties(),
-    ) {
+    DesktopModalPortal {
         DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 420.dp) {
             DesktopDialogHeading(DesktopStrings["album_info", "Album Info"])
             Column(

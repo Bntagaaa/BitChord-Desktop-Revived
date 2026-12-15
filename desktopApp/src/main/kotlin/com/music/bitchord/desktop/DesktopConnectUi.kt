@@ -668,10 +668,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
                                 Text(if (isPublic) "Allow BitChord on Public LAN" else fw.repairLabel)
                             }
                             if (confirmPublic) {
-                                Dialog(
-                                    onDismissRequest = { confirmPublic = false },
-                                    properties = desktopDialogProperties(),
-                                ) {
+                                DesktopModalPortal {
                                     DesktopMinimalGlassDialogFrame(
                                         onDismiss = { confirmPublic = false },
                                         maxWidth = 380.dp,
@@ -824,10 +821,7 @@ internal fun DesktopConnectDialog(onDismiss: () -> Unit) {
 internal fun DesktopConnectPairApprovalDialog() {
     val pending by DesktopConnectHost.pendingPairRequest.collectAsState()
     val req = pending ?: return
-    Dialog(
-        onDismissRequest = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) },
-        properties = desktopDialogProperties(),
-    ) {
+    DesktopModalPortal {
         DesktopMinimalGlassDialogFrame(
             onDismiss = { DesktopConnectHost.respondToPairRequest(req.requestId, allow = false) },
             maxWidth = 368.dp,

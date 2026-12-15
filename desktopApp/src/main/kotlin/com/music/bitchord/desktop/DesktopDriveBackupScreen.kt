@@ -270,10 +270,7 @@ internal fun DesktopDriveBackupPage(
     }
 
     if (showDisconnectConfirm) {
-        Dialog(
-            onDismissRequest = { showDisconnectConfirm = false },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { showDisconnectConfirm = false },
                 maxWidth = 368.dp,
@@ -309,10 +306,7 @@ internal fun DesktopDriveBackupPage(
         var name by remember(settings.identity.deviceName) {
             mutableStateOf(settings.identity.deviceName.ifBlank { DesktopDriveBackup.deviceName() })
         }
-        Dialog(
-            onDismissRequest = { showRenameDialog = false },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { showRenameDialog = false },
                 maxWidth = 368.dp,
@@ -352,10 +346,7 @@ internal fun DesktopDriveBackupPage(
     }
 
     if (showFrequencyDialog) {
-        Dialog(
-            onDismissRequest = { showFrequencyDialog = false },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { showFrequencyDialog = false },
                 maxWidth = 368.dp,
@@ -391,10 +382,7 @@ internal fun DesktopDriveBackupPage(
     }
 
     pendingRestore?.let { device ->
-        Dialog(
-            onDismissRequest = { pendingRestore = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { pendingRestore = null },
                 maxWidth = 368.dp,
@@ -503,10 +491,7 @@ internal fun DesktopDriveDevicesPage(
     }
 
     pendingRestore?.let { device ->
-        Dialog(
-            onDismissRequest = { pendingRestore = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { pendingRestore = null },
                 maxWidth = 368.dp,
@@ -539,10 +524,7 @@ internal fun DesktopDriveDevicesPage(
 
     pendingRemove?.let { device ->
         val isMine = device.deviceId == settings.identity.deviceId
-        Dialog(
-            onDismissRequest = { pendingRemove = null },
-            properties = desktopDialogProperties(),
-        ) {
+        DesktopModalPortal {
             DesktopMinimalGlassDialogFrame(
                 onDismiss = { pendingRemove = null },
                 maxWidth = 368.dp,

@@ -175,6 +175,7 @@ internal fun DesktopPlaylistDialog(
                                     BitChordIcons.Queue,
                                     playlist.title,
                                     subtitle = playlist.subtitle,
+                                    thumbnailUrl = playlist.thumbnailUrl,
                                     enabled = !busy,
                                 ) { onPickAccount(playlist) }
                             }
@@ -187,6 +188,7 @@ internal fun DesktopPlaylistDialog(
                                     BitChordIcons.Queue,
                                     playlist.title,
                                     subtitle = "${playlist.songs.size} songs",
+                                    thumbnailUrl = playlist.songs.firstOrNull()?.thumbnailUrl,
                                     enabled = !busy,
                                 ) { onPickLocal(playlist) }
                             }
@@ -442,6 +444,7 @@ private fun DialogAction(
     icon: ImageVector,
     label: String,
     subtitle: String = "",
+    thumbnailUrl: String? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -450,11 +453,20 @@ private fun DialogAction(
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 22.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = DesktopForeground.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(14.dp))
+        if (!thumbnailUrl.isNullOrBlank()) {
+            DesktopArtwork(
+                url = thumbnailUrl,
+                px = 96,
+                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)),
+            )
+            Spacer(Modifier.width(12.dp))
+        } else {
+            Icon(icon, null, tint = DesktopForeground.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(14.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(label, color = DesktopForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
