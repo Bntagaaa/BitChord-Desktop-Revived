@@ -6925,8 +6925,8 @@ private fun DesktopSidebar(
             base.desktopLiquidGlass(
                 shape = RectangleShape,
                 area = DesktopBlurArea.APP_CHROME,
-                blurRadiusDp = 18f,
-                surfaceOpacity = if (DesktopTheme.isDark) 0.58f else 0.72f,
+                blurRadiusDp = 28f,
+                surfaceOpacity = if (DesktopTheme.isDark) 0.52f else 0.70f,
                 useLens = false,
                 highlight = null,
                 shadow = null,
@@ -7276,6 +7276,22 @@ private fun DesktopSidebar(
                 }
             }
         }
+        }
+        if (surfaceMode == DesktopSidebarSurfaceMode.LIQUID_GLASS) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(44.dp)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                DesktopAccent.copy(alpha = if (DesktopTheme.isDark) 0.045f else 0.03f),
+                            ),
+                        ),
+                    ),
+            )
         }
         Box(
             Modifier
