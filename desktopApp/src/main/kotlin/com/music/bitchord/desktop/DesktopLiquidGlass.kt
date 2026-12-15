@@ -44,6 +44,7 @@ internal fun Modifier.desktopLiquidGlass(
     area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
     blurRadiusDp: Float = 8f,
     surfaceOpacity: Float = if (DesktopTheme.isDark) 0.40f else 0.48f,
+    saturation: Float = 1f + 0.5f * LIQUID_VIBRANCY,
     lensMaxDp: Float = 48f,
     useLens: Boolean = true,
     chromaticAberration: Boolean = true,
@@ -102,7 +103,7 @@ internal fun Modifier.desktopLiquidGlass(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            colorControls(saturation = 1f + 0.5f * LIQUID_VIBRANCY)
+            colorControls(saturation = saturation)
             blur(blurPx)
             if (applyLens) {
                 lens(
