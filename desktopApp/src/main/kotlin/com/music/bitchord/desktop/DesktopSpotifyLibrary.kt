@@ -3,6 +3,8 @@ package com.music.bitchord.desktop
 import com.music.bitchord.ui.cursor.Button
 import com.music.bitchord.ui.cursor.OutlinedButton
 import com.music.bitchord.ui.cursor.TextButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,9 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.screens.LibraryGridPage
@@ -340,18 +350,39 @@ internal fun DesktopSpotifyImportDialog(
         Text(
             "Paste a Spotify playlist link or Spotify URI. Songs will be matched on YouTube Music.",
             style = MaterialTheme.typography.bodySmall,
-            color = DesktopSecondary,
+            color = DesktopForeground.copy(alpha = 0.78f),
         )
         Spacer(Modifier.height(14.dp))
-        DesktopDialogField(
-            value = importUrl,
-            onValueChange = { importUrl = it; importError = null; importResult = null },
-            placeholder = "Spotify playlist URL",
-            horizontalPadding = 0.dp,
-            enabled = !importBusy,
-            onSubmit = startImport,
-            modifier = Modifier.focusRequester(focusRequester),
-        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.34f)
+                    else DesktopForeground.copy(alpha = 0.08f),
+                )
+                .border(0.5.dp, DesktopForeground.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (importUrl.isEmpty()) {
+                Text(
+                    "Spotify playlist URL",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DesktopForeground.copy(alpha = 0.62f),
+                )
+            }
+            BasicTextField(
+                value = importUrl,
+                onValueChange = { importUrl = it; importError = null; importResult = null },
+                enabled = !importBusy,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
+                cursorBrush = SolidColor(DesktopAccent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { startImport() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            )
+        }
         Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -381,7 +412,7 @@ internal fun DesktopSpotifyImportDialog(
                 Text(
                     importProgress.ifBlank { "Importing…" },
                     style = MaterialTheme.typography.bodySmall,
-                    color = DesktopSecondary,
+                    color = DesktopForeground.copy(alpha = 0.78f),
                 )
             }
         }

@@ -283,7 +283,7 @@ private fun NewPlaylistForm(
             Text(
                 if (signedIn) "Saved to your YouTube Music account" else "Saved on this computer",
                 style = MaterialTheme.typography.bodySmall,
-                color = DesktopSecondary,
+                color = DesktopForeground.copy(alpha = 0.78f),
             )
         }
     }
@@ -297,14 +297,21 @@ private fun NewPlaylistForm(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(DesktopForeground.copy(alpha = 0.08f))
-            .border(0.5.dp, DesktopForeground.copy(alpha = 0.13f), RoundedCornerShape(12.dp))
+            .background(
+                if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.34f)
+                else DesktopForeground.copy(alpha = 0.08f),
+            )
+            .border(0.5.dp, DesktopForeground.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
             if (name.isEmpty()) {
-                Text(DesktopStrings["playlist_name", "Playlist name"], style = MaterialTheme.typography.bodyMedium, color = DesktopSecondary)
+                Text(
+                    DesktopStrings["playlist_name", "Playlist name"],
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DesktopForeground.copy(alpha = 0.62f),
+                )
             }
             BasicTextField(
                 value = name,
@@ -332,7 +339,8 @@ private fun NewPlaylistForm(
         Text(
             "WHO CAN SEE IT",
             style = MaterialTheme.typography.labelSmall,
-            color = DesktopSecondary,
+            fontWeight = FontWeight.SemiBold,
+            color = DesktopForeground.copy(alpha = 0.72f),
         )
         Spacer(Modifier.height(8.dp))
         Row(
@@ -466,10 +474,16 @@ private fun PrivacyPill(icon: ImageVector, label: String, selected: Boolean, onC
     Row(
         Modifier
             .clip(CircleShape)
-            .background(if (selected) DesktopForeground.copy(alpha = 0.22f) else DesktopForeground.copy(alpha = 0.08f))
+            .background(
+                when {
+                    selected -> DesktopForeground.copy(alpha = 0.26f)
+                    DesktopTheme.isDark -> Color.Black.copy(alpha = 0.28f)
+                    else -> DesktopForeground.copy(alpha = 0.08f)
+                },
+            )
             .border(
                 0.5.dp,
-                if (selected) DesktopForeground.copy(alpha = 0.32f) else DesktopForeground.copy(alpha = 0.10f),
+                if (selected) DesktopForeground.copy(alpha = 0.38f) else DesktopForeground.copy(alpha = 0.16f),
                 CircleShape,
             )
             .clickable(onClick = onClick)
@@ -479,7 +493,7 @@ private fun PrivacyPill(icon: ImageVector, label: String, selected: Boolean, onC
         Icon(
             icon,
             null,
-            tint = if (selected) DesktopForeground else DesktopSecondary,
+            tint = if (selected) DesktopForeground else DesktopForeground.copy(alpha = 0.80f),
             modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(6.dp))
@@ -487,7 +501,7 @@ private fun PrivacyPill(icon: ImageVector, label: String, selected: Boolean, onC
             label,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) DesktopForeground else DesktopSecondary,
+            color = if (selected) DesktopForeground else DesktopForeground.copy(alpha = 0.80f),
         )
     }
 }

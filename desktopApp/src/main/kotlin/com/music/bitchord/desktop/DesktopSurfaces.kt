@@ -598,7 +598,8 @@ internal fun DesktopMinimalGlassDialogFrame(
         onDismiss = if (dismissOnEscape) requestDismiss else null,
     )
 
-    val scrimColor = Color.Black.copy(alpha = 0.24f)
+    val scrimColor = Color.Black.copy(alpha = 0.26f)
+    val panelScrim = if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.48f) else Color.Transparent
     val startScale = if (closing) 0.97f else 0.965f
     val animValue = progress.value
 
@@ -627,7 +628,7 @@ internal fun DesktopMinimalGlassDialogFrame(
                     scaleX = s
                     scaleY = s
                 }
-                .desktopDialogGlass(shape, scrim = scrimColor),
+                .desktopDialogGlass(shape, scrim = panelScrim),
         ) {
             Box(
                 Modifier
@@ -670,8 +671,8 @@ internal fun DesktopMinimalGlassDialogButtons(
                 .weight(1f)
                 .height(38.dp)
                 .clip(CircleShape)
-                .background(DesktopForeground.copy(alpha = 0.12f))
-                .border(0.5.dp, DesktopForeground.copy(alpha = 0.14f), CircleShape)
+                .background(DesktopForeground.copy(alpha = 0.16f))
+                .border(0.5.dp, DesktopForeground.copy(alpha = 0.22f), CircleShape)
                 .alpha(if (busy) 0.5f else 1f)
                 .clickable(enabled = !busy, onClick = onDismiss),
             contentAlignment = Alignment.Center,
@@ -680,7 +681,7 @@ internal fun DesktopMinimalGlassDialogButtons(
                 dismissLabel,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = DesktopForeground.copy(alpha = 0.92f),
+                color = DesktopForeground,
             )
         }
         Box(
@@ -689,13 +690,14 @@ internal fun DesktopMinimalGlassDialogButtons(
                 .height(38.dp)
                 .clip(CircleShape)
                 .background(
-                    if (active) DesktopAccent.copy(alpha = 0.24f)
+                    if (active) DesktopAccent.copy(alpha = 0.28f)
+                    else if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.26f)
                     else DesktopForeground.copy(alpha = 0.08f),
                 )
                 .border(
                     0.5.dp,
-                    if (active) DesktopAccent.copy(alpha = 0.38f)
-                    else DesktopForeground.copy(alpha = 0.10f),
+                    if (active) DesktopAccent.copy(alpha = 0.45f)
+                    else DesktopForeground.copy(alpha = 0.14f),
                     CircleShape,
                 )
                 .clickable(enabled = active, onClick = onConfirm),
@@ -716,7 +718,7 @@ internal fun DesktopMinimalGlassDialogButtons(
                     confirmLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (active) DesktopAccent else DesktopForeground.copy(alpha = 0.38f),
+                    color = if (active) DesktopAccent else DesktopForeground.copy(alpha = 0.58f),
                 )
             }
         }
