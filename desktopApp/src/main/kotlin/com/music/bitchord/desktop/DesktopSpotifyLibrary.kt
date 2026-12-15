@@ -2,7 +2,6 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.ui.cursor.Button
 import com.music.bitchord.ui.cursor.OutlinedButton
-import com.music.bitchord.ui.cursor.Switch
 import com.music.bitchord.ui.cursor.TextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.screens.LibraryGridPage
@@ -325,24 +325,38 @@ internal fun DesktopSpotifyImportDialog(
         }
     }
 
-    DesktopDialogFrame(onDismiss = { if (!importBusy) onDismiss() }) {
-        DesktopDialogHeading(
-            title = "Import Spotify playlist",
-            subtitle = "Paste a Spotify playlist link or Spotify URI. Songs will be matched on YouTube Music.",
+    DesktopMinimalGlassDialogFrame(
+        onDismiss = onDismiss,
+        canDismiss = { !importBusy },
+        maxWidth = 368.dp,
+    ) { requestDismiss ->
+        Text(
+            "Import Spotify playlist",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = DesktopForeground,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Paste a Spotify playlist link or Spotify URI. Songs will be matched on YouTube Music.",
+            style = MaterialTheme.typography.bodySmall,
+            color = DesktopSecondary,
+        )
+        Spacer(Modifier.height(14.dp))
         DesktopDialogField(
             value = importUrl,
             onValueChange = { importUrl = it; importError = null; importResult = null },
             placeholder = "Spotify playlist URL",
+            horizontalPadding = 0.dp,
             enabled = !importBusy,
             onSubmit = startImport,
             modifier = Modifier.focusRequester(focusRequester),
         )
         Spacer(Modifier.height(12.dp))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 "Save to YouTube Music account",
@@ -350,15 +364,16 @@ internal fun DesktopSpotifyImportDialog(
                 color = DesktopForeground,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
+            DesktopSettingsSwitch(
                 checked = importToAccount,
                 onCheckedChange = { importToAccount = it },
                 enabled = !importBusy,
+                label = "Save to YouTube Music account",
             )
         }
         if (importBusy) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(top = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -375,7 +390,7 @@ internal fun DesktopSpotifyImportDialog(
                 it,
                 style = MaterialTheme.typography.bodySmall,
                 color = DesktopDestructive,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
         importResult?.let {
@@ -383,17 +398,17 @@ internal fun DesktopSpotifyImportDialog(
                 it,
                 style = MaterialTheme.typography.bodySmall,
                 color = DesktopAccent,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
-        Spacer(Modifier.height(6.dp))
-        DesktopDialogButtons(
-            busy = false,
+        Spacer(Modifier.height(16.dp))
+        DesktopMinimalGlassDialogButtons(
+            busy = importBusy,
             confirmLabel = "Import",
             confirmEnabled = canImport,
-            dismissLabel = "Close",
+            dismissLabel = DesktopStrings["cancel", "Cancel"],
             onConfirm = startImport,
-            onDismiss = { if (!importBusy) onDismiss() },
+            onDismiss = requestDismiss,
         )
     }
 }

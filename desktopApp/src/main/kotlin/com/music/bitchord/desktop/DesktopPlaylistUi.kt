@@ -8,6 +8,7 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,8 +97,12 @@ internal fun DesktopPlaylistDialog(
     var query by remember { mutableStateOf("") }
     val playlistListState = rememberLazyListState()
 
-    DesktopDialogFrame(onDismiss = onDismiss) {
-        if (creating) {
+    if (creating) {
+        DesktopMinimalGlassDialogFrame(
+            onDismiss = onDismiss,
+            canDismiss = { !busy },
+            maxWidth = 356.dp,
+        ) { requestDismiss ->
             NewPlaylistForm(
                 // Nowhere to go back to when the dialog opened onto the form; its own dismiss is
                 // the way out.
@@ -106,9 +111,13 @@ internal fun DesktopPlaylistDialog(
                 busy = busy,
                 error = error,
                 onCreate = onCreate,
+                onDismiss = requestDismiss,
             )
-            return@DesktopDialogFrame
         }
+        return
+    }
+
+    DesktopDialogFrame(onDismiss = onDismiss) {
 
         DesktopDialogHeading("Add to playlist", headerSubtitle ?: song?.let { "${it.title} — ${it.artist}" }.orEmpty())
         error?.let { DesktopDialogError(it) }
@@ -242,6 +251,7 @@ private fun NewPlaylistForm(
     busy: Boolean,
     error: String?,
     onCreate: (String, PlaylistPrivacy) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var privacy by remember { mutableStateOf(PlaylistPrivacy.PRIVATE) }
@@ -253,21 +263,23 @@ private fun NewPlaylistForm(
     val submit = { if (name.isNotBlank() && !busy) onCreate(name.trim(), privacy) }
 
     Row(
-        Modifier.fillMaxWidth().padding(start = if (onBack != null) 8.dp else 22.dp, end = 22.dp, top = 16.dp),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         onBack?.let {
-            IconButton(onClick = it) {
+            IconButton(onClick = it, modifier = Modifier.size(32.dp)) {
                 Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"], tint = DesktopForeground)
             }
+            Spacer(Modifier.width(4.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 DesktopStrings["new_playlist", "New playlist"],
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = DesktopForeground,
             )
+            Spacer(Modifier.height(2.dp))
             Text(
                 if (signedIn) "Saved to your YouTube Music account" else "Saved on this computer",
                 style = MaterialTheme.typography.bodySmall,
@@ -275,26 +287,30 @@ private fun NewPlaylistForm(
             )
         }
     }
-    error?.let { DesktopDialogError(it) }
+    error?.let {
+        Spacer(Modifier.height(10.dp))
+        Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopAccent)
+    }
 
+    Spacer(Modifier.height(14.dp))
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 16.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(DesktopForeground.copy(alpha = 0.08f))
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .border(0.5.dp, DesktopForeground.copy(alpha = 0.13f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
             if (name.isEmpty()) {
-                Text(DesktopStrings["playlist_name", "Playlist name"], style = MaterialTheme.typography.bodyLarge, color = DesktopSecondary)
+                Text(DesktopStrings["playlist_name", "Playlist name"], style = MaterialTheme.typography.bodyMedium, color = DesktopSecondary)
             }
             BasicTextField(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = DesktopForeground),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
                 cursorBrush = SolidColor(DesktopAccent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -303,19 +319,25 @@ private fun NewPlaylistForm(
         }
         if (name.isNotEmpty()) {
             Box(
-                Modifier.size(28.dp).clip(CircleShape).clickable { name = "" },
+                Modifier.size(22.dp).clip(CircleShape).clickable { name = "" },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(DesktopIcons.Actions.Close, DesktopStrings["clear_name", "Clear name"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+                Icon(DesktopIcons.Actions.Close, DesktopStrings["clear_name", "Clear name"], tint = DesktopSecondary, modifier = Modifier.size(15.dp))
             }
         }
     }
 
     if (signedIn) {
-        DesktopDialogSectionHeading("Who can see it")
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "WHO CAN SEE IT",
+            style = MaterialTheme.typography.labelSmall,
+            color = DesktopSecondary,
+        )
+        Spacer(Modifier.height(8.dp))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             PlaylistPrivacy.entries.forEach { option ->
                 PrivacyPill(option.icon, option.label, option == privacy) { privacy = option }
@@ -323,19 +345,15 @@ private fun NewPlaylistForm(
         }
     }
 
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (busy) {
-            CircularProgressIndicator(color = DesktopAccent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(12.dp))
-        }
-        TextButton(onClick = submit, enabled = name.isNotBlank() && !busy) {
-            Text(DesktopStrings["create_playlist", "Create playlist"], color = if (name.isBlank() || busy) DesktopSecondary else DesktopAccent)
-        }
-    }
+    Spacer(Modifier.height(16.dp))
+    DesktopMinimalGlassDialogButtons(
+        busy = busy,
+        confirmLabel = DesktopStrings["create", "Create"],
+        confirmEnabled = name.isNotBlank(),
+        dismissLabel = DesktopStrings["cancel", "Cancel"],
+        onConfirm = submit,
+        onDismiss = onDismiss,
+    )
 }
 
 /** A name for something that already exists — renaming a playlist. */
@@ -447,22 +465,28 @@ private fun DialogAction(
 private fun PrivacyPill(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) DesktopAccent.copy(alpha = 0.22f) else DesktopForeground.copy(alpha = 0.08f))
+            .clip(CircleShape)
+            .background(if (selected) DesktopForeground.copy(alpha = 0.22f) else DesktopForeground.copy(alpha = 0.08f))
+            .border(
+                0.5.dp,
+                if (selected) DesktopForeground.copy(alpha = 0.32f) else DesktopForeground.copy(alpha = 0.10f),
+                CircleShape,
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             icon,
             null,
-            tint = if (selected) DesktopAccent else DesktopSecondary,
-            modifier = Modifier.size(15.dp),
+            tint = if (selected) DesktopForeground else DesktopSecondary,
+            modifier = Modifier.size(14.dp),
         )
-        Spacer(Modifier.width(7.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             label,
             style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) DesktopForeground else DesktopSecondary,
         )
     }

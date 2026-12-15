@@ -3,6 +3,9 @@ package com.music.bitchord.desktop
 import com.music.bitchord.ui.cursor.handCursor
 import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable as plainClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,7 +33,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.border
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +52,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -52,14 +62,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import com.music.bitchord.desktop.icons.DesktopIcons
+import kotlinx.coroutines.launch
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
@@ -534,6 +547,178 @@ internal fun DesktopDialogButtons(
         TextButton(onClick = onDismiss, enabled = !busy) { Text(dismissLabel, color = DesktopSecondary) }
         TextButton(onClick = onConfirm, enabled = confirmEnabled && !busy) {
             Text(confirmLabel, color = if (confirmEnabled && !busy) DesktopAccent else DesktopSecondary)
+        }
+    }
+}
+
+private val MinimalGlassOpenEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+private val MinimalGlassCloseEasing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+
+/**
+ * Compact macOS Tahoe-inspired modal frame using the branch's existing [desktopDialogGlass]
+ * surface and a restrained Minimal Glass scale/fade transition.
+ */
+@Composable
+internal fun DesktopMinimalGlassDialogFrame(
+    onDismiss: () -> Unit,
+    canDismiss: () -> Boolean = { true },
+    maxWidth: Dp = 356.dp,
+    dismissOnEscape: Boolean = true,
+    content: @Composable ColumnScope.(requestDismiss: () -> Unit) -> Unit,
+) {
+    val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+        } else if (!closing) {
+            progress.animateTo(1f, tween(durationMillis = 240, easing = MinimalGlassOpenEasing))
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (!closing && canDismiss()) {
+            if (reduceMotion) {
+                onDismiss()
+            } else {
+                closing = true
+                scope.launch {
+                    progress.animateTo(0f, tween(durationMillis = 160, easing = MinimalGlassCloseEasing))
+                    onDismiss()
+                }
+            }
+        }
+    }
+
+    DesktopRegisterFlyout(
+        layer = DesktopFlyoutLayer.DIALOG,
+        onDismiss = if (dismissOnEscape) requestDismiss else null,
+    )
+
+    val scrimColor = Color.Black.copy(alpha = 0.24f)
+    val startScale = if (closing) 0.97f else 0.965f
+    val animValue = progress.value
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = animValue }
+                .background(scrimColor)
+                .focusProperties { canFocus = false }
+                .plainClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = requestDismiss,
+                ),
+        )
+        val shape = RoundedCornerShape(26.dp)
+        Box(
+            Modifier
+                .padding(16.dp)
+                .widthIn(max = maxWidth)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = animValue
+                    val s = lerp(startScale, 1f, animValue)
+                    scaleX = s
+                    scaleY = s
+                }
+                .desktopDialogGlass(shape, scrim = scrimColor),
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .focusProperties { canFocus = false }
+                    .plainClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            )
+            Column(
+                modifier = Modifier.padding(20.dp),
+                content = { content(requestDismiss) },
+            )
+        }
+    }
+}
+
+/**
+ * Equal-width 50/50 capsule action buttons matching the macOS Tahoe alert layout.
+ */
+@Composable
+internal fun DesktopMinimalGlassDialogButtons(
+    busy: Boolean = false,
+    confirmLabel: String,
+    confirmEnabled: Boolean = true,
+    dismissLabel: String = DesktopStrings["cancel", "Cancel"],
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val active = confirmEnabled && !busy
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(DesktopForeground.copy(alpha = 0.12f))
+                .border(0.5.dp, DesktopForeground.copy(alpha = 0.14f), CircleShape)
+                .alpha(if (busy) 0.5f else 1f)
+                .clickable(enabled = !busy, onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                dismissLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = DesktopForeground.copy(alpha = 0.92f),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(
+                    if (active) DesktopAccent.copy(alpha = 0.24f)
+                    else DesktopForeground.copy(alpha = 0.08f),
+                )
+                .border(
+                    0.5.dp,
+                    if (active) DesktopAccent.copy(alpha = 0.38f)
+                    else DesktopForeground.copy(alpha = 0.10f),
+                    CircleShape,
+                )
+                .clickable(enabled = active, onClick = onConfirm),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        color = DesktopAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Text(
+                    confirmLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (active) DesktopAccent else DesktopForeground.copy(alpha = 0.38f),
+                )
+            }
         }
     }
 }
