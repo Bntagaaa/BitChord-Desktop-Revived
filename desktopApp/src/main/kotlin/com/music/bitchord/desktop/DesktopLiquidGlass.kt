@@ -5,6 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -140,8 +143,14 @@ internal fun Modifier.desktopMicaEdgeGlow(
 ): Modifier {
     if (!DesktopAppearanceSettings.blurEnabled(area)) return this
 
-    // The Mica edge glow is card bleed, independent of the Liquid Glass toggle, so it survives
-    // turning Liquid Glass off and on again.
+    // The glow follows the Liquid Glass toggle, but the backdrop node stays attached while it is
+    // off (it just records nothing). Detaching/re-attaching the node on every toggle left it
+    // without layout coordinates, so the glow never came back after turning Liquid Glass on again.
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val liquidGlassState = rememberUpdatedState(liquidGlassEnabled)
+    val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
+        { drawBackdrop -> if (liquidGlassState.value) drawBackdrop() }
+    }
     val backdrop = LocalDesktopBackdrop.current
     val density = LocalDensity.current
     val isDark = DesktopTheme.isDark
@@ -162,6 +171,7 @@ internal fun Modifier.desktopMicaEdgeGlow(
         },
         highlight = null,
         shadow = null,
+        onDrawBackdrop = onDrawBackdrop,
         onDrawSurface = null,
         backdropScale = LIQUID_RESOLUTION_SCALE,
     )
