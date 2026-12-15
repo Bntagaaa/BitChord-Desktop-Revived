@@ -48,9 +48,10 @@ internal class DesktopRangeStream(
         private set
     var length: Long = -1L
         private set
-    private var position = 0L
-    private var window = ByteArray(0)
-    private var windowStart = -1L
+    @Volatile private var closed = false
+    @Volatile private var position = 0L
+    @Volatile private var window = ByteArray(0)
+    @Volatile private var windowStart = -1L
     private var prefetchedStart = -1L
     private var prefetchFuture: CompletableFuture<RangeResponse?>? = null
     private val rangeClient: OkHttpClient by lazy {
@@ -66,22 +67,35 @@ internal class DesktopRangeStream(
         else DesktopAudioCache.identity("$cacheIdentity|$url|$windowBytes|" + headers.toSortedMap(String.CASE_INSENSITIVE_ORDER).entries.joinToString())
 
     fun position(): Long = position
-    fun seek(offset: Long) { position = offset.coerceAtLeast(0) }
+    fun seek(offset: Long) {
+        if (closed) return
+        position = offset.coerceAtLeast(0)
+    }
 
     fun read(into: ByteArray, count: Int): Int {
-        if (cancelled() || Thread.currentThread().isInterrupted) return -1
+        if (closed || cancelled() || Thread.currentThread().isInterrupted) return -1
         if (count <= 0) return 0
-        if (length >= 0 && position >= length) return -1
-        if (!holds(position) && !fetchWindowFor(position)) return -1
-        val offset = (position - windowStart).toInt()
-        val taken = minOf(count, into.size, window.size - offset)
+        val pos = position.coerceAtLeast(0L)
+        if (length >= 0 && pos >= length) return -1
+        if (!holds(pos) && !fetchWindowFor(pos)) return -1
+        val activeWindow = window
+        val start = windowStart
+        if (closed || start < 0L) return -1
+        val offsetLong = pos - start
+        if (offsetLong < 0L || offsetLong >= activeWindow.size) return -1
+        val offset = offsetLong.toInt()
+        val taken = minOf(count, into.size, activeWindow.size - offset)
         if (taken <= 0) return -1
-        System.arraycopy(window, offset, into, 0, taken)
-        position += taken
+        System.arraycopy(activeWindow, offset, into, 0, taken)
+        position = pos + taken
         return taken
     }
 
-    private fun holds(at: Long): Boolean = windowStart >= 0 && at >= windowStart && at < windowStart + window.size
+    private fun holds(at: Long): Boolean {
+        val start = windowStart
+        val activeWindow = window
+        return !closed && start >= 0 && at >= start && at < start + activeWindow.size
+    }
 
     private fun fetchWindowFor(at: Long): Boolean {
         val start = at - (at % windowBytes)
@@ -180,6 +194,7 @@ internal class DesktopRangeStream(
     }
 
     fun close() {
+        closed = true
         prefetchFuture?.cancel(true)
         prefetchFuture = null
         prefetchedStart = -1L
@@ -305,23 +320,38 @@ internal class DesktopWindowedAvio(
         val scratch = ByteArray(IO_BUFFER_BYTES)
         val read = object : Read_packet_Pointer_BytePointer_int() {
             override fun call(opaque: Pointer?, buffer: BytePointer?, size: Int): Int {
-                if (buffer == null) return AVERROR_EOF
-                val taken = source.read(scratch, minOf(size, scratch.size))
-                if (taken <= 0) return if (source.failure != null) AVERROR_IO else AVERROR_EOF
-                buffer.put(scratch, 0, taken)
-                return taken
+                if (buffer == null || size <= 0) return AVERROR_EOF
+                return try {
+                    val taken = source.read(scratch, minOf(size, scratch.size))
+                    if (taken <= 0) return if (source.failure != null) AVERROR_IO else AVERROR_EOF
+                    buffer.put(scratch, 0, taken)
+                    taken
+                } catch (_: Throwable) {
+                    // Never let a Java exception escape into FFmpeg C frames (fatal 0x20474343 on Windows).
+                    AVERROR_IO
+                }
             }
         }
         val seek = object : Seek_Pointer_long_int() {
             override fun call(opaque: Pointer?, offset: Long, whence: Int): Long {
-                if (whence == AVSEEK_SIZE) return source.length
-                val target = when (whence) {
-                    SEEK_CUR -> source.position() + offset
-                    SEEK_END -> source.length + offset
-                    else -> offset
+                return try {
+                    if (whence == AVSEEK_SIZE) return source.length
+                    val target = when (whence) {
+                        SEEK_CUR -> source.position() + offset
+                        SEEK_END -> {
+                            val total = source.length
+                            if (total < 0L) return AVERROR_IO.toLong()
+                            total + offset
+                        }
+                        else -> offset
+                    }
+                    if (target < 0L) return AVERROR_IO.toLong()
+                    source.seek(target)
+                    target
+                } catch (_: Throwable) {
+                    // Never let a Java exception escape into FFmpeg C frames (fatal 0x20474343 on Windows).
+                    AVERROR_IO.toLong()
                 }
-                source.seek(target)
-                return target
             }
         }
         val buffer = BytePointer(av_malloc(IO_BUFFER_BYTES.toLong()))
