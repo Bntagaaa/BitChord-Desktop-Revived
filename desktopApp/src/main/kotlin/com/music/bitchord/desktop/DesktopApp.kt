@@ -369,12 +369,10 @@ import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
-import com.music.bitchord.desktop.backdrop.drawBackdrop
-import com.music.bitchord.desktop.backdrop.effects.blur
-import com.music.bitchord.desktop.backdrop.effects.colorControls
 import com.music.bitchord.desktop.backdrop.highlight.Highlight
+import com.music.bitchord.desktop.backdrop.highlight.HighlightStyle
 import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
-import com.music.bitchord.desktop.backdrop.shadow.Shadow
+import com.music.bitchord.desktop.backdrop.shadow.Shadow as BackdropShadow
 import com.music.bitchord.ui.icons.BitChordIcons
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
@@ -10677,56 +10675,56 @@ private fun DesktopAlbumAppleTopBar(
     val glassContentTint = DesktopForeground
     val isDark = DesktopTheme.isDark
     val glassEdgeColor = Color.White.copy(alpha = 0.10f)
+    val buttonSurfaceOpacity = if (isDark) 0.40f else 0.48f
+    val buttonHighlight: () -> Highlight? = {
+        Highlight(
+            width = 0.5.dp,
+            blurRadius = 0.5.dp,
+            alpha = if (isDark) 0.24f else 0.42f,
+            style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 1.5f),
+        )
+    }
+    val buttonShadow: () -> BackdropShadow? = {
+        BackdropShadow.Default.copy(
+            radius = 18.dp,
+            color = Color.Black.copy(alpha = if (isDark) 0.24f else 0.12f),
+        )
+    }
     val scrollBlurAlpha by animateFloatAsState(
         targetValue = if (scrolled) 1f else 0f,
         animationSpec = tween(durationMillis = 180),
         label = "albumTopScrollBlur",
     )
-    val backdrop = LocalDesktopBackdrop.current
-    val density = LocalDensity.current
-    val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
 
     Box(modifier = modifier.fillMaxWidth()) {
         if (scrollBlurAlpha > 0.01f) {
-            val blurMaskModifier = Modifier
-                .fillMaxWidth()
-                .height(barHeight + 28.dp)
-                .graphicsLayer {
-                    alpha = scrollBlurAlpha
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-            val maskedBackdrop = if (allowBlur && backdrop != null && isRuntimeShaderSupported()) {
-                val blurPx = with(density) { 28.dp.toPx() } * 0.33f
-                blurMaskModifier.drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { RectangleShape },
-                    effects = {
-                        colorControls(saturation = 1.35f)
-                        blur(blurPx)
-                    },
-                    highlight = null,
-                    shadow = null,
-                    onDrawSurface = {
-                        drawRect(color = backdropColor.copy(alpha = if (isDark) 0.26f else 0.38f), size = size)
-                    },
-                    backdropScale = 0.33f,
-                )
-            } else {
-                blurMaskModifier.background(backdropColor.copy(alpha = 0.86f))
-            }
+            val panelFill = DesktopTheme.palette.lyricsSurface
             Box(
-                maskedBackdrop.drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black,
-                            0.58f to Color.Black,
-                            1.0f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
-            )
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(barHeight)
+                    .graphicsLayer { alpha = scrollBlurAlpha }
+                    .desktopLiquidGlass(
+                        shape = RectangleShape,
+                        area = DesktopBlurArea.APP_CHROME,
+                        blurRadiusDp = 18f,
+                        surfaceOpacity = if (isDark) 0.62f else 0.76f,
+                        useLens = false,
+                        highlight = null,
+                        shadow = null,
+                        fallbackColor = panelFill,
+                        frostedFallbackAlpha = 0.73f,
+                        frostedBlurRadiusDp = 40f,
+                    ),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(DesktopDivider),
+                )
+            }
         }
 
         Row(
@@ -10745,12 +10743,12 @@ private fun DesktopAlbumAppleTopBar(
                             shape = CircleShape,
                             area = DesktopBlurArea.APP_CHROME,
                             blurRadiusDp = 8f,
-                            surfaceOpacity = 0.40f,
+                            surfaceOpacity = buttonSurfaceOpacity,
                             lensMaxDp = 48f,
                             useLens = true,
                             chromaticAberration = true,
-                            highlight = { Highlight.Default },
-                            shadow = { Shadow.Default },
+                            highlight = buttonHighlight,
+                            shadow = buttonShadow,
                         )
                         .border(0.5.dp, glassEdgeColor, CircleShape)
                         .clip(CircleShape)
@@ -10782,12 +10780,12 @@ private fun DesktopAlbumAppleTopBar(
                                 shape = pillShape,
                                 area = DesktopBlurArea.APP_CHROME,
                                 blurRadiusDp = 8f,
-                                surfaceOpacity = 0.40f,
+                                surfaceOpacity = buttonSurfaceOpacity,
                                 lensMaxDp = 48f,
                                 useLens = true,
                                 chromaticAberration = true,
-                                highlight = { Highlight.Default },
-                                shadow = { Shadow.Default },
+                                highlight = buttonHighlight,
+                                shadow = buttonShadow,
                             )
                             .border(0.5.dp, glassEdgeColor, pillShape)
                             .padding(horizontal = 4.dp)
@@ -10841,12 +10839,12 @@ private fun DesktopAlbumAppleTopBar(
                             shape = pillShape,
                             area = DesktopBlurArea.APP_CHROME,
                             blurRadiusDp = 8f,
-                            surfaceOpacity = 0.40f,
+                            surfaceOpacity = buttonSurfaceOpacity,
                             lensMaxDp = 48f,
                             useLens = true,
                             chromaticAberration = true,
-                            highlight = { Highlight.Default },
-                            shadow = { Shadow.Default },
+                            highlight = buttonHighlight,
+                            shadow = buttonShadow,
                         )
                         .border(0.5.dp, glassEdgeColor, pillShape)
                         .padding(horizontal = 12.dp)
