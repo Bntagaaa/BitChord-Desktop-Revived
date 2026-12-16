@@ -10126,7 +10126,7 @@ private fun DesktopCollectionPage(
         )
     }
     val pageBackdropColor = DesktopBackground
-    val albumBackdrop = rememberLayerBackdrop(pageBackdropColor) {
+    val albumBackdrop = rememberLayerBackdrop {
         drawRect(pageBackdropColor)
         drawContent()
     }
