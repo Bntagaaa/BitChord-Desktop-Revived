@@ -203,66 +203,24 @@ class StemSeparator(
         }
     }
 
-    private fun reflectPad(samples: FloatArray, padded: FloatArray) {
-        val half = FFT / 2
-        val copyCount = minOf(samples.size, PADDED_SAMPLES)
-        samples.copyInto(padded, half, 0, copyCount)
-        if (copyCount < PADDED_SAMPLES) padded.fill(0f, half + copyCount, half + PADDED_SAMPLES)
-        for (i in 1..half) {
-            padded[half - i] = if (i < samples.size) samples[i] else 0f
-            val tailIdx = PADDED_SAMPLES - 1 - i
-            padded[half + PADDED_SAMPLES - 1 + i] = if (tailIdx < samples.size) samples[tailIdx] else 0f
-        }
-    }
-
-    /**
-     * Stereo STFT into `[L_re, L_im, R_re, R_im]` using 2-channel real FFT packing
-     * (`z = left + j*right`), halving the number of complex FFTs per segment (676 -> 338).
-     */
     internal fun spectrumStereo(left: FloatArray, right: FloatArray, into: FloatArray) {
         val pLeft = paddedLeft ?: FloatArray(PADDED_SAMPLES + FFT).also { paddedLeft = it }
         val pRight = paddedRight ?: FloatArray(PADDED_SAMPLES + FFT).also { paddedRight = it }
-        reflectPad(left, pLeft)
-        reflectPad(right, pRight)
         val re = fftRe ?: FloatArray(FFT).also { fftRe = it }
         val im = fftIm ?: FloatArray(FFT).also { fftIm = it }
-        val norm = 1f / sqrt(FFT.toFloat())
-        val halfNorm = 0.5f * norm
-        val planeStride = BINS * FRAMES
-        val lReBase = 0
-        val lImBase = planeStride
-        val rReBase = 2 * planeStride
-        val rImBase = 3 * planeStride
-        val nyquist = FFT / 2
-        for (frame in 0 until FRAMES) {
-            val offset = frame * HOP
-            pLeft.copyInto(re, 0, offset, offset + FFT)
-            pRight.copyInto(im, 0, offset, offset + FFT)
-            KaraokeFft.transform(re, im, inverse = false)
-
-            into[lReBase + frame] = re[0] * norm
-            into[lImBase + frame] = 0f
-            into[rReBase + frame] = im[0] * norm
-            into[rImBase + frame] = 0f
-
-            into[lReBase + nyquist * FRAMES + frame] = re[nyquist] * norm
-            into[lImBase + nyquist * FRAMES + frame] = 0f
-            into[rReBase + nyquist * FRAMES + frame] = im[nyquist] * norm
-            into[rImBase + nyquist * FRAMES + frame] = 0f
-
-            for (bin in 1 until nyquist) {
-                val mirror = FFT - bin
-                val reK = re[bin]
-                val imK = im[bin]
-                val reM = re[mirror]
-                val imM = im[mirror]
-                val rowOffset = bin * FRAMES + frame
-                into[lReBase + rowOffset] = (reK + reM) * halfNorm
-                into[lImBase + rowOffset] = (imK - imM) * halfNorm
-                into[rReBase + rowOffset] = (imK + imM) * halfNorm
-                into[rImBase + rowOffset] = (reM - reK) * halfNorm
-            }
-        }
+        KaraokeFft.spectrumStereo(
+            left = left,
+            right = right,
+            into = into,
+            hop = HOP,
+            bins = BINS,
+            frames = FRAMES,
+            paddedSamples = PADDED_SAMPLES,
+            pLeft = pLeft,
+            pRight = pRight,
+            re = re,
+            im = im,
+        )
     }
 
     /** Each stem's share of every bin's power, parallelized across left and right channels. */

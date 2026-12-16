@@ -138,10 +138,17 @@ class StemCutTest {
         val len = 44_100
         val left = FloatArray(len) { i -> (0.4 * sin(2 * PI * 440.0 * i / rate) + 0.2 * sin(2 * PI * 1200.0 * i / rate)).toFloat() }
         val right = FloatArray(len) { i -> (0.3 * sin(2 * PI * 660.0 * i / rate + 0.7)).toFloat() }
-        val sep = StemSeparator(modelPath = { "" }, threads = 1)
-        val stereo = FloatArray(4 * BINS * (345_088 / StemSeparator.HOP + 1))
-        sep.spectrumStereo(left, right, stereo)
         val frames = 345_088 / StemSeparator.HOP + 1
+        val stereo = FloatArray(4 * BINS * frames)
+        KaraokeFft.spectrumStereo(
+            left = left,
+            right = right,
+            into = stereo,
+            hop = StemSeparator.HOP,
+            bins = BINS,
+            frames = frames,
+            paddedSamples = 345_088,
+        )
         val planeStride = BINS * frames
 
         // Check a few frames directly against single-channel FFT

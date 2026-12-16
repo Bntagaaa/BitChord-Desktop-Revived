@@ -63,4 +63,74 @@ internal object KaraokeFft {
             im[i] /= SIZE
         }
     }
+
+    internal fun reflectPad(samples: FloatArray, padded: FloatArray, paddedSamples: Int) {
+        val half = SIZE / 2
+        val copyCount = minOf(samples.size, paddedSamples)
+        samples.copyInto(padded, half, 0, copyCount)
+        if (copyCount < paddedSamples) padded.fill(0f, half + copyCount, half + paddedSamples)
+        for (i in 1..half) {
+            padded[half - i] = if (i < samples.size) samples[i] else 0f
+            val tailIdx = paddedSamples - 1 - i
+            padded[half + paddedSamples - 1 + i] = if (tailIdx < samples.size) samples[tailIdx] else 0f
+        }
+    }
+
+    /**
+     * Stereo STFT into `[L_re, L_im, R_re, R_im]` using 2-channel real FFT packing
+     * (`z = left + j*right`), halving the number of complex FFTs per segment (676 -> 338).
+     */
+    internal fun spectrumStereo(
+        left: FloatArray,
+        right: FloatArray,
+        into: FloatArray,
+        hop: Int,
+        bins: Int,
+        frames: Int,
+        paddedSamples: Int,
+        pLeft: FloatArray = FloatArray(paddedSamples + SIZE),
+        pRight: FloatArray = FloatArray(paddedSamples + SIZE),
+        re: FloatArray = FloatArray(SIZE),
+        im: FloatArray = FloatArray(SIZE),
+    ) {
+        reflectPad(left, pLeft, paddedSamples)
+        reflectPad(right, pRight, paddedSamples)
+        val norm = 1f / kotlin.math.sqrt(SIZE.toFloat())
+        val halfNorm = 0.5f * norm
+        val planeStride = bins * frames
+        val lReBase = 0
+        val lImBase = planeStride
+        val rReBase = 2 * planeStride
+        val rImBase = 3 * planeStride
+        val nyquist = SIZE / 2
+        for (frame in 0 until frames) {
+            val offset = frame * hop
+            pLeft.copyInto(re, 0, offset, offset + SIZE)
+            pRight.copyInto(im, 0, offset, offset + SIZE)
+            transform(re, im, inverse = false)
+
+            into[lReBase + frame] = re[0] * norm
+            into[lImBase + frame] = 0f
+            into[rReBase + frame] = im[0] * norm
+            into[rImBase + frame] = 0f
+
+            into[lReBase + nyquist * frames + frame] = re[nyquist] * norm
+            into[lImBase + nyquist * frames + frame] = 0f
+            into[rReBase + nyquist * frames + frame] = im[nyquist] * norm
+            into[rImBase + nyquist * frames + frame] = 0f
+
+            for (bin in 1 until nyquist) {
+                val mirror = SIZE - bin
+                val reK = re[bin]
+                val imK = im[bin]
+                val reM = re[mirror]
+                val imM = im[mirror]
+                val rowOffset = bin * frames + frame
+                into[lReBase + rowOffset] = (reK + reM) * halfNorm
+                into[lImBase + rowOffset] = (imK - imM) * halfNorm
+                into[rReBase + rowOffset] = (imK + imM) * halfNorm
+                into[rImBase + rowOffset] = (reM - reK) * halfNorm
+            }
+        }
+    }
 }
