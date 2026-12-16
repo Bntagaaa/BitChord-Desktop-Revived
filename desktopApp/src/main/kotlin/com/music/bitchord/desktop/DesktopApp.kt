@@ -10669,26 +10669,26 @@ private fun DesktopAlbumAppleTopBar(
     val linuxImmersive = LocalDesktopLinuxImmersive.current
     val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     val barHeight = if (linuxHeaderActive) linuxImmersive.titleBarHeight else 56.dp
-    val startInset = if (linuxHeaderActive) 14.dp + linuxImmersive.contentLeadingInset else DesktopPageGutter
-    val endInset = if (linuxHeaderActive) 14.dp + linuxImmersive.pageTrailingInset else DesktopPageGutter
+    val startInset = if (linuxHeaderActive) 10.dp + linuxImmersive.contentLeadingInset else 12.dp
+    val endInset = if (linuxHeaderActive) 10.dp + linuxImmersive.pageTrailingInset else 12.dp
     val pillShape = RoundedCornerShape(percent = 50)
     val glassContentTint = DesktopForeground
     val isDark = DesktopTheme.isDark
-    val glassEdgeColor = Color.White.copy(alpha = 0.10f)
-    val buttonSurfaceOpacity = if (isDark) 0.14f else 0.36f
-    val buttonBackdropScrim = if (isDark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.28f)
+    val glassEdgeColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
+    val buttonSurfaceOpacity = if (isDark) 0.08f else 0.18f
+    val buttonBackdropScrim = if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.56f)
     val buttonHighlight: () -> Highlight? = {
         Highlight(
-            width = 0.65.dp,
-            blurRadius = 0.4.dp,
-            alpha = if (isDark) 0.32f else 0.52f,
-            style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 1.2f),
+            width = 0.75.dp,
+            blurRadius = 0.45.dp,
+            alpha = if (isDark) 0.42f else 0.65f,
+            style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 1.15f),
         )
     }
     val buttonShadow: () -> BackdropShadow? = {
         BackdropShadow.Default.copy(
-            radius = 18.dp,
-            color = Color.Black.copy(alpha = if (isDark) 0.24f else 0.12f),
+            radius = 16.dp,
+            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.12f),
         )
     }
     val scrollBlurAlpha by animateFloatAsState(
