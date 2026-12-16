@@ -10125,9 +10125,18 @@ private fun DesktopCollectionPage(
             onDismiss = { moreOpen = false },
         )
     }
+    val pageBackdropColor = DesktopBackground
+    val albumBackdrop = rememberLayerBackdrop(pageBackdropColor) {
+        drawRect(pageBackdropColor)
+        drawContent()
+    }
     DesktopPageScaffold(contentPadding) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (isAlbum) Modifier.layerBackdrop(albumBackdrop) else Modifier),
+            ) {
                 if (linuxHeaderActive && !isAlbum) {
                     Spacer(Modifier.height(linuxImmersive.titleBarHeight))
                 }
@@ -10611,17 +10620,19 @@ private fun DesktopCollectionPage(
             }
             }
             if (isAlbum) {
-                DesktopAlbumAppleTopBar(
-                    query = listQuery,
-                    onQueryChange = { listQuery = it },
-                    canGoBack = canGoBack,
-                    onBack = onBack,
-                    onShare = onShare,
-                    moreOpen = moreOpen,
-                    onOpenMore = { moreOpen = true },
-                    moreMenu = albumMoreMenu,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
+                CompositionLocalProvider(LocalDesktopBackdrop provides albumBackdrop) {
+                    DesktopAlbumAppleTopBar(
+                        query = listQuery,
+                        onQueryChange = { listQuery = it },
+                        canGoBack = canGoBack,
+                        onBack = onBack,
+                        onShare = onShare,
+                        moreOpen = moreOpen,
+                        onOpenMore = { moreOpen = true },
+                        moreMenu = albumMoreMenu,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
             }
         }
     }
