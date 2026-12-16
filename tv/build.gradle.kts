@@ -417,7 +417,8 @@ dependencies {
     // ---- Discord Rich Presence: the gateway is a WebSocket, so Ktor needs the plugin ----
     implementation("io.ktor:ktor-client-websockets:3.5.2")
 
-    // ---- BitChord Connect's server half: LanConnect is one of the shared phone sources ----
+    // ---- Cross Control's server half (shared phone sources) ----
+    implementation("io.ktor:ktor-server-core:3.5.2")
     implementation("io.ktor:ktor-server-cio:3.5.2")
     implementation("io.ktor:ktor-server-websockets:3.5.2")
 

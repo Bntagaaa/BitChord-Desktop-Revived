@@ -78,7 +78,7 @@ object AppUpdateChecker {
     private var activeCall: Call? = null
 
     private const val RELEASES_URL =
-        "https://api.github.com/repos/kushagrasinghx/BitChord/releases"
+        "https://api.github.com/repos/Bntagaaa/BitChord-Android-Connect/releases"
     private const val LATEST_RELEASE_URL = "$RELEASES_URL/latest"
     /** Newest first; how far back the TV app looks for the last release that shipped it. */
     private const val RECENT_RELEASES_URL = "$RELEASES_URL?per_page=30"

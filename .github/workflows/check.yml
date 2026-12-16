@@ -44,7 +44,7 @@ jobs:
       - run: chmod +x gradlew
 
       - name: Tests
-        run: ./gradlew testDevDebugUnitTest
+        run: ./gradlew testDevDebugUnitTest :shared:jvmTest --tests "com.music.bitchord.data.connect.*"
 
       - name: Build the dev APK
         run: ./gradlew assembleDevDebug

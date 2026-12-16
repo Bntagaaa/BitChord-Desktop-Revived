@@ -1,0 +1,113 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "*-connect"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.10.0-connect)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    name: Android Phone & Wear OS · Signed Prod Release APKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          tag="${{ inputs.tag }}"
+          [ -n "$tag" ] || tag="${GITHUB_REF_NAME}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Releasing Android APKs for tag: $tag"
+
+      - name: Configure local.properties and signing keystore
+        run: |
+          set -euo pipefail
+          {
+            echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}"
+            echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}"
+            echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}"
+          } > local.properties
+
+          if [ -z "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > bitchord-release.jks
+          test -s bitchord-release.jks
+          {
+            echo "storeFile=bitchord-release.jks"
+            echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}"
+            echo "keyAlias=${{ secrets.KEY_ALIAS }}"
+            echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
+          } > keystore.properties
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run LAN Connect unit tests
+        run: |
+          ./gradlew :shared:jvmTest --tests "com.music.bitchord.data.connect.*" :app:testDevDebugUnitTest --tests "com.music.bitchord.playback.connect.*"
+
+      - name: Build Signed Phone (+ Wear OS) Prod Release APKs
+        run: ./gradlew :app:assembleProdRelease
+
+      - name: Collect, rename, and verify signed APKs
+        run: |
+          set -euo pipefail
+          tag="${{ steps.meta.outputs.tag }}"
+          mkdir -p dist
+
+          echo "=== Built Phone (+ Wear OS) APKs ==="
+          ls -lh app/build/outputs/apk/prod/release/
+
+          cp app/build/outputs/apk/prod/release/*-universal-release.apk "dist/BitChord-${tag}.apk"
+          cp app/build/outputs/apk/prod/release/*-arm64-v8a-release.apk "dist/BitChord-${tag}_arm64-v8a.apk"
+          cp app/build/outputs/apk/prod/release/*-armeabi-v7a-release.apk "dist/BitChord-${tag}_armeabi-v7a.apk"
+          cp app/build/outputs/apk/prod/release/*-x86_64-release.apk "dist/BitChord-${tag}_x86_64.apk"
+
+          apksigner_bin="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          for apk in dist/*.apk; do
+            echo "Verifying signature: $apk"
+            "$apksigner_bin" verify --print-certs "$apk"
+          done
+
+          (cd dist && sha256sum -- *.apk > SHA256SUMS && sha256sum --check SHA256SUMS)
+          ls -lh dist/
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-android-release-${{ steps.meta.outputs.tag }}
+          path: dist/*
+
+      - name: Create or update Draft Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: BitChord ${{ steps.meta.outputs.tag }}
+          draft: true
+          prerelease: false
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

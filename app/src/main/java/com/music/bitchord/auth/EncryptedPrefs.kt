@@ -44,6 +44,15 @@ internal object EncryptedPrefs {
     fun openSecure(context: Context, name: String): SharedPreferences? =
         runCatching { create(context.applicationContext, name) }.getOrNull()
 
+    @Synchronized
+    fun openForConnect(context: Context, name: String, plainName: String): SharedPreferences =
+        opened.getOrPut(name) {
+            val app = context.applicationContext
+            val encrypted = create(app, name)
+            check(moveIn(app, plainName, encrypted, name)) { "Cross Control secure preferences migration failed" }
+            encrypted
+        }
+
     private fun resolve(context: Context, name: String, plainName: String): SharedPreferences {
         val encrypted = try {
             create(context, name)
@@ -85,9 +94,9 @@ internal object EncryptedPrefs {
      * every value reads back from the encrypted store, so a failure part-way
      * leaves it as the source of truth and the next launch tries again.
      */
-    private fun moveIn(context: Context, plainName: String, encrypted: SharedPreferences, name: String) {
+    private fun moveIn(context: Context, plainName: String, encrypted: SharedPreferences, name: String): Boolean {
         val entries = context.getSharedPreferences(plainName, Context.MODE_PRIVATE).all
-        if (entries.isEmpty()) return
+        if (entries.isEmpty()) return true
         val edit = encrypted.edit()
         for ((key, value) in entries) {
             when (value) {
@@ -101,16 +110,17 @@ internal object EncryptedPrefs {
         }
         if (!edit.commit()) {
             Log.w(TAG, "could not write $plainName into $name; keeping the plain copy")
-            return
+            return false
         }
         val stored = encrypted.all
         val unmatched = entries.keys.filter { stored[it] != entries[it] }
         if (unmatched.isNotEmpty()) {
             Log.w(TAG, "${unmatched.size} of ${entries.size} entries from $plainName did not read back; keeping the plain copy")
-            return
+            return false
         }
         context.deleteSharedPreferences(plainName)
         Log.d(TAG, "moved ${entries.size} entries from $plainName into $name")
+        return true
     }
 
     /**

@@ -37,6 +37,8 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.source.ForwardingTimeline
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.datasource.DefaultDataSource
@@ -86,6 +88,9 @@ import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
 import com.music.bitchord.playback.cast.RemoteSpeaker
 import com.music.bitchord.playback.cast.Speakers
+import com.music.bitchord.playback.connect.AndroidConnectHost
+import com.music.bitchord.playback.connect.DesktopConnectController
+import com.music.bitchord.playback.connect.DesktopConnectPlayback
 import com.music.bitchord.playback.cast.CastStream
 import com.music.bitchord.playback.audio.PrecisionAudioSink
 import com.music.bitchord.playback.dsd.DsdExtractorsFactory
@@ -1078,7 +1083,22 @@ class PlaybackService : MediaLibraryService() {
         WearBridge.createSpeaker(this, scope, localPlayer = { player }, onChanged = { publishWidgetState() })
     }
 
-    private val speakers by lazy { Speakers(listOf(castPlayback, watchSpeaker)) }
+    /** BitChord PC on the local network as a remote speaker (Spotify Connect-style). */
+    private val desktopConnectPlayback by lazy {
+        DesktopConnectPlayback(
+            scope = scope,
+            localPlayer = { player },
+            onChanged = { publishWidgetState() },
+            say = { message ->
+                Handler(android.os.Looper.getMainLooper()).post {
+                    Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+
+    /** Every remote speaker, as the one the session player reports. */
+    private val speakers by lazy { Speakers(listOf(castPlayback, watchSpeaker, desktopConnectPlayback)) }
 
     /**
      * Binds playback to a Listen Together party, when there is one.
@@ -1750,9 +1770,12 @@ class PlaybackService : MediaLibraryService() {
         // which Android may freeze the process mid-stream. Held up for the
         // length of the session instead.
         scope.launch {
-            WearBridge.watchSession.collect { onWatch ->
+            kotlinx.coroutines.flow.combine(
+                WearBridge.watchSession,
+                DesktopConnectController.state.map { it.connected },
+            ) { onWatch, onDesktop -> onWatch || onDesktop }.collect { keepForeground ->
                 setForegroundServiceTimeoutMs(
-                    if (onWatch) WATCH_SESSION_FOREGROUND_MS else DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS,
+                    if (keepForeground) WATCH_SESSION_FOREGROUND_MS else DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS,
                 )
             }
         }
@@ -2369,6 +2392,9 @@ class PlaybackService : MediaLibraryService() {
         // whose queue is already restored.
         CastController.ensureStarted(this)
         CastController.attach(castPlayback)
+        DesktopConnectController.ensureStarted(this)
+        DesktopConnectController.attach(desktopConnectPlayback)
+        AndroidConnectHost.start(this) { player }
     }
 
     /**
@@ -3966,7 +3992,9 @@ class PlaybackService : MediaLibraryService() {
         request: BoundedContextRequests.Request,
     ): MediaSession.MediaItemsWithStartPosition? {
         val exoPlayer = player ?: return null
-        if (CastController.state.value.casting || castPlayback.active) {
+        if (CastController.state.value.casting || castPlayback.active ||
+            DesktopConnectController.state.value.connected || desktopConnectPlayback.active
+        ) {
             request.handoffToken?.let(BoundedContextRequests::discard)
             return null
         }
@@ -7513,6 +7541,7 @@ class PlaybackService : MediaLibraryService() {
      * play right up to the moment it is released.
      */
     private fun publishWidgetState(playing: Boolean? = null) {
+        AndroidConnectHost.onPlaybackChanged()
         val exoPlayer = player
         val song = exoPlayer?.currentMediaItem?.toSong()
         if (song == null) {
@@ -9339,6 +9368,9 @@ class PlaybackService : MediaLibraryService() {
         // stop, and the next one picks the session up where it was.
         CastController.detach(castPlayback)
         castPlayback.release()
+        DesktopConnectController.detach(desktopConnectPlayback)
+        AndroidConnectHost.stop()
+        desktopConnectPlayback.release()
         closeAudioEffectSession()
         bluetoothTracker.stop()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
@@ -9629,6 +9661,7 @@ class PlaybackService : MediaLibraryService() {
         private var reportedPlayWhenReady = false
         private var reportedPlaybackState = Player.STATE_IDLE
         private var reportedIsPlaying = false
+        private var reportedDurationMs: Long = C.TIME_UNSET
 
         init {
             cast.sink = this
@@ -9761,6 +9794,13 @@ class PlaybackService : MediaLibraryService() {
         override fun getContentDuration(): Long =
             if (cast.active && cast.durationMs != C.TIME_UNSET) cast.durationMs else super.getContentDuration()
 
+        override fun getCurrentTimeline(): Timeline = applyRemoteDurationToTimeline(
+            timeline = super.getCurrentTimeline(),
+            cast = cast,
+            currentMediaItemIndex = currentMediaItemIndex,
+            currentPeriodIndex = currentPeriodIndex,
+        )
+
         // The receiver is a remote output with a volume of its own, which is
         // what makes the hardware keys move it instead of the phone's.
         override fun getDeviceInfo(): DeviceInfo = when {
@@ -9862,6 +9902,13 @@ class PlaybackService : MediaLibraryService() {
                 flags.add(Player.EVENT_IS_PLAYING_CHANGED)
                 listeners.forEach { it.onIsPlayingChanged(playing) }
             }
+            reportedDurationMs = notifyRemoteDurationChange(
+                previousDurationMs = reportedDurationMs,
+                currentDurationMs = getDuration(),
+                addEventFlag = flags::add,
+                timelineProvider = { currentTimeline },
+                listeners = listeners,
+            )
             // Always: a controller extrapolates the position from the last one
             // it was given, and has to be re-anchored whenever the receiver
             // has been seeked, stalled or resumed.
@@ -9891,12 +9938,17 @@ class PlaybackService : MediaLibraryService() {
             listeners.forEach { it.onAvailableCommandsChanged(commands) }
             val info = getDeviceInfo()
             listeners.forEach { it.onDeviceInfoChanged(info) }
-            val events = Player.Events(
-                FlagSet.Builder()
-                    .add(Player.EVENT_AVAILABLE_COMMANDS_CHANGED)
-                    .add(Player.EVENT_DEVICE_INFO_CHANGED)
-                    .build()
+            val flags = FlagSet.Builder()
+                .add(Player.EVENT_AVAILABLE_COMMANDS_CHANGED)
+                .add(Player.EVENT_DEVICE_INFO_CHANGED)
+            reportedDurationMs = notifyRemoteDurationChange(
+                previousDurationMs = reportedDurationMs,
+                currentDurationMs = getDuration(),
+                addEventFlag = flags::add,
+                timelineProvider = { currentTimeline },
+                listeners = listeners,
             )
+            val events = Player.Events(flags.build())
             listeners.forEach { it.onEvents(this, events) }
             onRemoteVolumeChanged()
         }
@@ -9942,6 +9994,10 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun play() {
+            if (cast.active) {
+                cast.play()
+                return
+            }
             // Locked, this plays only here — the party carries on untouched and
             // this device rejoins it wherever it has got to. See
             // [PartySync.onLockedTransport], which owns that catch-up.
@@ -9956,21 +10012,17 @@ class PlaybackService : MediaLibraryService() {
             // itself on the party's instant, and starts it anyway if the party
             // never answers. Outside a party this is an ordinary play().
             if (deferPlayToParty()) return
-            if (cast.active) {
-                cast.play()
-                return
-            }
             super.play()
         }
 
         override fun pause() {
-            if (lockedTransport(false)) return
-            onAutoMixInterruptingIntent()
-            onManualPlaybackState(false)
             if (cast.active) {
                 cast.pause()
                 return
             }
+            if (lockedTransport(false)) return
+            onAutoMixInterruptingIntent()
+            onManualPlaybackState(false)
             super.pause()
         }
 
@@ -10013,6 +10065,10 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (cast.active) {
+                if (playWhenReady) cast.play() else cast.pause()
+                return
+            }
             if (lockedTransport(playWhenReady)) {
                 if (playWhenReady) explainLockedPlay()
                 return
@@ -10020,10 +10076,6 @@ class PlaybackService : MediaLibraryService() {
             if (playWhenReady) onUserIntent() else onAutoMixInterruptingIntent()
             onManualPlaybackState(playWhenReady)
             if (playWhenReady && deferPlayToParty()) return
-            if (cast.active) {
-                if (playWhenReady) cast.play() else cast.pause()
-                return
-            }
             super.setPlayWhenReady(playWhenReady)
         }
 
@@ -11038,7 +11090,9 @@ class PlaybackService : MediaLibraryService() {
                     if (context.cookie != null && context.cookie != com.music.bitchord.data.innertube.Innertube.identity) throw ExpiredBrowseContextException()
                     // As the phone's playlist Shuffle button: shuffle on, for the queue about to start.
                     if (shuffleAll) QueueShuffle.enableForNextQueue()
-                    if (CastController.state.value.casting || castPlayback.active) return@withContext null
+                    if (CastController.state.value.casting || castPlayback.active ||
+                        DesktopConnectController.state.value.connected || desktopConnectPlayback.active
+                    ) return@withContext null
                     val token = BoundedContextRequests.put(
                         BoundedContextRequests.Request(
                             songs = context.page.songs,
@@ -12504,3 +12558,67 @@ internal fun isControllerAllowed(
     automotive ||
     autoCompanion ||
     packageName in TRUSTED_CONTROLLER_PACKAGES
+
+/**
+ * Wraps a local [Timeline] while a [RemoteSpeaker] is active so Media3 controllers
+ * (which read `currentTimeline.getWindow(currentMediaItemIndex, window).durationMs`
+ * rather than `ForwardingPlayer.getDuration()`) observe the remote speaker's duration
+ * instead of [C.TIME_UNSET] from the stopped local player.
+ */
+@UnstableApi
+internal class RemoteDurationTimeline(
+    timeline: Timeline,
+    private val targetWindowIndex: Int,
+    private val targetPeriodIndex: Int,
+    private val durationUs: Long,
+) : ForwardingTimeline(timeline) {
+
+    override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window {
+        super.getWindow(windowIndex, window, defaultPositionProjectionUs)
+        if (windowIndex == targetWindowIndex) {
+            window.durationUs = durationUs
+        }
+        return window
+    }
+
+    override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period {
+        super.getPeriod(periodIndex, period, setIds)
+        if (periodIndex == targetPeriodIndex && period.durationUs != durationUs) {
+            period.durationUs = durationUs
+        }
+        return period
+    }
+}
+
+@UnstableApi
+internal fun applyRemoteDurationToTimeline(
+    timeline: Timeline,
+    cast: RemoteSpeaker,
+    currentMediaItemIndex: Int,
+    currentPeriodIndex: Int,
+): Timeline {
+    if (!cast.active || cast.durationMs == C.TIME_UNSET || timeline.isEmpty) return timeline
+    return RemoteDurationTimeline(
+        timeline = timeline,
+        targetWindowIndex = currentMediaItemIndex,
+        targetPeriodIndex = currentPeriodIndex,
+        durationUs = Util.msToUs(cast.durationMs),
+    )
+}
+
+@UnstableApi
+internal fun notifyRemoteDurationChange(
+    previousDurationMs: Long,
+    currentDurationMs: Long,
+    addEventFlag: (Int) -> Unit,
+    timelineProvider: () -> Timeline,
+    listeners: Iterable<Player.Listener>,
+): Long {
+    if (currentDurationMs == previousDurationMs) return previousDurationMs
+    addEventFlag(Player.EVENT_TIMELINE_CHANGED)
+    val timeline = timelineProvider()
+    listeners.forEach {
+        it.onTimelineChanged(timeline, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE)
+    }
+    return currentDurationMs
+}

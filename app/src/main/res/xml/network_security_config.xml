@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      BitChord LAN Connect (Protocol v2) encrypts all pairing, auth, and control
+      frames at the application layer (ECDH + AES-256-GCM + pinned EC identities)
+      over the local WebSocket transport, and user-configured Listen Together
+      servers may also use http:// on a LAN/VPN. Android's network-security-config
+      does not support CIDR ranges for RFC1918/Tailscale addresses, so cleartext
+      transport remains permitted while HTTPS continues to use system trust anchors.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

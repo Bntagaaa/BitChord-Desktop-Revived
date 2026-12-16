@@ -32,6 +32,11 @@
     <exclude domain="sharedpref" path="bitchord_listen_together.xml" />
     <!-- Drive backup: the account grant belongs to this phone (see DriveBackup). -->
     <exclude domain="sharedpref" path="bitchord_drive_backup.xml" />
+    <!-- Cross Control identity keys, pairing PIN, and paired device tokens. -->
+    <exclude domain="sharedpref" path="bitchord_android_connect_server.xml" />
+    <exclude domain="sharedpref" path="bitchord_android_connect_server_secure.xml" />
+    <exclude domain="sharedpref" path="bitchord_desktop_connect.xml" />
+    <exclude domain="sharedpref" path="bitchord_desktop_connect_secure.xml" />
     <!-- Other devices' listening and what this one last uploaded: Drive sync's, and re-fetched from Drive. -->
     <exclude domain="file" path="listening-peers/" />
     <exclude domain="file" path="listening-synced/" />
