@@ -114,11 +114,8 @@ internal fun DesktopArtistPickerDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, scrimColor = Color.Transparent),
-    ) {
-        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 400.dp, dismissOnEscape = true) {
+    DesktopModalPortal {
+        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 368.dp, dismissOnEscape = true) {
             val subtitle = buildString {
                 append(song.title)
                 if (song.artist.isNotBlank()) {
@@ -166,15 +163,12 @@ internal fun DesktopArtistPickerDialog(
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text(DesktopStrings["done", "Done"], color = DesktopAccent)
-                }
-            }
+            DesktopDialogButtons(
+                confirmLabel = DesktopStrings["done", "Done"],
+                dismissLabel = null,
+                onConfirm = onDismiss,
+                onDismiss = onDismiss,
+            )
         }
     }
 }

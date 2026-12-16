@@ -3,8 +3,11 @@ package com.music.bitchord.desktop
 import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable as plainClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
@@ -39,6 +42,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -48,8 +53,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
@@ -58,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.BrowseType
@@ -68,6 +77,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 /**
  * Reserve one slot for a playlist when the typeahead supplies one, even if songs dominate
@@ -131,29 +141,107 @@ internal fun DesktopQuickSearch(
         }
     }
 
+    val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val closingRef = remember { booleanArrayOf(false) }
+    val animScope = rememberCoroutineScope()
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+        } else if (!closingRef[0]) {
+            progress.animateTo(1f, tween(durationMillis = 240, easing = MinimalGlassOpenEasing))
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (!closingRef[0]) {
+            if (reduceMotion) {
+                onDismiss()
+            } else {
+                closingRef[0] = true
+                animScope.launch {
+                    progress.animateTo(0f, tween(durationMillis = 160, easing = MinimalGlassCloseEasing))
+                    onDismiss()
+                }
+            }
+        }
+    }
+
+    val scrimColor = Color.Black.copy(alpha = 0.54f)
+    val panelScrim = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.48f else 0.14f)
+    val panelForegroundTint = if (DesktopTheme.isDark) {
+        Color(0xFF232225).copy(alpha = 0.42f)
+    } else {
+        Color(0xFFF6F7FA).copy(alpha = 0.54f)
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().semantics { paneTitle = "Quick Search" }) {
         val topInset = (maxHeight * 0.08f).coerceIn(16.dp, 72.dp)
         val availableHeight = (maxHeight - topInset - 16.dp).coerceAtLeast(0.dp)
         val listHeight = (availableHeight - 130.dp).coerceIn(0.dp, 300.dp)
-        DesktopFlyoutBackdrop(onDismiss = onDismiss, blockScroll = true)
-        DesktopFlyoutCard(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset, start = 16.dp, end = 16.dp)
-                .widthIn(max = 490.dp).fillMaxWidth().heightIn(max = availableHeight),
-            onBackgroundClick = { focusRequester.requestFocus() },
-            frosted = true,
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value }
+                .background(scrimColor)
+                .focusProperties { canFocus = false }
+                .plainClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = requestDismiss,
+                )
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            if (event.type == PointerEventType.Scroll) event.changes.forEach { it.consume() }
+                        }
+                    }
+                },
+        )
+        val cardShape = RoundedCornerShape(24.dp)
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topInset, start = 16.dp, end = 16.dp)
+                .widthIn(max = 490.dp)
+                .fillMaxWidth()
+                .heightIn(max = availableHeight)
+                .graphicsLayer {
+                    val v = progress.value
+                    val startScale = if (closingRef[0]) 0.97f else 0.965f
+                    alpha = v.coerceAtLeast(0.01f)
+                    val s = lerp(startScale, 1f, v)
+                    scaleX = s
+                    scaleY = s
+                }
+                .desktopDialogGlass(cardShape, scrim = panelScrim, area = DesktopBlurArea.QUICK_SEARCH)
+                .background(panelForegroundTint, cardShape),
         ) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                val searchShape = RoundedCornerShape(7.dp)
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .focusProperties { canFocus = false }
+                    .plainClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { focusRequester.requestFocus() },
+                    ),
+            )
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                val searchShape = RoundedCornerShape(12.dp)
+                val searchFill = if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.34f) else DesktopForeground.copy(alpha = 0.08f)
                 BasicTextField(
                     value = state.query,
                     onValueChange = controller::edit,
                     singleLine = true,
                     cursorBrush = SolidColor(DesktopAccent),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
-                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                    modifier = Modifier.fillMaxWidth().height(38.dp)
                         .clip(searchShape)
-                        .background(DesktopSubtleFill)
-                        .border(1.dp, DesktopBarEdge, searchShape)
+                        .background(searchFill)
+                        .border(0.5.dp, DesktopForeground.copy(alpha = 0.18f), searchShape)
                         .focusRequester(focusRequester)
                         .semantics { contentDescription = "Quick Search songs, artists, albums and playlists" },
                     decorationBox = { innerField ->

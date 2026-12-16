@@ -3,6 +3,9 @@ package com.music.bitchord.desktop
 import com.music.bitchord.ui.cursor.handCursor
 import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.ui.cursor.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable as plainClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,7 +33,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.border
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -52,14 +67,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import com.music.bitchord.desktop.icons.DesktopIcons
+import kotlinx.coroutines.launch
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
@@ -207,25 +225,15 @@ internal fun DesktopDialogPanel(
         DesktopSettingsPageFrame(content = content)
         return
     }
-    DesktopRegisterFlyout(
-        layer = DesktopFlyoutLayer.DIALOG,
-        onDismiss = if (dismissOnEscape) onDismiss else null,
-    )
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        DesktopFlyoutBackdrop(onDismiss = onDismiss)
-        DesktopFlyoutCard(
-            Modifier.padding(16.dp).widthIn(max = maxWidth.dp).fillMaxWidth(),
-            glass = true,
-        ) {
-            Column(
-                Modifier.padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.Top,
-            ) {
-                // A prompt opened from a page is a card, and so is anything it opens in turn.
-                CompositionLocalProvider(LocalDesktopPanelIsPage provides false) {
-                    content()
-                }
-            }
+    DesktopMinimalGlassDialogFrame(
+        onDismiss = onDismiss,
+        maxWidth = maxWidth.dp,
+        dismissOnEscape = dismissOnEscape,
+        contentPadding = PaddingValues(bottom = 8.dp),
+    ) { _ ->
+        // A prompt opened from a page is a card, and so is anything it opens in turn.
+        CompositionLocalProvider(LocalDesktopPanelIsPage provides false) {
+            content()
         }
     }
 }
@@ -374,48 +382,17 @@ internal fun desktopDialogProperties(
 @Composable
 internal fun DesktopDialogFrame(
     onDismiss: () -> Unit,
-    maxWidth: Dp = 480.dp,
+    maxWidth: Dp = 368.dp,
     dismissOnEscape: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    DesktopRegisterFlyout(
-        layer = DesktopFlyoutLayer.DIALOG,
-        onDismiss = if (dismissOnEscape) onDismiss else null,
-    )
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .focusProperties { canFocus = false }
-                .plainClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        )
-        val shape = RoundedCornerShape(20.dp)
-        Box(
-            Modifier
-                .padding(16.dp)
-                .widthIn(max = maxWidth)
-                .fillMaxWidth()
-                .desktopDialogGlass(shape, scrim = Color.Black.copy(alpha = 0.5f)),
-        ) {
-            // Swallows clicks that land on the panel's own background so they do not reach the
-            // scrim behind it and dismiss what was just clicked.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .focusProperties { canFocus = false }
-                    .plainClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-            )
-            Column(Modifier.padding(bottom = 8.dp), content = content)
-        }
+    DesktopMinimalGlassDialogFrame(
+        onDismiss = onDismiss,
+        maxWidth = maxWidth,
+        dismissOnEscape = dismissOnEscape,
+        contentPadding = PaddingValues(bottom = 8.dp),
+    ) { _ ->
+        content()
     }
 }
 
@@ -424,7 +401,7 @@ internal fun DesktopDialogHeading(title: String, subtitle: String = "") {
     Text(
         title,
         style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         color = DesktopForeground,
         modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp),
     )
@@ -432,7 +409,7 @@ internal fun DesktopDialogHeading(title: String, subtitle: String = "") {
         Text(
             subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = DesktopSecondary,
+            color = DesktopForeground.copy(alpha = 0.78f),
             modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp),
         )
     }
@@ -443,7 +420,8 @@ internal fun DesktopDialogSectionHeading(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = DesktopSecondary,
+        fontWeight = FontWeight.SemiBold,
+        color = DesktopForeground.copy(alpha = 0.72f),
         modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 4.dp),
     )
 }
@@ -471,25 +449,36 @@ internal fun DesktopDialogField(
     imeAction: ImeAction = ImeAction.Done,
     onSubmit: () -> Unit = {},
 ) {
+    val fieldShape = RoundedCornerShape(12.dp)
+    val fieldFill = if (DesktopTheme.isDark) {
+        Color.Black.copy(alpha = if (enabled) 0.34f else 0.18f)
+    } else {
+        DesktopForeground.copy(alpha = if (enabled) 0.08f else 0.04f)
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
-            .clip(RoundedCornerShape(11.dp))
-            .background(DesktopForeground.copy(alpha = if (enabled) 0.08f else 0.04f))
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .clip(fieldShape)
+            .background(fieldFill)
+            .border(0.5.dp, DesktopForeground.copy(alpha = 0.18f), fieldShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) {
-                Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = DesktopSecondary)
+                Text(
+                    placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DesktopForeground.copy(alpha = 0.62f),
+                )
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 enabled = enabled,
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = DesktopForeground),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
                 cursorBrush = SolidColor(DesktopAccent),
                 visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(imeAction = imeAction),
@@ -499,41 +488,300 @@ internal fun DesktopDialogField(
         }
         if (value.isNotEmpty() && enabled) {
             Box(
-                Modifier.size(28.dp).clip(CircleShape).clickable { onValueChange("") },
+                Modifier.size(24.dp).clip(CircleShape).clickable { onValueChange("") },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     DesktopIcons.Actions.Close,
                     DesktopStrings["clear", "Clear"],
-                    tint = DesktopSecondary,
-                    modifier = Modifier.size(18.dp),
+                    tint = DesktopForeground.copy(alpha = 0.72f),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
     }
 }
 
+internal val LocalDesktopDialogDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 internal fun DesktopDialogButtons(
     busy: Boolean = false,
     confirmLabel: String,
     confirmEnabled: Boolean = true,
-    dismissLabel: String = DesktopStrings["cancel", "Cancel"],
+    dismissLabel: String? = DesktopStrings["cancel", "Cancel"],
+    destructive: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val animatedDismiss = LocalDesktopDialogDismiss.current ?: onDismiss
+    val effectiveConfirm = if (dismissLabel == null) (LocalDesktopDialogDismiss.current ?: onConfirm) else onConfirm
+    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+        DesktopMinimalGlassDialogButtons(
+            busy = busy,
+            confirmLabel = confirmLabel,
+            confirmEnabled = confirmEnabled,
+            dismissLabel = dismissLabel,
+            destructive = destructive,
+            onConfirm = effectiveConfirm,
+            onDismiss = animatedDismiss,
+        )
+    }
+}
+
+@Stable
+internal class DesktopModalPortalState {
+    private val entries = mutableStateMapOf<Any, @Composable () -> Unit>()
+    val hasEntries: Boolean get() = entries.isNotEmpty()
+
+    fun set(key: Any, content: @Composable () -> Unit) {
+        entries[key] = content
+    }
+
+    fun remove(key: Any) {
+        entries.remove(key)
+    }
+
+    fun openDetached(content: @Composable (dismiss: () -> Unit) -> Unit) {
+        val key = Any()
+        entries[key] = {
+            content { entries.remove(key) }
+        }
+    }
+
+    @Composable
+    fun Content() {
+        CompositionLocalProvider(LocalInsideDesktopModalPortal provides true) {
+            entries.entries.forEach { (entryKey, content) ->
+                key(entryKey) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+internal val LocalDesktopModalPortal = staticCompositionLocalOf<DesktopModalPortalState?> { null }
+internal val LocalInsideDesktopModalPortal = staticCompositionLocalOf { false }
+
+/**
+ * Projects modal overlays into the root overlay layer above [appBackdrop] / [playerBackdrop]
+ * so in-page dialogs never draw recursively into a recording backdrop or spawn extra AWT Dialogs.
+ */
+@Composable
+internal fun DesktopModalPortal(content: @Composable () -> Unit) {
+    val portal = LocalDesktopModalPortal.current
+    if (portal == null) {
+        content()
+        return
+    }
+    val entryKey = remember { Any() }
+    SideEffect { portal.set(entryKey, content) }
+    DisposableEffect(portal, entryKey) {
+        onDispose { portal.remove(entryKey) }
+    }
+}
+
+internal val MinimalGlassOpenEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+internal val MinimalGlassCloseEasing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+
+/**
+ * Compact macOS Tahoe-inspired modal frame using the branch's existing [desktopDialogGlass]
+ * surface and a zero-recomposition Minimal Glass scale/fade transition.
+ */
+@Composable
+internal fun DesktopMinimalGlassDialogFrame(
+    onDismiss: () -> Unit,
+    canDismiss: () -> Boolean = { true },
+    maxWidth: Dp = 356.dp,
+    dismissOnEscape: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
+    content: @Composable ColumnScope.(requestDismiss: () -> Unit) -> Unit,
+) {
+    if (LocalDesktopModalPortal.current != null && !LocalInsideDesktopModalPortal.current) {
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = onDismiss,
+                canDismiss = canDismiss,
+                maxWidth = maxWidth,
+                dismissOnEscape = dismissOnEscape,
+                contentPadding = contentPadding,
+                content = content,
+            )
+        }
+        return
+    }
+    val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val closingRef = remember { booleanArrayOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+        } else if (!closingRef[0]) {
+            progress.animateTo(1f, tween(durationMillis = 240, easing = MinimalGlassOpenEasing))
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (!closingRef[0] && canDismiss()) {
+            if (reduceMotion) {
+                onDismiss()
+            } else {
+                closingRef[0] = true
+                scope.launch {
+                    progress.animateTo(0f, tween(durationMillis = 160, easing = MinimalGlassCloseEasing))
+                    onDismiss()
+                }
+            }
+        }
+    }
+
+    DesktopRegisterFlyout(
+        layer = DesktopFlyoutLayer.DIALOG,
+        onDismiss = if (dismissOnEscape) requestDismiss else null,
+    )
+
+    val scrimColor = Color.Black.copy(alpha = 0.54f)
+    val panelScrim = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.48f else 0.14f)
+    val panelForegroundTint = if (DesktopTheme.isDark) {
+        Color(0xFF232225).copy(alpha = 0.42f)
+    } else {
+        Color(0xFFF6F7FA).copy(alpha = 0.54f)
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value }
+                .background(scrimColor)
+                .focusProperties { canFocus = false }
+                .plainClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = requestDismiss,
+                ),
+        )
+        val shape = RoundedCornerShape(26.dp)
+        Box(
+            Modifier
+                .padding(16.dp)
+                .widthIn(max = maxWidth)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val v = progress.value
+                    val startScale = if (closingRef[0]) 0.97f else 0.965f
+                    alpha = v.coerceAtLeast(0.01f)
+                    val s = lerp(startScale, 1f, v)
+                    scaleX = s
+                    scaleY = s
+                },
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .desktopDialogGlass(shape, scrim = panelScrim)
+                    .background(panelForegroundTint, shape),
+            ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .focusProperties { canFocus = false }
+                        .plainClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                )
+                CompositionLocalProvider(LocalDesktopDialogDismiss provides requestDismiss) {
+                    Column(
+                        modifier = Modifier.padding(contentPadding),
+                        content = { content(requestDismiss) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Equal-width 50/50 borderless capsule action buttons matching the macOS Tahoe alert layout.
+ */
+@Composable
+internal fun DesktopMinimalGlassDialogButtons(
+    busy: Boolean = false,
+    confirmLabel: String,
+    confirmEnabled: Boolean = true,
+    dismissLabel: String? = DesktopStrings["cancel", "Cancel"],
+    destructive: Boolean = false,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val active = confirmEnabled && !busy
+    val confirmFill = when {
+        active && destructive -> DesktopDestructive.copy(alpha = 0.24f)
+        active -> DesktopAccent.copy(alpha = 0.28f)
+        DesktopTheme.isDark -> Color.Black.copy(alpha = 0.26f)
+        else -> DesktopForeground.copy(alpha = 0.08f)
+    }
+    val confirmText = when {
+        active && destructive -> DesktopDestructive
+        active -> DesktopAccent
+        else -> DesktopForeground.copy(alpha = 0.58f)
+    }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.End,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (busy) {
-            CircularProgressIndicator(color = DesktopAccent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(12.dp))
+        if (dismissLabel != null) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(CircleShape)
+                    .background(DesktopForeground.copy(alpha = 0.16f))
+                    .alpha(if (busy) 0.5f else 1f)
+                    .clickable(enabled = !busy, onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    dismissLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DesktopForeground,
+                )
+            }
         }
-        TextButton(onClick = onDismiss, enabled = !busy) { Text(dismissLabel, color = DesktopSecondary) }
-        TextButton(onClick = onConfirm, enabled = confirmEnabled && !busy) {
-            Text(confirmLabel, color = if (confirmEnabled && !busy) DesktopAccent else DesktopSecondary)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(confirmFill)
+                .clickable(enabled = active, onClick = onConfirm),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        color = if (destructive) DesktopDestructive else DesktopAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Text(
+                    confirmLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = confirmText,
+                )
+            }
         }
     }
 }

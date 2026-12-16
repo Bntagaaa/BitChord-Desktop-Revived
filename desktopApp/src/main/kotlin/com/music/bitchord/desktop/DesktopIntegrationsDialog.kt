@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.playback.PlaybackPosition
@@ -108,7 +109,11 @@ internal fun DesktopIntegrationsPage(
         }
         ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onEdit = { editing = it })
     }
-    editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
+    editing?.let { field ->
+        DesktopModalPortal {
+            IntegrationFieldEditor(field, onDismiss = { editing = null })
+        }
+    }
 }
 
 @Composable
@@ -153,16 +158,22 @@ internal fun DesktopDiscordIntegrationPage(
     }
 
     choosing?.let { choice ->
-        DesktopChoiceDialog(
-            title = choice.title,
-            message = choice.message,
-            options = choice.options,
-            selected = choice.selected(),
-            onSelect = { choice.onSelect(it); choosing = null },
-            onDismiss = { choosing = null },
-        )
+        DesktopModalPortal {
+            DesktopChoiceDialog(
+                title = choice.title,
+                message = choice.message,
+                options = choice.options,
+                selected = choice.selected(),
+                onSelect = { choice.onSelect(it); choosing = null },
+                onDismiss = { choosing = null },
+            )
+        }
     }
-    editing?.let { field -> IntegrationFieldEditor(field, onDismiss = { editing = null }) }
+    editing?.let { field ->
+        DesktopModalPortal {
+            IntegrationFieldEditor(field, onDismiss = { editing = null })
+        }
+    }
 }
 
 @Composable
@@ -779,7 +790,7 @@ internal fun DesktopChoiceDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 380, popup = true) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368, popup = true) {
         Column(
             Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.Start,
@@ -811,9 +822,12 @@ internal fun DesktopChoiceDialog(
             }
         }
         DesktopCardRule()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(DesktopStrings["cancel", "Cancel"], color = DesktopSecondary) }
-        }
+        DesktopDialogButtons(
+            confirmLabel = DesktopStrings["cancel", "Cancel"],
+            dismissLabel = null,
+            onConfirm = onDismiss,
+            onDismiss = onDismiss,
+        )
     }
 }
 

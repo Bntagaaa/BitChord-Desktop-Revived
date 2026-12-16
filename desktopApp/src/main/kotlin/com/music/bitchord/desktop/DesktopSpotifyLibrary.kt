@@ -2,8 +2,9 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.ui.cursor.Button
 import com.music.bitchord.ui.cursor.OutlinedButton
-import com.music.bitchord.ui.cursor.Switch
 import com.music.bitchord.ui.cursor.TextButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,8 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.screens.LibraryGridPage
@@ -325,24 +335,59 @@ internal fun DesktopSpotifyImportDialog(
         }
     }
 
-    DesktopDialogFrame(onDismiss = { if (!importBusy) onDismiss() }) {
-        DesktopDialogHeading(
-            title = "Import Spotify playlist",
-            subtitle = "Paste a Spotify playlist link or Spotify URI. Songs will be matched on YouTube Music.",
+    DesktopMinimalGlassDialogFrame(
+        onDismiss = onDismiss,
+        canDismiss = { !importBusy },
+        maxWidth = 368.dp,
+    ) { requestDismiss ->
+        Text(
+            "Import Spotify playlist",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = DesktopForeground,
         )
-        Spacer(Modifier.height(16.dp))
-        DesktopDialogField(
-            value = importUrl,
-            onValueChange = { importUrl = it; importError = null; importResult = null },
-            placeholder = "Spotify playlist URL",
-            enabled = !importBusy,
-            onSubmit = startImport,
-            modifier = Modifier.focusRequester(focusRequester),
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Paste a Spotify playlist link or Spotify URI. Songs will be matched on YouTube Music.",
+            style = MaterialTheme.typography.bodySmall,
+            color = DesktopForeground.copy(alpha = 0.78f),
         )
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.34f)
+                    else DesktopForeground.copy(alpha = 0.08f),
+                )
+                .border(0.5.dp, DesktopForeground.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (importUrl.isEmpty()) {
+                Text(
+                    "Spotify playlist URL",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DesktopForeground.copy(alpha = 0.62f),
+                )
+            }
+            BasicTextField(
+                value = importUrl,
+                onValueChange = { importUrl = it; importError = null; importResult = null },
+                enabled = !importBusy,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
+                cursorBrush = SolidColor(DesktopAccent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { startImport() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            )
+        }
         Spacer(Modifier.height(12.dp))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 "Save to YouTube Music account",
@@ -350,15 +395,16 @@ internal fun DesktopSpotifyImportDialog(
                 color = DesktopForeground,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
+            DesktopSettingsSwitch(
                 checked = importToAccount,
                 onCheckedChange = { importToAccount = it },
                 enabled = !importBusy,
+                label = "Save to YouTube Music account",
             )
         }
         if (importBusy) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(top = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -366,7 +412,7 @@ internal fun DesktopSpotifyImportDialog(
                 Text(
                     importProgress.ifBlank { "Importing…" },
                     style = MaterialTheme.typography.bodySmall,
-                    color = DesktopSecondary,
+                    color = DesktopForeground.copy(alpha = 0.78f),
                 )
             }
         }
@@ -375,7 +421,7 @@ internal fun DesktopSpotifyImportDialog(
                 it,
                 style = MaterialTheme.typography.bodySmall,
                 color = DesktopDestructive,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
         importResult?.let {
@@ -383,17 +429,17 @@ internal fun DesktopSpotifyImportDialog(
                 it,
                 style = MaterialTheme.typography.bodySmall,
                 color = DesktopAccent,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
-        Spacer(Modifier.height(6.dp))
-        DesktopDialogButtons(
-            busy = false,
+        Spacer(Modifier.height(16.dp))
+        DesktopMinimalGlassDialogButtons(
+            busy = importBusy,
             confirmLabel = "Import",
             confirmEnabled = canImport,
-            dismissLabel = "Close",
+            dismissLabel = DesktopStrings["cancel", "Cancel"],
             onConfirm = startImport,
-            onDismiss = { if (!importBusy) onDismiss() },
+            onDismiss = requestDismiss,
         )
     }
 }

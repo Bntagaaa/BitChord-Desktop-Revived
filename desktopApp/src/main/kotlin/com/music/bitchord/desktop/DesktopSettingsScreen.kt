@@ -14,9 +14,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1120,66 +1120,103 @@ internal fun DesktopSettingsScreen(
     }
 
     editingSource?.let { config ->
-        DesktopSourceEditorDialog(
-            config = config,
-            configuredSources = sourceConfigs,
-            isNew = sourceConfigs.none { it.id == config.id },
-            status = sourceStatus[config.id],
-            onDismiss = { editingSource = null },
-            onSave = {
-                onSaveSource(it)
-                editingSource = null
-            },
-            onRemove = {
-                onRemoveSource(config)
-                editingSource = null
-            },
-            onTest = onTestSource,
-        )
+        DesktopModalPortal {
+            DesktopSourceEditorDialog(
+                config = config,
+                configuredSources = sourceConfigs,
+                isNew = sourceConfigs.none { it.id == config.id },
+                status = sourceStatus[config.id],
+                onDismiss = { editingSource = null },
+                onSave = {
+                    onSaveSource(it)
+                    editingSource = null
+                },
+                onRemove = {
+                    onRemoveSource(config)
+                    editingSource = null
+                },
+                onTest = onTestSource,
+            )
+        }
     }
 
     pendingResetMode?.let { mode ->
-        DesktopResetConfirmationDialog(
-            mode = mode,
-            onDismiss = { pendingResetMode = null },
-        )
+        DesktopModalPortal {
+            DesktopResetConfirmationDialog(
+                mode = mode,
+                onDismiss = { pendingResetMode = null },
+            )
+        }
     }
     if (confirmImportBackup) {
-        AlertDialog(
-            onDismissRequest = { confirmImportBackup = false },
-            title = { Text("Import data?") },
-            text = { Text("This replaces the settings and listening history on this PC with the contents of the backup file.") },
-            confirmButton = {
-                Button(onClick = {
-                    confirmImportBackup = false
-                    backupScope.launch {
-                        val chosen = pickBackupFile(save = false, suggestedName = null) ?: return@launch
-                        DesktopBackup.importFrom(chosen).fold(
-                            onSuccess = { summary ->
-                                backupStatusDialog = "Backup imported" to
-                                    "Restored ${summary.months} month(s) of listening and ${summary.settings} setting(s). Restart BitChord if some UI settings need a reload."
-                            },
-                            onFailure = { err ->
-                                backupStatusDialog = "Import failed" to (err.message ?: "Could not read backup file.")
-                            },
-                        )
-                    }
-                }) { Text("Choose file") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmImportBackup = false }) { Text("Cancel") }
-            },
-        )
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { confirmImportBackup = false },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    "Import data?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "This replaces the settings and listening history on this PC with the contents of the backup file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopForeground.copy(alpha = 0.78f),
+                )
+                Spacer(Modifier.height(16.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "Choose file",
+                    dismissLabel = DesktopStrings["cancel", "Cancel"],
+                    onConfirm = {
+                        confirmImportBackup = false
+                        backupScope.launch {
+                            val chosen = pickBackupFile(save = false, suggestedName = null) ?: return@launch
+                            DesktopBackup.importFrom(chosen).fold(
+                                onSuccess = { summary ->
+                                    backupStatusDialog = "Backup imported" to
+                                        "Restored ${summary.months} month(s) of listening and ${summary.settings} setting(s). Restart BitChord if some UI settings need a reload."
+                                },
+                                onFailure = { err ->
+                                    backupStatusDialog = "Import failed" to (err.message ?: "Could not read backup file.")
+                                },
+                            )
+                        }
+                    },
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
     backupStatusDialog?.let { (title, message) ->
-        AlertDialog(
-            onDismissRequest = { backupStatusDialog = null },
-            title = { Text(title) },
-            text = { Text(message) },
-            confirmButton = {
-                TextButton(onClick = { backupStatusDialog = null }) { Text("OK") }
-            },
-        )
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { backupStatusDialog = null },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopForeground.copy(alpha = 0.78f),
+                )
+                Spacer(Modifier.height(16.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "OK",
+                    dismissLabel = null,
+                    onConfirm = requestDismiss,
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
 }
 
@@ -1554,41 +1591,37 @@ private fun DesktopSourceEditorDialog(
             )
         }
         Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!isNew) {
+        if (!isNew) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(onClick = onRemove) {
                     Text(DesktopStrings["remove", "Remove"], color = DesktopDestructive)
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) {
-                Text(DesktopStrings["cancel", "Cancel"], color = DesktopSecondary)
-            }
-            TextButton(
-                onClick = {
-                    onTest(candidate)
-                    identify(thenSave = false)
-                },
-                enabled = canAct,
-            ) {
-                Text(
-                    if (checking) "Checking…" else "Test",
-                    color = if (canAct) DesktopAccent else DesktopSecondary,
-                )
-            }
-            TextButton(
-                onClick = { identify(thenSave = true) },
-                enabled = canAct,
-            ) {
-                Text(
-                    DesktopStrings["save", "Save"],
-                    color = if (canAct) DesktopAccent else DesktopSecondary,
-                )
+                TextButton(
+                    onClick = {
+                        onTest(candidate)
+                        identify(thenSave = false)
+                    },
+                    enabled = canAct,
+                ) {
+                    Text(
+                        if (checking) "Checking…" else "Test",
+                        color = if (canAct) DesktopAccent else DesktopSecondary,
+                    )
+                }
             }
         }
+        DesktopDialogButtons(
+            busy = checking,
+            confirmLabel = DesktopStrings["save", "Save"],
+            confirmEnabled = canAct,
+            dismissLabel = DesktopStrings["cancel", "Cancel"],
+            onConfirm = { identify(thenSave = true) },
+            onDismiss = onDismiss,
+        )
     }
 }
 
@@ -1624,52 +1657,42 @@ private fun DesktopResetConfirmationDialog(
         DesktopDialogHeading(title)
         Text(
             body,
-            color = DesktopSecondary,
+            color = DesktopForeground.copy(alpha = 0.78f),
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 22.dp),
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp),
         )
         errorMessage?.let { error ->
             Text(
                 error,
                 color = DesktopDestructive,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp),
+                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp),
             )
         }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss, enabled = !resetting) {
-                Text(DesktopStrings["cancel", "Cancel"], color = DesktopSecondary)
-            }
-            TextButton(
-                enabled = !resetting,
-                onClick = {
-                    resetting = true
-                    errorMessage = null
-                    scope.launch(Dispatchers.IO) {
-                        when (mode) {
-                            DesktopResetMode.SETTINGS_ONLY -> DesktopSettingsReset.resetSettings()
-                            DesktopResetMode.ALL_DATA -> DesktopSettingsReset.resetAllAppData()
-                        }
-                        val error = DesktopSettingsReset.relaunchApplication()
-                        if (error != null) {
-                            withContext(Dispatchers.Main) {
-                                resetting = false
-                                errorMessage = error
-                            }
+        Spacer(Modifier.height(6.dp))
+        DesktopDialogButtons(
+            busy = resetting,
+            confirmLabel = if (resetting) DesktopStrings["d_resetting", "Restarting…"] else confirmLabel,
+            confirmEnabled = !resetting,
+            destructive = true,
+            onConfirm = {
+                resetting = true
+                errorMessage = null
+                scope.launch(Dispatchers.IO) {
+                    when (mode) {
+                        DesktopResetMode.SETTINGS_ONLY -> DesktopSettingsReset.resetSettings()
+                        DesktopResetMode.ALL_DATA -> DesktopSettingsReset.resetAllAppData()
+                    }
+                    val error = DesktopSettingsReset.relaunchApplication()
+                    if (error != null) {
+                        withContext(Dispatchers.Main) {
+                            resetting = false
+                            errorMessage = error
                         }
                     }
-                },
-            ) {
-                Text(
-                    if (resetting) DesktopStrings["d_resetting", "Restarting…"] else confirmLabel,
-                    color = DesktopDestructive,
-                )
-            }
-        }
+                }
+            },
+            onDismiss = onDismiss,
+        )
     }
 }

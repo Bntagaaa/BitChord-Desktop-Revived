@@ -3,8 +3,14 @@ package com.music.bitchord.desktop
 import com.music.bitchord.ui.cursor.IconButton
 import com.music.bitchord.desktop.icons.DesktopIcons
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable as plainClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,26 +29,103 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun DesktopKeyboardShortcutsModal(onDismiss: () -> Unit) {
-    DesktopRegisterFlyout(DesktopFlyoutLayer.SHORTCUTS, onDismiss = onDismiss)
+    val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val closingRef = remember { booleanArrayOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+        } else if (!closingRef[0]) {
+            progress.animateTo(1f, tween(durationMillis = 240, easing = MinimalGlassOpenEasing))
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (!closingRef[0]) {
+            if (reduceMotion) {
+                onDismiss()
+            } else {
+                closingRef[0] = true
+                scope.launch {
+                    progress.animateTo(0f, tween(durationMillis = 160, easing = MinimalGlassCloseEasing))
+                    onDismiss()
+                }
+            }
+        }
+    }
+
+    DesktopRegisterFlyout(DesktopFlyoutLayer.SHORTCUTS, onDismiss = requestDismiss)
+
+    val scrimColor = Color.Black.copy(alpha = 0.54f)
+    val panelScrim = Color.Black.copy(alpha = if (DesktopTheme.isDark) 0.48f else 0.14f)
+    val panelForegroundTint = if (DesktopTheme.isDark) {
+        Color(0xFF232225).copy(alpha = 0.42f)
+    } else {
+        Color(0xFFF6F7FA).copy(alpha = 0.54f)
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val availableHeight = maxHeight
-        DesktopFlyoutBackdrop(onDismiss = onDismiss)
-        DesktopFlyoutCard(
-            Modifier.padding(16.dp)
-                .widthIn(max = 540.dp)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value }
+                .background(scrimColor)
+                .focusProperties { canFocus = false }
+                .plainClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = requestDismiss,
+                ),
+        )
+        val shape = RoundedCornerShape(26.dp)
+        Box(
+            Modifier
+                .padding(16.dp)
+                .widthIn(max = 500.dp)
                 .fillMaxWidth()
-                .heightIn(max = (availableHeight - 32.dp).coerceAtLeast(0.dp)),
-            glass = true,
+                .heightIn(max = (availableHeight - 32.dp).coerceAtLeast(0.dp))
+                .graphicsLayer {
+                    val v = progress.value
+                    val startScale = if (closingRef[0]) 0.97f else 0.965f
+                    alpha = v.coerceAtLeast(0.01f)
+                    val s = lerp(startScale, 1f, v)
+                    scaleX = s
+                    scaleY = s
+                }
+                .desktopDialogGlass(shape, scrim = panelScrim)
+                .background(panelForegroundTint, shape),
         ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .focusProperties { canFocus = false }
+                    .plainClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            )
             Column(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, top = 16.dp),
@@ -55,7 +138,7 @@ internal fun DesktopKeyboardShortcutsModal(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = requestDismiss) {
                         Icon(DesktopIcons.Actions.Close, contentDescription = "Close keyboard shortcuts", tint = DesktopSecondary)
                     }
                 }
