@@ -21,7 +21,10 @@ import kotlin.math.roundToInt
  * [step] does one unit of work (or none) and is driven by [KaraokeMasks] on its single
  * inference thread; [sharesAt] is called from the audio thread.
  */
-class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSource {
+class TrackMasks(
+    private val stepSeconds: Double = STEP_SECONDS,
+    private val compute: (index: Int) -> Result,
+) : KaraokeMaskSource {
 
     class Window(val startSeconds: Double, val stems: StemSeparator.Stems) {
         val endSeconds: Double get() = startSeconds + stems.frames / MODEL_FPS
@@ -99,7 +102,7 @@ class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSourc
      * sink already past what is done, the three from where it will be once one more is.
      */
     private fun neededIndices(): IntRange {
-        val ahead = if (windowFor(wantedSeconds) != null) 0.0 else minOf(computeSeconds, STEP_SECONDS * 2.0)
+        val ahead = if (windowFor(wantedSeconds) != null) 0.0 else minOf(computeSeconds, stepSeconds * 2.0)
         val first = indexAt(wantedSeconds + ahead)
         if (first > lastIndex) {
             val current = indexAt(wantedSeconds)
@@ -109,12 +112,12 @@ class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSourc
     }
 
     /** The window a frame at [seconds] reads, by index. */
-    private fun indexAt(seconds: Double): Int = floor(seconds / STEP_SECONDS).toInt().let { k ->
-        if (k > 0 && seconds - k * STEP_SECONDS < EDGE_SECONDS) k - 1 else k
+    private fun indexAt(seconds: Double): Int = floor(seconds / stepSeconds).toInt().let { k ->
+        if (k > 0 && seconds - k * stepSeconds < EDGE_SECONDS) k - 1 else k
     }
 
     private fun windowFor(seconds: Double): Window? {
-        val k = floor(seconds / STEP_SECONDS).toInt()
+        val k = floor(seconds / stepSeconds).toInt()
         val own = windows[k]?.takeIf { seconds >= it.startSeconds && seconds < it.endSeconds }
         val earlier = windows[k - 1]?.takeIf { seconds >= it.startSeconds && seconds < it.endSeconds - EDGE_SECONDS }
         return if (own != null && (seconds - own.startSeconds >= EDGE_SECONDS || earlier == null)) own else earlier ?: own

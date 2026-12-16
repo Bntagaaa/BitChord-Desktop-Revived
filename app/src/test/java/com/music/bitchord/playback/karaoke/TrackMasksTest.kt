@@ -107,4 +107,15 @@ class TrackMasksTest {
         assertEquals(KaraokeDevice.Verdict.Capable, KaraokeDevice.record(7.3, 60_000L))
         assertFalse(KaraokeDevice.unsupported.value)
     }
+
+    @Test
+    fun `supports custom stepSeconds for MDX vocal-only windows`() {
+        val mdxStep = 5.4
+        val masks = TrackMasks(stepSeconds = mdxStep) { index ->
+            TrackMasks.Result.Ready(window(index, start = index * mdxStep))
+        }
+        repeat(3) { masks.step() }
+        assertEquals(1, answer(masks, 4.0))
+        assertEquals(2, answer(masks, mdxStep + EDGE_SECONDS + 0.1))
+    }
 }

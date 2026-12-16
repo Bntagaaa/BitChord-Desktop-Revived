@@ -38,7 +38,7 @@ import java.security.MessageDigest
  */
 object AutomixModels {
 
-    class Model(val fileName: String, val bytes: Long, val sha256: String)
+    class Model(val fileName: String, val bytes: Long, val sha256: String, val url: String? = null)
 
     /**
      * The weights come from the latest app release, attached as
@@ -72,16 +72,30 @@ object AutomixModels {
         26_844_182,
         "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5",
     )
+    val MDX_VOCALS = Model(
+        "UVR_MDXNET_1_9703.onnx",
+        29_704_436,
+        "229ad3bb96a037e89d8ed86732d6d3675856e6a07c3e3f02896eac01ec7ee4be",
+        url = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_1_9703.onnx",
+    )
     private val AUTOMIX = listOf(BEAT, VOCALS)
     private val KARAOKE = listOf(STEMS)
-    private val EVERY = AUTOMIX + KARAOKE
+    private val KARAOKE_MDX = listOf(MDX_VOCALS)
+    private val EVERY = AUTOMIX + KARAOKE + KARAOKE_MDX
 
     /** The models this phone has a use for: Karaoke's only once it is on in Settings, and only where it may run. */
     private fun wanted(): List<Model> =
         if (com.music.bitchord.data.settings.AppSettings.karaokeFeature.value &&
-            com.music.bitchord.playback.karaoke.KaraokeDevice.mayRun &&
-            !com.music.bitchord.data.settings.AppSettings.karaokeVocalOnly.value
-        ) EVERY else AUTOMIX
+            com.music.bitchord.playback.karaoke.KaraokeDevice.mayRun
+        ) {
+            if (com.music.bitchord.data.settings.AppSettings.karaokeVocalOnly.value) {
+                AUTOMIX + KARAOKE_MDX
+            } else {
+                AUTOMIX + KARAOKE
+            }
+        } else {
+            AUTOMIX
+        }
 
     /** The wanted models together, for the settings line that says what is being fetched. */
     val totalBytes: Long get() = wanted().sumOf { it.bytes }
@@ -143,7 +157,14 @@ object AutomixModels {
     fun path(model: Model): String {
         val file = fileFor(model) ?: throw FileNotFoundException("AutomixModels.install was never called")
         if (isPresent(model)) return file.absolutePath
-        request(if (model in KARAOKE) KARAOKE else AUTOMIX, force = false)
+        request(
+            when (model) {
+                in KARAOKE -> KARAOKE
+                in KARAOKE_MDX -> KARAOKE_MDX
+                else -> AUTOMIX
+            },
+            force = false,
+        )
         throw FileNotFoundException("${model.fileName} has not been downloaded yet")
     }
 
@@ -152,7 +173,7 @@ object AutomixModels {
 
     /** Karaoke switched on: its model now, whatever a recent failure says. */
     fun downloadKaraoke() = request(
-        if (com.music.bitchord.data.settings.AppSettings.karaokeVocalOnly.value) listOf(VOCALS) else KARAOKE,
+        if (com.music.bitchord.data.settings.AppSettings.karaokeVocalOnly.value) KARAOKE_MDX else KARAOKE,
         force = true,
     )
 
@@ -246,7 +267,7 @@ object AutomixModels {
     private fun fetch(model: Model, progress: (Long) -> Unit) {
         val target = fileFor(model) ?: return
         val part = File(target.parentFile, "${model.fileName}.part")
-        val url = RELEASE_URL + model.fileName
+        val url = model.url ?: (RELEASE_URL + model.fileName)
         val request = Request.Builder().url(url).build()
         Log.i(TAG, "Fetching $url")
         Http.client.newCall(request).execute().use { response ->

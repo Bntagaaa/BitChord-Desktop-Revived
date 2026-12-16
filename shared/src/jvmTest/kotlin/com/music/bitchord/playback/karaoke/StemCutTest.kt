@@ -156,4 +156,36 @@ class StemCutTest {
             }
         }
     }
+
+    @Test
+    fun `6144-point MdxFft matches direct DFT on sample frequencies`() {
+        val n = MdxFft.SIZE
+        val re = FloatArray(n) { i -> (0.6 * sin(2 * PI * 440.0 * i / rate) + 0.3 * kotlin.math.cos(2 * PI * 1500.0 * i / rate)).toFloat() }
+        val im = FloatArray(n) { i -> (0.2 * sin(2 * PI * 880.0 * i / rate)).toFloat() }
+        val origRe = re.copyOf()
+        val origIm = im.copyOf()
+
+        MdxFft.transform(re, im, inverse = false)
+
+        for (k in listOf(0, 1, 61, 200, 2047, 2048, 4096, 6143)) {
+            var dftRe = 0.0
+            var dftIm = 0.0
+            for (t in 0 until n) {
+                val angle = -2.0 * PI * k * t / n
+                val c = kotlin.math.cos(angle)
+                val s = kotlin.math.sin(angle)
+                dftRe += origRe[t] * c - origIm[t] * s
+                dftIm += origRe[t] * s + origIm[t] * c
+            }
+            assertEquals(dftRe.toFloat(), re[k], 1e-1f)
+            assertEquals(dftIm.toFloat(), im[k], 1e-1f)
+        }
+
+        // Verify inverse round-trip
+        MdxFft.transform(re, im, inverse = true)
+        for (i in 0 until n step 257) {
+            assertEquals(origRe[i], re[i], 1e-4f)
+            assertEquals(origIm[i], im[i], 1e-4f)
+        }
+    }
 }

@@ -915,7 +915,7 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = SfIcons.MusicMicrophone,
                         title = "Vocal-only mode (faster)",
-                        subtitle = "Uses the lighter 9 MB vocal model instead of 4-stem separation",
+                        subtitle = "Uses UVR-MDX-NET vocal model (faster & cleaner vocals, no drums/bass split)",
                         trailing = { IosSwitch(checked = vocalOnly, onCheckedChange = AppSettings::setKaraokeVocalOnly) },
                         onClick = { AppSettings.setKaraokeVocalOnly(!vocalOnly) },
                     )
