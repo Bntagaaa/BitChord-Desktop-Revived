@@ -5916,6 +5916,8 @@ internal fun BitChordDesktopApp(
                             // the button.
                             onToggleSubscription = if (youtubeSignedIn) ::toggleSubscription else null,
                             onBackdropColor = { artistBackdropColor = it },
+                            onBack = ::goBack,
+                            canGoBack = navHistory.isNotEmpty(),
                             contentPadding = contentPadding,
                         )
                         openedCollection?.loading == true -> DesktopPageScaffold(contentPadding) {
@@ -8245,6 +8247,8 @@ private fun DesktopArtistPage(
     /** Null for a guest: a channel subscription is the account's. */
     onToggleSubscription: ((SubscriptionState) -> Unit)?,
     onBackdropColor: ((Color) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    canGoBack: Boolean = false,
     contentPadding: PaddingValues,
 ) {
     // Use Continued's artist metadata and caching; keep Revived's UI and behaviour.
@@ -8353,6 +8357,19 @@ private fun DesktopArtistPage(
                 val circular = shouldUseCircularArtistFallback(appleArt)
                 val artistBio = appleArt?.bio?.takeIf(String::isNotBlank) ?: artist.description?.takeIf(String::isNotBlank)
                 var showingArtistInfo by remember(artistKey) { mutableStateOf(false) }
+                var artistMenuExpanded by remember(artistKey) { mutableStateOf(false) }
+                val artistShareUrl = appleArt?.pageUrl
+                    ?: artistBrowseId?.takeIf(String::isNotBlank)?.let { "https://music.youtube.com/channel/$it" }
+                val artistBackdrop = rememberLayerBackdrop {
+                    drawRect(artistBackground)
+                    drawContent()
+                }
+                val isArtistScrolled by remember(artistListState) {
+                    derivedStateOf {
+                        artistListState.firstVisibleItemIndex > 0 ||
+                            artistListState.firstVisibleItemScrollOffset > 8
+                    }
+                }
 
                 MaterialTheme(colorScheme = artistScheme) {
                     CompositionLocalProvider(LocalContentColor provides artistForeground) {
@@ -8361,7 +8378,7 @@ private fun DesktopArtistPage(
                             val viewportHeight = maxHeight
                             LazyColumn(
                                 state = artistListState,
-                                modifier = Modifier.fillMaxSize().desktopTopScrollFade(artistListState),
+                                modifier = Modifier.fillMaxSize().layerBackdrop(artistBackdrop),
                                 contentPadding = pagePadding(bottom = 32.dp),
                             ) {
                                 item(key = "artist-header") {
@@ -8472,6 +8489,61 @@ private fun DesktopArtistPage(
                                     }
                                 }
                             }
+                            CompositionLocalProvider(LocalDesktopBackdrop provides artistBackdrop) {
+                                DesktopAlbumAppleTopBar(
+                                    canGoBack = canGoBack,
+                                    onBack = onBack,
+                                    onShare = artistShareUrl?.let { url ->
+                                        {
+                                            DesktopExternalLinks.copy(url)
+                                            DesktopTrackLog.log("copied a link to '$name'")
+                                        }
+                                    },
+                                    moreOpen = artistMenuExpanded,
+                                    onOpenMore = { artistMenuExpanded = true },
+                                    moreMenu = {
+                                        DesktopDropdownMenu(
+                                            expanded = artistMenuExpanded,
+                                            onDismissRequest = { artistMenuExpanded = false },
+                                        ) {
+                                            DesktopDropdownMenuItem(
+                                                text = { Text(DesktopStrings["play", "Play"]) },
+                                                onClick = { artistMenuExpanded = false; if (top.isNotEmpty()) onPlaySongs(top, 0) },
+                                            )
+                                            DesktopDropdownMenuItem(
+                                                text = { Text(DesktopStrings["shuffle", "Shuffle"]) },
+                                                onClick = { artistMenuExpanded = false; if (top.isNotEmpty()) onShuffle(top) },
+                                            )
+                                            if (toggleSubscription != null) {
+                                                DesktopDropdownMenuItem(
+                                                    text = { Text(if (subscription?.subscribed == true) "Unsubscribe" else "Subscribe") },
+                                                    onClick = { artistMenuExpanded = false; toggleSubscription() },
+                                                )
+                                            }
+                                            if (artistShareUrl != null) {
+                                                DesktopDropdownMenuItem(
+                                                    text = { Text("Copy artist link") },
+                                                    onClick = {
+                                                        artistMenuExpanded = false
+                                                        DesktopExternalLinks.copy(artistShareUrl)
+                                                        DesktopTrackLog.log("copied a link to '$name'")
+                                                    },
+                                                )
+                                            }
+                                            if (artistBio != null) {
+                                                DesktopDropdownMenuItem(
+                                                    text = { Text("Artist info") },
+                                                    onClick = { artistMenuExpanded = false; showingArtistInfo = true },
+                                                )
+                                            }
+                                        }
+                                    },
+                                    showSearch = false,
+                                    scrolled = isArtistScrolled,
+                                    backdropColor = artistBackground,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                )
+                            }
                             if (showingArtistInfo && artistBio != null) {
                                 DesktopDialogFrame(
                                     onDismiss = { showingArtistInfo = false },
@@ -8576,9 +8648,6 @@ private fun DesktopArtistBanner(
     var videoSize by remember(motionUrl) { mutableStateOf<Size?>(null) }
     val videoAspect = videoSize?.let { if (it.height > 0f) it.width / it.height else null }
     val letterboxFeather = !circular && shouldUseLetterboxFeatherMotion(appleArt, videoAspect)
-    val shareUrl = appleArt?.pageUrl
-        ?: browseId?.takeIf(String::isNotBlank)?.let { "https://music.youtube.com/channel/$it" }
-    var menuExpanded by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxWidth().height(heroHeight).background(background).clipToBounds()) {
         if (circular) {
@@ -8737,84 +8806,6 @@ private fun DesktopArtistBanner(
                     .graphicsLayer { alpha = (collapseProgress * 0.78f).coerceIn(0f, 0.78f) }
                     .background(background),
             )
-        }
-
-        // Top-right floating Share & More controls (Apple Music parity), offset below Windows caption buttons.
-        val integratedTopOffset = if (LocalDesktopWindowActions.current != null && DesktopPlatform.isWindows) {
-            DesktopWindowsCaptionMetrics.INTEGRATED_TITLE_BAR_HEIGHT + 10.dp
-        } else {
-            14.dp
-        }
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = integratedTopOffset, end = 16.dp)
-                .graphicsLayer { alpha = (1f - collapseProgress * 0.45f).coerceIn(0.4f, 1f) },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (shareUrl != null) {
-                DesktopArtistHeroAction(
-                    icon = DesktopIcons.Actions.Share,
-                    contentDescription = "Share $name",
-                    size = 32.dp,
-                    iconSize = 16.dp,
-                    onClick = {
-                        DesktopExternalLinks.copy(shareUrl)
-                        DesktopTrackLog.log("copied a link to '$name'")
-                    },
-                )
-            }
-            Box {
-                DesktopArtistHeroAction(
-                    contentDescription = "More options for $name",
-                    size = 32.dp,
-                    onClick = { menuExpanded = true },
-                ) {
-                    Image(
-                        painter = painterResource(Res.drawable.artist_hero_more),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(Color.White),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                DesktopDropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DesktopDropdownMenuItem(
-                        text = { Text(DesktopStrings["play", "Play"]) },
-                        onClick = { menuExpanded = false; onPlay() },
-                    )
-                    DesktopDropdownMenuItem(
-                        text = { Text(DesktopStrings["shuffle", "Shuffle"]) },
-                        onClick = { menuExpanded = false; onShuffle() },
-                    )
-                    if (onToggleSubscription != null) {
-                        DesktopDropdownMenuItem(
-                            text = { Text(if (subscribed) "Unsubscribe" else "Subscribe") },
-                            onClick = { menuExpanded = false; onToggleSubscription() },
-                        )
-                    }
-                    if (shareUrl != null) {
-                        DesktopDropdownMenuItem(
-                            text = { Text("Copy artist link") },
-                            onClick = {
-                                menuExpanded = false
-                                DesktopExternalLinks.copy(shareUrl)
-                                DesktopTrackLog.log("copied a link to '$name'")
-                            },
-                        )
-                    }
-                    if (onShowInfo != null) {
-                        DesktopDropdownMenuItem(
-                            text = { Text("Artist info") },
-                            onClick = { menuExpanded = false; onShowInfo() },
-                        )
-                    }
-                }
-            }
         }
 
         // Bottom-center identity (circular avatar if no motion, wordmark/title, and action buttons)
@@ -10128,6 +10119,7 @@ private fun DesktopCollectionPage(
             onDismiss = { moreOpen = false },
         )
     }
+    val useAppleTopBar = isAlbum || isPlaylist
     val pageBackdropColor = DesktopBackground
     val albumBackdrop = rememberLayerBackdrop {
         drawRect(pageBackdropColor)
@@ -10138,9 +10130,9 @@ private fun DesktopCollectionPage(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .then(if (isAlbum) Modifier.layerBackdrop(albumBackdrop) else Modifier),
+                    .then(if (useAppleTopBar) Modifier.layerBackdrop(albumBackdrop) else Modifier),
             ) {
-                if (linuxHeaderActive && !isAlbum) {
+                if (linuxHeaderActive && !useAppleTopBar) {
                     Spacer(Modifier.height(linuxImmersive.titleBarHeight))
                 }
                 LazyColumn(
@@ -10148,11 +10140,11 @@ private fun DesktopCollectionPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .then(if (isAlbum) Modifier else Modifier.desktopTopScrollFade(collectionListState)),
+                        .then(if (useAppleTopBar) Modifier else Modifier.desktopTopScrollFade(collectionListState)),
                     contentPadding = pagePadding(
                         start = DesktopPageGutter,
                         top = when {
-                            isAlbum -> albumTopBarHeight + 8.dp
+                            useAppleTopBar -> albumTopBarHeight + 8.dp
                             linuxHeaderActive -> 4.dp
                             else -> DesktopPageGutter
                         },
@@ -10338,7 +10330,7 @@ private fun DesktopCollectionPage(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val buttonSize = if (compactCollectionHeader) 34.dp else 50.dp
-                            if (isAlbum) {
+                            if (useAppleTopBar) {
                                 val savedToLibrary = libraryState?.saved == true
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -10528,7 +10520,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
-            if (!isAlbum && searching) {
+            if (!useAppleTopBar && searching) {
                 item(key = "collection-search") {
                     DesktopSearchField(
                         query = listQuery,
@@ -10625,7 +10617,7 @@ private fun DesktopCollectionPage(
             }
             }
             }
-            if (isAlbum) {
+            if (useAppleTopBar) {
                 val isAlbumScrolled by remember(collectionListState) {
                     derivedStateOf {
                         collectionListState.firstVisibleItemIndex > 0 ||
@@ -10642,6 +10634,12 @@ private fun DesktopCollectionPage(
                         moreOpen = moreOpen,
                         onOpenMore = { moreOpen = true },
                         moreMenu = albumMoreMenu,
+                        showSearch = true,
+                        searchPlaceholder = if (isPlaylist) {
+                            DesktopStrings["find_in_playlist", "Find in Playlist"]
+                        } else {
+                            DesktopStrings["find_in_album", "Find in Album"]
+                        },
                         scrolled = isAlbumScrolled,
                         backdropColor = pageBackdropColor,
                         modifier = Modifier.align(Alignment.TopCenter),
@@ -10654,14 +10652,16 @@ private fun DesktopCollectionPage(
 
 @Composable
 private fun DesktopAlbumAppleTopBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
     canGoBack: Boolean,
     onBack: (() -> Unit)?,
     onShare: (() -> Unit)?,
     moreOpen: Boolean,
     onOpenMore: () -> Unit,
     moreMenu: @Composable () -> Unit,
+    showSearch: Boolean = true,
+    searchPlaceholder: String = DesktopStrings["find_in_album", "Find in Album"],
     scrolled: Boolean = false,
     backdropColor: Color = DesktopBackground,
     modifier: Modifier = Modifier,
@@ -10687,8 +10687,8 @@ private fun DesktopAlbumAppleTopBar(
     }
     val buttonShadow: () -> BackdropShadow? = {
         BackdropShadow.Default.copy(
-            radius = 16.dp,
-            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.12f),
+            radius = 12.dp,
+            color = Color.Black.copy(alpha = if (isDark) 0.22f else 0.08f),
         )
     }
     val scrollBlurAlpha by animateFloatAsState(
@@ -10842,79 +10842,81 @@ private fun DesktopAlbumAppleTopBar(
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .widthIn(min = 190.dp, max = 230.dp)
-                        .desktopLiquidGlass(
-                            shape = pillShape,
-                            area = DesktopBlurArea.APP_CHROME,
-                            blurRadiusDp = 8f,
-                            surfaceOpacity = buttonSurfaceOpacity,
-                            lensMaxDp = 48f,
-                            useLens = true,
-                            chromaticAberration = true,
-                            backdropScrim = buttonBackdropScrim,
-                            highlight = buttonHighlight,
-                            shadow = buttonShadow,
-                        )
-                        .border(0.5.dp, glassEdgeColor, pillShape)
-                        .padding(horizontal = 12.dp)
-                        .registerTitleBarInteractive("album_top_search"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.album_search),
-                        contentDescription = null,
-                        tint = glassContentTint.copy(alpha = 0.82f),
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart,
+                if (showSearch) {
+                    Row(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .widthIn(min = 190.dp, max = 230.dp)
+                            .desktopLiquidGlass(
+                                shape = pillShape,
+                                area = DesktopBlurArea.APP_CHROME,
+                                blurRadiusDp = 8f,
+                                surfaceOpacity = buttonSurfaceOpacity,
+                                lensMaxDp = 48f,
+                                useLens = true,
+                                chromaticAberration = true,
+                                backdropScrim = buttonBackdropScrim,
+                                highlight = buttonHighlight,
+                                shadow = buttonShadow,
+                            )
+                            .border(0.5.dp, glassEdgeColor, pillShape)
+                            .padding(horizontal = 12.dp)
+                            .registerTitleBarInteractive("album_top_search"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = DesktopStrings["find_in_album", "Find in Album"],
-                                color = glassContentTint.copy(alpha = 0.55f),
-                                style = MaterialTheme.typography.bodyMedium.copy(
+                        Icon(
+                            painter = painterResource(Res.drawable.album_search),
+                            contentDescription = null,
+                            tint = glassContentTint.copy(alpha = 0.82f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = searchPlaceholder,
+                                    color = glassContentTint.copy(alpha = 0.55f),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = glassContentTint,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Medium,
+                                    fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
                                 ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                cursorBrush = SolidColor(DesktopAccent),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = glassContentTint,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
-                            ),
-                            cursorBrush = SolidColor(DesktopAccent),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (query.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(glassContentTint.copy(alpha = 0.16f))
-                                .clickable { onQueryChange("") },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.album_close),
-                                contentDescription = DesktopStrings["close_search", "Close search"],
-                                tint = glassContentTint,
-                                modifier = Modifier.size(8.dp),
-                            )
+                        if (query.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(glassContentTint.copy(alpha = 0.16f))
+                                    .clickable { onQueryChange("") },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.album_close),
+                                    contentDescription = DesktopStrings["close_search", "Close search"],
+                                    tint = glassContentTint,
+                                    modifier = Modifier.size(8.dp),
+                                )
+                            }
                         }
                     }
                 }
