@@ -10,6 +10,7 @@ import com.music.bitchord.playback.smart.AutomixModels
 import com.music.bitchord.playback.smart.LocalAudioSource
 import com.music.bitchord.playback.smart.MelSpectrogram
 import com.music.bitchord.playback.karaoke.TrackMasks.Result
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,14 +35,13 @@ class KaraokeMasks(context: Context) {
     private val resolver = context.applicationContext.contentResolver
     private val separator = StemSeparator(
         modelPath = { AutomixModels.path(AutomixModels.STEMS) },
-        // Two threads: on a Galaxy S25 one ran a segment at 1.8x real time, two at 3x, and
-        // four were no faster than two.
-        threads = 2,
+        threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
     )
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var order: List<Pair<String, TrackMasks>> = emptyList()
     private var job: Job? = null
+    private val lastPartialPrefix = HashMap<Pair<String, Int>, Long>()
 
     /** True while the stem model is still downloading. */
     @Volatile var awaitingModel = false
@@ -50,6 +50,10 @@ class KaraokeMasks(context: Context) {
     /** Masks for [current] and [next], current worked first; any other track's are let go. */
     @Synchronized
     fun follow(current: Item?, next: Item?): Pair<TrackMasks?, TrackMasks?> {
+        if (runCatching { AutomixModels.path(AutomixModels.STEMS) }.isFailure) {
+            awaitingModel = true
+            AutomixModels.downloadKaraoke()
+        }
         val held = order.toMap()
         order = listOfNotNull(current, next).distinctBy { it.id }.map { item ->
             item.id to (held[item.id] ?: TrackMasks { index -> window(item, index) })
@@ -71,15 +75,19 @@ class KaraokeMasks(context: Context) {
         job?.cancel()
         job = null
         order = emptyList()
+        lastPartialPrefix.clear()
         // On the same single thread, so after any segment still running.
         scope.launch { separator.close() }
     }
 
-    private fun window(item: Item, index: Int): Result {
+    private fun window(item: Item, index: Int): Result = try {
         val start = index * TrackMasks.STEP_SECONDS
         if (item.durationSeconds > 0 && start >= item.durationSeconds) return Result.PastEnd
         if (runCatching { AutomixModels.path(AutomixModels.STEMS) }.isFailure) {
-            // path() has already asked for the download; this makes sure a recent failure doesn't hold it back.
+            if (AutomixModels.state.value is AutomixModels.State.Failed) {
+                awaitingModel = false
+                return Result.Failed
+            }
             awaitingModel = true
             AutomixModels.downloadKaraoke()
             return Result.NotYet
@@ -98,32 +106,39 @@ class KaraokeMasks(context: Context) {
         Log.i(TAG, "TEMP-TIMING decode ${decodedAt - began} ms, resample ${System.currentTimeMillis() - decodedAt} ms at ${pcm.sampleRate}")
         val wanted = ((minOf(end, item.durationSeconds.takeIf { it > 0 } ?: end) - realStart) *
             TrackMasks.MODEL_RATE).toInt()
-        // Short of what was asked for with more still to download: the rest isn't on disk yet.
-        if (!copy.complete && left.size < wanted * 0.98) return Result.NotYet
+        // Short of what was asked for with more still to download: wait only while bytes are still arriving.
+        if (!copy.complete && left.size < (wanted * 0.90).toInt()) {
+            val prefixKey = item.id to index
+            val prev = lastPartialPrefix.put(prefixKey, copy.cachedPrefix)
+            if (prev == null || copy.cachedPrefix > prev) return Result.NotYet
+        }
         val samples = minOf(left.size, StemSeparator.SEGMENT_SAMPLES)
         if (samples == 0) return if (index > 0) Result.PastEnd else Result.Failed
         val result = separator.separate(left.copyOf(samples), right.copyOf(samples))
             ?: return Result.Failed.also { Log.w(TAG, "No stems for ${item.id} window $index") }
-        // The first full window decides whether this phone can keep up (KaraokeDevice): each
-        // takes the playhead TrackMasks.STEP_SECONDS further, and costs its decode as well as
-        // the model. One that can't loses the model, and the service turns Karaoke off.
-        if (samples >= StemSeparator.SEGMENT_SAMPLES * 0.9 &&
-            KaraokeDevice.record(TrackMasks.STEP_SECONDS, System.currentTimeMillis() - began) ==
-            KaraokeDevice.Verdict.TooSlow
-        ) {
-            AutomixModels.deleteKaraoke()
-            return Result.Failed
+        if (samples >= StemSeparator.SEGMENT_SAMPLES * 0.9) {
+            KaraokeDevice.record(TrackMasks.STEP_SECONDS, System.currentTimeMillis() - began)
         }
-        return Result.Ready(TrackMasks.Window(realStart, result.stems))
+        Result.Ready(TrackMasks.Window(realStart, result.stems))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Log.w(TAG, "Karaoke window $index failed for ${item.id}", t)
+        Result.Failed
     }
 
-    private class Copy(val complete: Boolean, val open: () -> MediaDataSource?)
+    private class Copy(val complete: Boolean, val cachedPrefix: Long, val open: () -> MediaDataSource?)
 
     private fun copyOf(uri: Uri): Copy? {
-        if (LocalAudioSource.isLocal(uri)) return Copy(complete = true) { LocalAudioSource.open(resolver, uri) }
+        if (LocalAudioSource.isLocal(uri)) return Copy(complete = true, cachedPrefix = Long.MAX_VALUE) {
+            LocalAudioSource.open(resolver, uri)
+        }
         val key = AudioCache.cacheKeyOf(uri)
-        val rendition = AudioCache.renditionsOf(uri).firstOrNull { it.key == key } ?: return null
-        return Copy(rendition.isComplete) { AudioCache.renditionDataSource(uri, rendition) }
+        val rendition = AudioCache.renditionForKey(key)
+            ?: AudioCache.renditionsOf(uri).firstOrNull { it.key == key }
+            ?: AudioCache.renditionsOf(uri).firstOrNull { it.isComplete }
+            ?: return null
+        return Copy(rendition.isComplete, rendition.cachedPrefix) { AudioCache.renditionDataSource(uri, rendition) }
     }
 
     companion object {

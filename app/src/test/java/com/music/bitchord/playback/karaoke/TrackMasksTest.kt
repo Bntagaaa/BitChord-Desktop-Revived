@@ -87,4 +87,24 @@ class TrackMasksTest {
         // Sink bin 1000 at 48 kHz is model bin round(1000 * 48000 / 44100) = 1088.
         assertEquals(1088 % 200 / 255f, into[1000], 1e-6f)
     }
+
+    @Test
+    fun `falls back to current playhead window when ahead overshoots lastIndex`() {
+        val masks = TrackMasks { index ->
+            if (index <= 2) TrackMasks.Result.Ready(window(index)) else TrackMasks.Result.PastEnd
+        }
+        // Compute window 0, then seek near the end so computeSeconds + wantedSeconds overshoots past index 2.
+        masks.step()
+        masks.playheadAt(18.0)
+        // Step through until PastEnd sets lastIndex = 2, then ensure window 2 is still computed.
+        repeat(5) { masks.step() }
+        assertTrue(masks.ready)
+        assertEquals(3, answer(masks, 18.0))
+    }
+
+    @Test
+    fun `KaraokeDevice never marks slow timings as TooSlow`() {
+        assertEquals(KaraokeDevice.Verdict.Capable, KaraokeDevice.record(7.3, 60_000L))
+        assertFalse(KaraokeDevice.unsupported.value)
+    }
 }

@@ -99,8 +99,12 @@ class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSourc
      * sink already past what is done, the three from where it will be once one more is.
      */
     private fun neededIndices(): IntRange {
-        val ahead = if (windowFor(wantedSeconds) != null) 0.0 else computeSeconds
+        val ahead = if (windowFor(wantedSeconds) != null) 0.0 else minOf(computeSeconds, STEP_SECONDS * 2.0)
         val first = indexAt(wantedSeconds + ahead)
+        if (first > lastIndex) {
+            val current = indexAt(wantedSeconds)
+            return current..minOf(current + 2, lastIndex)
+        }
         return first..first + 2
     }
 

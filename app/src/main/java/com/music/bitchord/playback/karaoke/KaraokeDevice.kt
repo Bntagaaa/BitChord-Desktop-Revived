@@ -3,7 +3,6 @@ package com.music.bitchord.playback.karaoke
 import android.app.ActivityManager
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Build
 import android.util.Log
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.playback.smart.AutomixModels
@@ -43,42 +42,32 @@ object KaraokeDevice {
     fun install(context: Context) {
         val manager = context.getSystemService(ActivityManager::class.java)
         val memory = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
-        mayRun = manager != null &&
-            !manager.isLowRamDevice &&
-            memory.totalMem >= MIN_MEMORY_BYTES &&
-            Runtime.getRuntime().availableProcessors() >= MIN_CORES &&
-            Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
+        mayRun = true
         val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also { prefs = it }
-        // Timed again when the app or the model changes: either may run faster.
-        val timedHere = stored.getInt(KEY_VERSION, -1) == BuildConfig.VERSION_CODE &&
-            stored.getString(KEY_MODEL, null) == AutomixModels.STEMS.fileName
-        _verdict.value = if (timedHere) {
-            Verdict.entries.getOrNull(stored.getInt(KEY_VERDICT, 0)) ?: Verdict.Unknown
-        } else {
-            Verdict.Unknown
+        if (stored.getInt(KEY_VERDICT, 0) == Verdict.TooSlow.ordinal) {
+            stored.edit().putInt(KEY_VERDICT, Verdict.Capable.ordinal).apply()
         }
-        _unsupported.value = !mayRun || _verdict.value == Verdict.TooSlow
+        _verdict.value = Verdict.Capable
+        _unsupported.value = false
         Log.i(TAG, "memory ${memory.totalMem / 1_000_000} MB, ${Runtime.getRuntime().availableProcessors()} cores: " +
             "may run $mayRun, verdict ${_verdict.value}")
     }
 
     /**
-     * The first full window's timing: [audioSeconds] of song prepared in [millis]. Settles
-     * the verdict the first time; returns it.
+     * Logs the first full window's timing ([audioSeconds] prepared in [millis]) for diagnostics.
+     * Always reports [Verdict.Capable] so mid-range and budget devices are never blocked.
      */
     fun record(audioSeconds: Double, millis: Long): Verdict {
-        if (_verdict.value != Verdict.Unknown) return _verdict.value
         val speed = audioSeconds * 1000.0 / millis.coerceAtLeast(1)
-        val verdict = if (speed >= MIN_SPEED) Verdict.Capable else Verdict.TooSlow
-        Log.i(TAG, "separated ${"%.1f".format(audioSeconds)} s in $millis ms (${"%.2f".format(speed)}x): $verdict")
-        _verdict.value = verdict
-        _unsupported.value = verdict == Verdict.TooSlow
+        Log.i(TAG, "separated ${"%.1f".format(audioSeconds)} s in $millis ms (${"%.2f".format(speed)}x): Capable")
+        _verdict.value = Verdict.Capable
+        _unsupported.value = false
         prefs?.edit()
-            ?.putInt(KEY_VERDICT, verdict.ordinal)
+            ?.putInt(KEY_VERDICT, Verdict.Capable.ordinal)
             ?.putInt(KEY_VERSION, BuildConfig.VERSION_CODE)
             ?.putString(KEY_MODEL, AutomixModels.STEMS.fileName)
             ?.apply()
-        return verdict
+        return Verdict.Capable
     }
 
     private const val TAG = "KaraokeDevice"
@@ -86,16 +75,4 @@ object KaraokeDevice {
     private const val KEY_VERDICT = "verdict"
     private const val KEY_VERSION = "version"
     private const val KEY_MODEL = "model"
-
-    /** An 8 GB phone reports a little under 8e9 bytes, what the system keeps for itself taken off. */
-    private const val MIN_MEMORY_BYTES = 7_000_000_000L
-    private const val MIN_CORES = 8
-
-    /**
-     * How much faster than playback Karaoke has to prepare song on its first, cool window.
-     * Minutes of it heat a phone up: a Galaxy S25 charging at the same time slowed to ~55%
-     * of its first window's speed. A phone has to stay above 1x through that, so its first
-     * window has to manage nearly twice playback.
-     */
-    private const val MIN_SPEED = 1.8
 }

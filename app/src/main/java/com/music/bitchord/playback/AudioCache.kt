@@ -2198,6 +2198,10 @@ object AudioCache {
     /** The cache key [uri] itself resolves to right now — the rendition the player is using. */
     fun cacheKeyOf(uri: Uri): String = keyFactory.buildCacheKey(DataSpec(uri))
 
+    /** Direct lookup for a single cache [key], bypassing the memoized key list. */
+    fun renditionForKey(key: String): Rendition? =
+        if (!::cache.isInitialized) null else renditionFor(key)
+
     private fun renditionFor(key: String): Rendition? {
         val contentLength =
             ContentMetadata.getContentLength(cache.getContentMetadata(key)).coerceAtLeast(0L)
