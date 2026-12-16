@@ -291,6 +291,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bitchord.desktopapp.generated.resources.Res
 import bitchord.desktopapp.generated.resources.album_back
+import bitchord.desktopapp.generated.resources.album_checkmark
 import bitchord.desktopapp.generated.resources.album_close
 import bitchord.desktopapp.generated.resources.album_more
 import bitchord.desktopapp.generated.resources.album_play_fill
@@ -323,6 +324,7 @@ import bitchord.desktopapp.generated.resources.sidebar_nav_local_music
 import bitchord.desktopapp.generated.resources.sidebar_nav_new
 import bitchord.desktopapp.generated.resources.sidebar_nav_radio
 import bitchord.desktopapp.generated.resources.sidebar_nav_search
+import bitchord.desktopapp.generated.resources.sidebar_toggle
 import com.music.bitchord.sharedui.resources.Res as SharedUiRes
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ArtistPage
@@ -2547,7 +2549,8 @@ internal fun BitChordDesktopApp(
     }
     /** Opens an artist's page, from a card, a search row or the player's credit. */
     fun openArtist(browseId: String, name: String) {
-        val target = DesktopArtistTarget(browseId, name)
+        val channelId = browseId.removePrefix("MPLA")
+        val target = DesktopArtistTarget(channelId, name)
         if (openedArtist == target && artistState is UiState.Success) return
         openedCollection = null
         openedBrowse = null
@@ -7056,7 +7059,12 @@ private fun DesktopSidebar(
                         onClick = onToggleCollapse,
                         modifier = Modifier.size(28.dp).registerTitleBarInteractive("sidebar_toggle_expanded"),
                     ) {
-                        Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
+                        Icon(
+                            painter = painterResource(Res.drawable.sidebar_toggle),
+                            contentDescription = "Collapse sidebar",
+                            tint = DesktopSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -7095,7 +7103,12 @@ private fun DesktopSidebar(
                         onClick = onToggleCollapse,
                         modifier = Modifier.size(28.dp).registerTitleBarInteractive("sidebar_toggle_expanded"),
                     ) {
-                        Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
+                        Icon(
+                            painter = painterResource(Res.drawable.sidebar_toggle),
+                            contentDescription = "Collapse sidebar",
+                            tint = DesktopSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
                 if (linuxImmersive.active) Spacer(Modifier.height(8.dp))
@@ -10479,8 +10492,14 @@ private fun DesktopCollectionPage(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
-                                                painter = painterResource(Res.drawable.album_plus),
-                                                contentDescription = DesktopStrings["save_to_library", "Save to library"],
+                                                painter = painterResource(
+                                                    if (savedToLibrary) Res.drawable.album_checkmark else Res.drawable.album_plus,
+                                                ),
+                                                contentDescription = if (savedToLibrary) {
+                                                    DesktopStrings["remove_from_library", "Remove from library"]
+                                                } else {
+                                                    DesktopStrings["save_to_library", "Save to library"]
+                                                },
                                                 tint = if (savedToLibrary) DesktopAccent else DesktopForeground,
                                                 modifier = Modifier.size(17.dp),
                                             )
