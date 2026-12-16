@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 import java.time.Instant
@@ -271,55 +270,95 @@ internal fun DesktopDriveBackupPage(
     }
 
     if (showDisconnectConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDisconnectConfirm = false },
-            title = { Text("Disconnect Google Drive?") },
-            text = { Text("This PC will stop syncing and remove downloaded peer Replay data. Backups stored in your Google Drive will not be deleted.") },
-            confirmButton = {
-                Button(onClick = {
-                    showDisconnectConfirm = false
-                    DesktopDriveBackup.disconnect()
-                }) { Text("Disconnect") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDisconnectConfirm = false }) { Text("Cancel") }
-            },
-        )
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { showDisconnectConfirm = false },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    "Disconnect Google Drive?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "This PC will stop syncing and remove downloaded peer Replay data. Backups stored in your Google Drive will not be deleted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopForeground.copy(alpha = 0.78f),
+                )
+                Spacer(Modifier.height(16.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "Disconnect",
+                    dismissLabel = DesktopStrings["cancel", "Cancel"],
+                    destructive = true,
+                    onConfirm = {
+                        showDisconnectConfirm = false
+                        DesktopDriveBackup.disconnect()
+                    },
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
 
     if (showRenameDialog) {
         var name by remember(settings.identity.deviceName) {
             mutableStateOf(settings.identity.deviceName.ifBlank { DesktopDriveBackup.deviceName() })
         }
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            title = { Text("Rename device") },
-            text = {
-                OutlinedTextField(
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { showRenameDialog = false },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    "Rename device",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(14.dp))
+                DesktopDialogField(
                     value = name,
                     onValueChange = { name = it.take(60) },
-                    singleLine = true,
-                    label = { Text("Device name") },
+                    placeholder = "Device name",
+                    horizontalPadding = 0.dp,
+                    onSubmit = {
+                        if (name.isNotBlank()) {
+                            DesktopDriveBackup.rename(name)
+                            showRenameDialog = false
+                        }
+                    },
                 )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    DesktopDriveBackup.rename(name)
-                    showRenameDialog = false
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
-            },
-        )
+                Spacer(Modifier.height(16.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "Save",
+                    confirmEnabled = name.isNotBlank(),
+                    dismissLabel = DesktopStrings["cancel", "Cancel"],
+                    onConfirm = {
+                        DesktopDriveBackup.rename(name)
+                        showRenameDialog = false
+                    },
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
 
     if (showFrequencyDialog) {
-        AlertDialog(
-            onDismissRequest = { showFrequencyDialog = false },
-            title = { Text("Auto backup") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { showFrequencyDialog = false },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    "Auto backup",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DesktopBackupFrequency.entries.forEach { freq ->
                         DesktopSettingsRow(
                             freq.label,
@@ -331,30 +370,47 @@ internal fun DesktopDriveBackupPage(
                         )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFrequencyDialog = false }) { Text("Close") }
-            },
-        )
+                Spacer(Modifier.height(12.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "Close",
+                    dismissLabel = null,
+                    onConfirm = requestDismiss,
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
 
     pendingRestore?.let { device ->
-        AlertDialog(
-            onDismissRequest = { pendingRestore = null },
-            title = { Text("Restore as ${device.name.ifBlank { "this device" }}?") },
-            text = {
-                Text("This replaces your settings and listening history on this PC with the backup from ${device.name}.")
-            },
-            confirmButton = {
-                Button(onClick = {
-                    pendingRestore = null
-                    DesktopDriveBackup.restoreAs(device)
-                }) { Text("Restore") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
-            },
-        )
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { pendingRestore = null },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    "Restore as ${device.name.ifBlank { "this device" }}?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "This replaces your settings and listening history on this PC with the backup from ${device.name}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopForeground.copy(alpha = 0.78f),
+                )
+                Spacer(Modifier.height(16.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "Restore",
+                    dismissLabel = DesktopStrings["cancel", "Cancel"],
+                    onConfirm = {
+                        pendingRestore = null
+                        DesktopDriveBackup.restoreAs(device)
+                    },
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
 }
 
@@ -435,48 +491,73 @@ internal fun DesktopDriveDevicesPage(
     }
 
     pendingRestore?.let { device ->
-        AlertDialog(
-            onDismissRequest = { pendingRestore = null },
-            title = { Text("Restore as ${device.name.ifBlank { "this device" }}?") },
-            text = {
-                Text("This replaces your settings and listening history on this PC with the backup from ${device.name}.")
-            },
-            confirmButton = {
-                Button(onClick = {
-                    pendingRestore = null
-                    DesktopDriveBackup.restoreAs(device)
-                }) { Text("Restore") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
-            },
-        )
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { pendingRestore = null },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    "Restore as ${device.name.ifBlank { "this device" }}?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "This replaces your settings and listening history on this PC with the backup from ${device.name}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopForeground.copy(alpha = 0.78f),
+                )
+                Spacer(Modifier.height(16.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "Restore",
+                    dismissLabel = DesktopStrings["cancel", "Cancel"],
+                    onConfirm = {
+                        pendingRestore = null
+                        DesktopDriveBackup.restoreAs(device)
+                    },
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
 
     pendingRemove?.let { device ->
         val isMine = device.deviceId == settings.identity.deviceId
-        AlertDialog(
-            onDismissRequest = { pendingRemove = null },
-            title = { Text("Remove ${device.name.ifBlank { "device" }} backup?") },
-            text = {
+        DesktopModalPortal {
+            DesktopMinimalGlassDialogFrame(
+                onDismiss = { pendingRemove = null },
+                maxWidth = 368.dp,
+            ) { requestDismiss ->
+                Text(
+                    "Remove ${device.name.ifBlank { "device" }} backup?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopForeground,
+                )
+                Spacer(Modifier.height(6.dp))
                 Text(
                     if (isMine) {
                         "Deletes this PC's backup from Google Drive and turns off auto backup. Local Replay data stays on this PC."
                     } else {
                         "Deletes ${device.name}'s backup from Google Drive and removes its listening from your combined Replay."
                     },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopForeground.copy(alpha = 0.78f),
                 )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    pendingRemove = null
-                    DesktopDriveBackup.remove(device)
-                }) { Text("Remove") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRemove = null }) { Text("Cancel") }
-            },
-        )
+                Spacer(Modifier.height(16.dp))
+                DesktopMinimalGlassDialogButtons(
+                    confirmLabel = "Remove",
+                    dismissLabel = DesktopStrings["cancel", "Cancel"],
+                    destructive = true,
+                    onConfirm = {
+                        pendingRemove = null
+                        DesktopDriveBackup.remove(device)
+                    },
+                    onDismiss = requestDismiss,
+                )
+            }
+        }
     }
 }
 

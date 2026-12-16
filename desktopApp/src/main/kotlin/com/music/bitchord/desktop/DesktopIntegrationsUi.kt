@@ -81,7 +81,7 @@ internal fun DesktopLastfmLoginDialog(onDismiss: () -> Unit) {
         }
     }
 
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 380) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368) {
         DialogHeading(
             title = DesktopStrings["d_sign_in_to_last_fm", "Sign in to Last.fm"],
             message = error ?: "Your password is sent to Last.fm once and never stored.",
@@ -239,7 +239,7 @@ internal fun DesktopListenBrainzTokenDialog(onDismiss: () -> Unit) {
         onDismiss()
     }
 
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 380) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368) {
         DialogHeading(
             title = DesktopStrings["listenbrainz_token", "ListenBrainz token"],
             message = DesktopStrings["d_found_on_your_listenbrainz_profile_under_settings", "Found on your ListenBrainz profile, under Settings."],
@@ -286,7 +286,7 @@ private fun DialogHeading(title: String?, message: String, isError: Boolean = fa
             message,
             modifier = Modifier.padding(top = 6.dp),
             style = MaterialTheme.typography.bodySmall,
-            color = if (isError) DesktopDestructive else DesktopSecondary,
+            color = if (isError) DesktopDestructive else DesktopForeground.copy(alpha = 0.78f),
             textAlign = TextAlign.Start,
         )
     }
@@ -304,41 +304,17 @@ private fun DialogField(
     imeAction: ImeAction = ImeAction.Done,
     onSubmit: () -> Unit = {},
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = panelInset(22.dp))
-            .clip(RoundedCornerShape(11.dp))
-            .background(DesktopForeground.copy(alpha = if (enabled) 0.08f else 0.04f))
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = DesktopSecondary)
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = DesktopForeground),
-                cursorBrush = SolidColor(DesktopAccent),
-                visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(imeAction = imeAction),
-                keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                modifier = modifier.fillMaxWidth(),
-            )
-        }
-        if (value.isNotEmpty() && enabled) {
-            Box(
-                Modifier.size(26.dp).clip(CircleShape).clickable { onValueChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(DesktopIcons.Actions.Close, DesktopStrings["clear", "Clear"], tint = DesktopSecondary, modifier = Modifier.size(16.dp))
-            }
-        }
-    }
+    DesktopDialogField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = placeholder,
+        modifier = modifier,
+        horizontalPadding = panelInset(22.dp),
+        enabled = enabled,
+        isPassword = isPassword,
+        imeAction = imeAction,
+        onSubmit = onSubmit,
+    )
 }
 
 @Composable
@@ -349,26 +325,13 @@ private fun DialogActions(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = panelInset(16.dp), vertical = 12.dp),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (busy) {
-            CircularProgressIndicator(
-                color = DesktopAccent,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(16.dp).padding(end = 0.dp),
-            )
-            Spacer(Modifier.size(12.dp))
-        }
-        TextButton(onClick = onDismiss, enabled = !busy) {
-            Text(DesktopStrings["cancel", "Cancel"], color = DesktopSecondary)
-        }
-        TextButton(onClick = onConfirm, enabled = confirmEnabled) {
-            Text(confirm, color = if (confirmEnabled) DesktopAccent else DesktopSecondary)
-        }
-    }
+    DesktopDialogButtons(
+        busy = busy,
+        confirmLabel = confirm,
+        confirmEnabled = confirmEnabled,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
 }
 
 
@@ -447,7 +410,7 @@ internal fun DesktopTextValueDialog(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 400, popup = true) {
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 368, popup = true) {
         DialogHeading(title = title, message = message)
         DialogField(
             value = value,

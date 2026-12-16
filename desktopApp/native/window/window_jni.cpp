@@ -5,9 +5,12 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <audioclient.h>
-#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <propvarutil.h>
+#ifdef __MINGW32__
+#include <initguid.h>
+#endif
+#include <functiondiscoverykeys_devpkey.h>
 
 #include <algorithm>
 #include <atomic>

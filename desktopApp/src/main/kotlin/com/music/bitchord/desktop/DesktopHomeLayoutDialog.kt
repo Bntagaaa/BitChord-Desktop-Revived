@@ -88,11 +88,8 @@ internal fun DesktopHomeLayoutDialog(
     }
     val scroll = rememberScrollState()
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, scrimColor = Color.Transparent),
-    ) {
-        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 460.dp, dismissOnEscape = true) {
+    DesktopModalPortal {
+        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 400.dp, dismissOnEscape = true) {
             DesktopDialogHeading(
                 title = DesktopStrings["customize_home", "Customize Home"],
                 subtitle = DesktopStrings[
@@ -183,9 +180,8 @@ internal fun DesktopHomeLayoutDialog(
             }
             HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.Start,
             ) {
                 TextButton(
                     onClick = {
@@ -195,23 +191,19 @@ internal fun DesktopHomeLayoutDialog(
                 ) {
                     Text(
                         DesktopStrings["reset_to_default", "Reset to default"],
-                        color = DesktopSecondary,
+                        color = DesktopForeground.copy(alpha = 0.72f),
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onDismiss) {
-                        Text(DesktopStrings["cancel", "Cancel"], color = DesktopSecondary)
-                    }
-                    TextButton(
-                        onClick = {
-                            onSave(HomeLayout(draft))
-                            onDismiss()
-                        },
-                    ) {
-                        Text(DesktopStrings["save", "Save"], color = DesktopAccent)
-                    }
-                }
             }
+            DesktopDialogButtons(
+                confirmLabel = DesktopStrings["save", "Save"],
+                dismissLabel = DesktopStrings["cancel", "Cancel"],
+                onConfirm = {
+                    onSave(HomeLayout(draft))
+                    onDismiss()
+                },
+                onDismiss = onDismiss,
+            )
         }
     }
 }

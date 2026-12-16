@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,5 +49,37 @@ class DesktopSidebarWidthPolicyTest {
             DesktopSidebarSurfaceMode.SOLID,
             resolveDesktopSidebarSurfaceMode(floating = false, liquidGlassAvailable = false),
         )
+    }
+
+    @Test
+    fun `windows mica takes precedence when docked while floating keeps glass`() {
+        for (liquidGlass in listOf(false, true)) {
+            assertEquals(
+                DesktopSidebarSurfaceMode.WINDOWS_MICA,
+                resolveDesktopSidebarSurfaceMode(
+                    floating = false,
+                    liquidGlassAvailable = liquidGlass,
+                    windowsMicaActive = true,
+                ),
+            )
+            assertEquals(
+                DesktopSidebarSurfaceMode.FLOATING_GLASS,
+                resolveDesktopSidebarSurfaceMode(
+                    floating = true,
+                    liquidGlassAvailable = liquidGlass,
+                    windowsMicaActive = true,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `windows mica sidebar stays transparent by default and adopts artist accent when present`() {
+        assertEquals(Color.Transparent, resolveWindowsMicaArtistTint(null, isDarkTheme = true))
+        assertEquals(Color.Transparent, resolveWindowsMicaArtistTint(null, isDarkTheme = false))
+
+        val artistColor = Color(0xFF421824)
+        assertEquals(artistColor.copy(alpha = 0.66f), resolveWindowsMicaArtistTint(artistColor, isDarkTheme = true))
+        assertEquals(artistColor.copy(alpha = 0.42f), resolveWindowsMicaArtistTint(artistColor, isDarkTheme = false))
     }
 }

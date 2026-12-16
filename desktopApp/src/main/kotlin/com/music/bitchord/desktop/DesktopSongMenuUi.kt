@@ -273,155 +273,23 @@ internal fun DesktopSongMenu(
     overlayAnchor: Boolean = false,
     anchorId: Any? = null,
 ) {
+    val modalPortal = LocalDesktopModalPortal.current
     var pickingSleepTimer by remember(song.videoId, showSleepTimer) { mutableStateOf(false) }
     var customTimer by remember(song.videoId, showSleepTimer) { mutableStateOf(false) }
-    var customMinutes by remember(song.videoId, showSleepTimer) { mutableStateOf("30") }
-    if (showSleepTimer && customTimer) Dialog(
-        onDismissRequest = { customTimer = false },
-        properties = desktopDialogProperties(),
-    ) {
-        val focusRequester = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
-        val parsed = DesktopSleepTimer.customMinutes(customMinutes)
-        val submit = {
-            parsed?.let {
-                onSleepTimer(it)
-                customTimer = false
-            }
-        }
-        DesktopDialogFrame(onDismiss = { customTimer = false }, maxWidth = 380.dp) {
-            DesktopDialogHeading("Custom sleep timer", "Minutes (5–720)")
-            Spacer(Modifier.height(16.dp))
-            DesktopDialogField(
-                value = customMinutes,
-                onValueChange = { customMinutes = it },
-                placeholder = "Minutes (5–720)",
-                onSubmit = { submit() },
-                modifier = Modifier.focusRequester(focusRequester),
-            )
-            if (customMinutes.isNotBlank() && parsed == null) {
-                DesktopDialogError("Enter a number between 5 and 720.")
-            }
-            Spacer(Modifier.height(6.dp))
-            DesktopDialogButtons(
-                confirmLabel = "Start",
-                confirmEnabled = parsed != null,
-                onConfirm = { submit() },
-                onDismiss = { customTimer = false },
-            )
-        }
+    if (showSleepTimer && customTimer) {
+        DesktopCustomSleepTimerDialog(
+            onSleepTimer = onSleepTimer,
+            onDismiss = { customTimer = false },
+        )
     }
     val liked = likeStatus == LikeStatus.LIKE
     val disliked = likeStatus == LikeStatus.DISLIKE
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     if (showingSongInfo) {
-        val info by produceState<SongInfo?>(initialValue = null, song.videoId, showingSongInfo) {
-            value = SongInfoRepository.load(song)
-        }
-        val infoScroll = rememberScrollState()
-        Dialog(
-            onDismissRequest = { showingSongInfo = false },
-            properties = desktopDialogProperties(),
-        ) {
-            DesktopDialogFrame(onDismiss = { showingSongInfo = false }, maxWidth = 420.dp) {
-                DesktopDialogHeading(DesktopStrings["song_info", "Song Info"])
-                Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp)) {
-                    Text(
-                        song.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DesktopForeground,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        song.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = DesktopSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-                Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .desktopTopScrollFade(infoScroll)
-                            .verticalScroll(infoScroll),
-                    ) {
-                        val unavailable = DesktopStrings["song_info_unavailable", "Unavailable"]
-                        val loading = info == null
-                        val standardRows = listOf(
-                            DesktopStrings["song_info_album", "Album"] to (info?.album ?: song.albumName),
-                            DesktopStrings["song_info_release_date", "Release date"] to (info?.releaseDate ?: info?.releaseYear),
-                            DesktopStrings["song_info_views", "Views"] to info?.views?.let(::compactCount),
-                            DesktopStrings["song_info_likes", "Likes"] to info?.likes,
-                            DesktopStrings["song_info_comments", "Comments"] to info?.comments,
-                            "Type" to if (song.isVideo) "Music video" else "Song",
-                        )
-                        standardRows.forEachIndexed { index, (label, value) ->
-                            if (index > 0) HorizontalDivider(
-                                Modifier.padding(start = 22.dp),
-                                thickness = 0.5.dp,
-                                color = DesktopCardEdge,
-                            )
-                            SongInfoRow(
-                                label = label,
-                                value = value ?: unavailable.takeIf { !loading },
-                                loading = loading && value == null,
-                            )
-                        }
-                        val credits = info?.credits.orEmpty()
-                        if (credits.isNotEmpty()) {
-                            HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-                            Text(
-                                text = DesktopStrings["song_info_credits", "Credits"],
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DesktopSecondary,
-                                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 4.dp),
-                            )
-                            credits.forEachIndexed { index, credit ->
-                                if (index > 0) HorizontalDivider(
-                                    Modifier.padding(start = 22.dp),
-                                    thickness = 0.5.dp,
-                                    color = DesktopCardEdge,
-                                )
-                                SongInfoCreditRow(role = credit.role, names = credit.text)
-                            }
-                        }
-                        if (info?.failed == true) {
-                            Text(
-                                text = DesktopStrings["song_info_error", "Some details could not be loaded."],
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 12.dp),
-                            )
-                        }
-                    }
-                    if (infoScroll.canScrollForward) {
-                        Icon(
-                            imageVector = DesktopIcons.Window.ExpandMore,
-                            contentDescription = null,
-                            tint = DesktopSecondary.copy(alpha = 0.7f),
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(16.dp),
-                        )
-                    }
-                }
-                HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = { showingSongInfo = false }) {
-                        Text(DesktopStrings["done", "Done"], color = DesktopAccent)
-                    }
-                }
-            }
-        }
+        DesktopSongInfoDialog(
+            song = song,
+            onDismiss = { showingSongInfo = false },
+        )
     }
     // A local file or a finished download has no YouTube identity behind it to rate, queue into a
     // playlist, fetch again, or share a link for.
@@ -463,7 +331,16 @@ internal fun DesktopSongMenu(
                             selected = sleepTimerMinutes == minutes && !sleepAfterTrack,
                         ) { onSleepTimer(minutes) }
                     }
-                    DesktopMenuRow(DesktopIcons.Player.SleepTimer, "Custom duration…") { customTimer = true }
+                    DesktopMenuRow(DesktopIcons.Player.SleepTimer, "Custom duration…") {
+                        if (modalPortal != null) {
+                            modalPortal.openDetached { dismiss ->
+                                DesktopCustomSleepTimerDialog(onSleepTimer = onSleepTimer, onDismiss = dismiss)
+                            }
+                            onDismiss()
+                        } else {
+                            customTimer = true
+                        }
+                    }
                     DesktopMenuRow(
                         icon = DesktopIcons.Player.SleepTimer,
                         label = DesktopStrings["d_end_of_this_track", "End of this track"],
@@ -589,7 +466,16 @@ internal fun DesktopSongMenu(
                 DesktopMenuRow(
                     icon = DesktopIcons.Status.Info,
                     label = "Song Info",
-                    onClick = { showingSongInfo = true },
+                    onClick = {
+                        if (modalPortal != null) {
+                            modalPortal.openDetached { dismiss ->
+                                DesktopSongInfoDialog(song = song, onDismiss = dismiss)
+                            }
+                            onDismiss()
+                        } else {
+                            showingSongInfo = true
+                        }
+                    },
                 )
                 if (showSleepTimer || onAutomixOverview != null) {
                     DesktopMenuDivider()
@@ -761,6 +647,150 @@ internal fun DesktopCollectionContextMenu(
     }
 }
 
+@Composable
+private fun DesktopCustomSleepTimerDialog(
+    onSleepTimer: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var customMinutes by remember { mutableStateOf("30") }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+    val parsed = DesktopSleepTimer.customMinutes(customMinutes)
+    val submit = {
+        parsed?.let {
+            onSleepTimer(it)
+            onDismiss()
+        }
+    }
+    DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 368.dp) {
+        DesktopDialogHeading("Custom sleep timer", "Minutes (5–720)")
+        Spacer(Modifier.height(16.dp))
+        DesktopDialogField(
+            value = customMinutes,
+            onValueChange = { customMinutes = it },
+            placeholder = "Minutes (5–720)",
+            onSubmit = { submit() },
+            modifier = Modifier.focusRequester(focusRequester),
+        )
+        if (customMinutes.isNotBlank() && parsed == null) {
+            DesktopDialogError("Enter a number between 5 and 720.")
+        }
+        Spacer(Modifier.height(6.dp))
+        DesktopDialogButtons(
+            confirmLabel = "Start",
+            confirmEnabled = parsed != null,
+            onConfirm = { submit() },
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+private fun DesktopSongInfoDialog(
+    song: Song,
+    onDismiss: () -> Unit,
+) {
+    val info by produceState<SongInfo?>(initialValue = null, song.videoId) {
+        value = SongInfoRepository.load(song)
+    }
+    val infoScroll = rememberScrollState()
+    DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 380.dp) {
+        DesktopDialogHeading(DesktopStrings["song_info", "Song Info"])
+        Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp)) {
+            Text(
+                song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = DesktopForeground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                song.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = DesktopSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+        Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .desktopTopScrollFade(infoScroll)
+                    .verticalScroll(infoScroll),
+            ) {
+                val unavailable = DesktopStrings["song_info_unavailable", "Unavailable"]
+                val loading = info == null
+                val standardRows = listOf(
+                    DesktopStrings["song_info_album", "Album"] to (info?.album ?: song.albumName),
+                    DesktopStrings["song_info_release_date", "Release date"] to (info?.releaseDate ?: info?.releaseYear),
+                    DesktopStrings["song_info_views", "Views"] to info?.views?.let(::compactCount),
+                    DesktopStrings["song_info_likes", "Likes"] to info?.likes,
+                    DesktopStrings["song_info_comments", "Comments"] to info?.comments,
+                    "Type" to if (song.isVideo) "Music video" else "Song",
+                )
+                standardRows.forEachIndexed { index, (label, value) ->
+                    if (index > 0) HorizontalDivider(
+                        Modifier.padding(start = 22.dp),
+                        thickness = 0.5.dp,
+                        color = DesktopCardEdge,
+                    )
+                    SongInfoRow(
+                        label = label,
+                        value = value ?: unavailable.takeIf { !loading },
+                        loading = loading && value == null,
+                    )
+                }
+                val credits = info?.credits.orEmpty()
+                if (credits.isNotEmpty()) {
+                    HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+                    Text(
+                        text = DesktopStrings["song_info_credits", "Credits"],
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DesktopSecondary,
+                        modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 4.dp),
+                    )
+                    credits.forEachIndexed { index, credit ->
+                        if (index > 0) HorizontalDivider(
+                            Modifier.padding(start = 22.dp),
+                            thickness = 0.5.dp,
+                            color = DesktopCardEdge,
+                        )
+                        SongInfoCreditRow(role = credit.role, names = credit.text)
+                    }
+                }
+                if (info?.failed == true) {
+                    Text(
+                        text = DesktopStrings["song_info_error", "Some details could not be loaded."],
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 12.dp),
+                    )
+                }
+            }
+            if (infoScroll.canScrollForward) {
+                Icon(
+                    imageVector = DesktopIcons.Window.ExpandMore,
+                    contentDescription = null,
+                    tint = DesktopSecondary.copy(alpha = 0.7f),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(16.dp),
+                )
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+        DesktopDialogButtons(
+            confirmLabel = DesktopStrings["done", "Done"],
+            dismissLabel = null,
+            onConfirm = onDismiss,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
 /** Album information is available from the release overflow menu. */
 @Composable
 internal fun DesktopAlbumInfoDialog(
@@ -772,11 +802,8 @@ internal fun DesktopAlbumInfoDialog(
     copyright: String?,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = desktopDialogProperties(),
-    ) {
-        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 480.dp) {
+    DesktopModalPortal {
+        DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 420.dp) {
             DesktopDialogHeading(DesktopStrings["album_info", "Album Info"])
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
@@ -794,14 +821,12 @@ internal fun DesktopAlbumInfoDialog(
                 }
                 copyright?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary) }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text(DesktopStrings["done", "Done"], color = DesktopAccent)
-                }
-            }
+            DesktopDialogButtons(
+                confirmLabel = DesktopStrings["done", "Done"],
+                dismissLabel = null,
+                onConfirm = onDismiss,
+                onDismiss = onDismiss,
+            )
         }
     }
 }

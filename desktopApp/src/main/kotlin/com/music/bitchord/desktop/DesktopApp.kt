@@ -4096,14 +4096,17 @@ internal fun BitChordDesktopApp(
         DesktopPlayerHost.pipeline.value = playbackEngine.pipeline()
     }
     DesktopPlayerHost.pipelineDialog = { onDismiss ->
-        DesktopAudioPipelineDialog(
-            format = playback.streamFormat,
-            sourceName = playback.streamSourceId?.let { id ->
-                sourceConfigs.firstOrNull { it.id == id }?.displayName
-            },
-            pipeline = playbackEngine.pipeline(),
-            onDismiss = onDismiss,
-        )
+        var synced by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            overlays.pipeline = true
+            synced = true
+        }
+        LaunchedEffect(overlays.pipeline, synced) {
+            if (synced && !overlays.pipeline) onDismiss()
+        }
+        DisposableEffect(Unit) {
+            onDispose { overlays.pipeline = false }
+        }
     }
 
     // What the player and the lyrics column beside the page both read, worked out once for the two.
@@ -4395,6 +4398,7 @@ internal fun BitChordDesktopApp(
                     thumbOpacity = if (translucent) 0.92f else 1f,
                 )
             },
+            LocalDesktopModalPortal provides remember { DesktopModalPortalState() },
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,
             LocalDesktopSmoothScrollEnabled provides !DesktopAppearanceSettings.reduceAnimation.value,
@@ -4403,6 +4407,7 @@ internal fun BitChordDesktopApp(
                 showFirstLaunchWelcome || overlays.shortcuts || overlays.quickSearch
             },
         ) {
+            val modalPortal = LocalDesktopModalPortal.current!!
             val homePanelOverlaysFeed = true
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
@@ -4420,6 +4425,9 @@ internal fun BitChordDesktopApp(
             LaunchedEffect(artistPageVisible) {
                 if (!artistPageVisible) artistBackdropColor = null
             }
+            CompositionLocalProvider(
+                LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { artistPageVisible },
+            ) {
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -4924,6 +4932,7 @@ internal fun BitChordDesktopApp(
                     val flyoutOpen = isDesktopFlyoutOpen()
                     val capturePlayerBackdrop = playerVisible && !reduceBlur && (
                         flyoutOpen ||
+                        modalPortal.hasEntries ||
                         playerMenuOpen ||
                         overlays.quickSearch ||
                         overlays.shortcuts ||
@@ -5169,6 +5178,7 @@ internal fun BitChordDesktopApp(
                         }
                     }
                     CompositionLocalProvider(
+                        LocalInsideDesktopModalPortal provides true,
                         LocalDesktopHaze provides activeOverlayHaze,
                         LocalDesktopBackdrop provides activeOverlayBackdrop,
                     ) {
@@ -5386,6 +5396,7 @@ internal fun BitChordDesktopApp(
                             onDismiss = ::dismissQuickSearch,
                         )
                     }
+                    modalPortal.Content()
                     if (showFirstLaunchWelcome) {
                         DesktopWelcomeScreen(
                             // Preserve existing sign-ins on an upgrade or a second portable copy.
@@ -6444,6 +6455,7 @@ internal fun BitChordDesktopApp(
                 }
 
             }
+            }
         }
         }
     }
@@ -6852,8 +6864,18 @@ internal fun DesktopToolbarButton(
 
 internal val LocalDesktopSidebarFloating = compositionLocalOf { false }
 
+internal val LocalDesktopWindowsMicaActive = compositionLocalOf { false }
+
+internal val LocalDesktopArtistAccentColor = compositionLocalOf<Color?> { null }
+
+internal fun resolveWindowsMicaArtistTint(
+    artistAccent: Color?,
+    isDarkTheme: Boolean,
+): Color = artistAccent?.copy(alpha = if (isDarkTheme) 0.66f else 0.42f) ?: Color.Transparent
+
 internal enum class DesktopSidebarSurfaceMode {
     FLOATING_GLASS,
+    WINDOWS_MICA,
     LIQUID_GLASS,
     SOLID,
 }
@@ -6861,8 +6883,10 @@ internal enum class DesktopSidebarSurfaceMode {
 internal fun resolveDesktopSidebarSurfaceMode(
     floating: Boolean,
     liquidGlassAvailable: Boolean,
+    windowsMicaActive: Boolean = false,
 ): DesktopSidebarSurfaceMode = when {
     floating -> DesktopSidebarSurfaceMode.FLOATING_GLASS
+    windowsMicaActive -> DesktopSidebarSurfaceMode.WINDOWS_MICA
     liquidGlassAvailable -> DesktopSidebarSurfaceMode.LIQUID_GLASS
     else -> DesktopSidebarSurfaceMode.SOLID
 }
@@ -6900,8 +6924,15 @@ private fun DesktopSidebar(
     val wordmarkScaleCompensation = (100f / uiScalePercent).coerceAtLeast(1f)
     val micaSidebarEnabled by DesktopAppearanceSettings.micaSidebar.collectAsState()
     val wallpaperTone by DesktopSidebarMica.wallpaperTone.collectAsState()
-    LaunchedEffect(micaSidebarEnabled) {
-        if (micaSidebarEnabled && DesktopSidebarMica.isSupported) {
+    val windowsMicaActive = LocalDesktopWindowsMicaActive.current
+    val artistAccentColor = LocalDesktopArtistAccentColor.current
+    val windowsMicaArtistTint by animateColorAsState(
+        targetValue = resolveWindowsMicaArtistTint(artistAccentColor, DesktopTheme.isDark),
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 280),
+        label = "windows-mica-artist-tint",
+    )
+    LaunchedEffect(micaSidebarEnabled, windowsMicaActive) {
+        if (micaSidebarEnabled && DesktopSidebarMica.isSupported && !windowsMicaActive) {
             while (true) {
                 DesktopSidebarMica.refresh()
                 delay(60_000)
@@ -6918,7 +6949,7 @@ private fun DesktopSidebar(
     } else {
         baseSidebarSurface
     }
-    // Docked Apple Music macOS sidebar with Liquid Glass blur.
+    // Docked Apple Music macOS sidebar with Liquid Glass blur (or native DWM Mica on Windows 11).
     // The narrow-window floating drawer always uses blurred glass with an opaque backing.
     val floating = LocalDesktopSidebarFloating.current
     val linuxImmersive = LocalDesktopLinuxImmersive.current
@@ -6927,9 +6958,30 @@ private fun DesktopSidebar(
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
-    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable)
+    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable, windowsMicaActive)
+    // Keep the glow node attached whenever blur + a backdrop exist; desktopMicaEdgeGlow itself
+    // renders nothing while Liquid Glass is off.
+    val micaGlowAvailable = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
     val sidebarSurface = when (surfaceMode) {
         DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
+        DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
+            val tintMod = if (windowsMicaArtistTint.alpha > 0f) {
+                Modifier.background(windowsMicaArtistTint)
+            } else {
+                Modifier
+            }
+            if (micaGlowAvailable) {
+                tintMod.desktopMicaEdgeGlow(
+                    area = DesktopBlurArea.APP_CHROME,
+                    blurRadiusDp = 140f,
+                    saturation = 1.95f,
+                )
+            } else {
+                tintMod
+            }
+        }
         DesktopSidebarSurfaceMode.FLOATING_GLASS,
         DesktopSidebarSurfaceMode.LIQUID_GLASS -> {
             val base = if (surfaceMode == DesktopSidebarSurfaceMode.FLOATING_GLASS) {
@@ -6940,8 +6992,11 @@ private fun DesktopSidebar(
             base.desktopLiquidGlass(
                 shape = RectangleShape,
                 area = DesktopBlurArea.APP_CHROME,
-                blurRadiusDp = 18f,
-                surfaceOpacity = if (DesktopTheme.isDark) 0.58f else 0.72f,
+                blurRadiusDp = 140f,
+                surfaceOpacity = if (DesktopTheme.isDark) 0.46f else 0.66f,
+                saturation = 1.12f,
+                contrast = 0.80f,
+                brightness = if (DesktopTheme.isDark) -0.03f else 0f,
                 useLens = false,
                 highlight = null,
                 shadow = null,
@@ -7774,8 +7829,16 @@ internal fun DesktopFrame(
     val menuHaze = remember { HazeState() }
     val overlayHaze = remember { HazeState() }
     val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
+    val windowsMicaActive = DesktopPlatform.isWindows &&
+        DesktopWindowsNativeCaption.realMicaActive &&
+        !fullScreen &&
+        !(DesktopTheme.isDark && DesktopTheme.palette.sidebarSurface == Color.Black)
+    val windowsMicaActiveState = rememberUpdatedState(windowsMicaActive)
     val appBackdrop = rememberLayerBackdrop {
-        drawRect(containerColor)
+        if (!windowsMicaActiveState.value) {
+            drawRect(containerColor)
+        }
         drawContent()
     }
     val menuBackdrop = rememberLayerBackdrop {
@@ -7788,7 +7851,6 @@ internal fun DesktopFrame(
     }
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
-    val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
     val placement by DesktopWindowMode.placement.collectAsState()
     val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
     val integratedCaptionActive = DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(
@@ -7927,11 +7989,12 @@ internal fun DesktopFrame(
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
         LocalDesktopLinuxImmersive provides baseLinuxImmersiveState,
+        LocalDesktopWindowsMicaActive provides windowsMicaActive,
     ) {
         Box(
             modifier
                 .fillMaxSize()
-                .background(containerColor)
+                .background(if (windowsMicaActive) Color.Transparent else containerColor)
                 .then(linuxDragModifier)
                 .desktopMenuPointer(menuPortal),
         ) {
@@ -7996,6 +8059,15 @@ internal fun DesktopFrame(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
+                                        .then(
+                                            if (windowsMicaActive) {
+                                                Modifier
+                                                    .padding(start = activeSidebarWidth)
+                                                    .background(containerColor)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
                                         .hazeSource(haze),
                                 ) { backdrop(false) }
                                 Column(
@@ -8545,33 +8617,33 @@ private fun DesktopArtistPage(
                                 )
                             }
                             if (showingArtistInfo && artistBio != null) {
-                                DesktopDialogFrame(
-                                    onDismiss = { showingArtistInfo = false },
-                                    maxWidth = 520.dp,
-                                    dismissOnEscape = true,
-                                ) {
-                                    DesktopDialogHeading(name, "About")
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 360.dp)
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                                DesktopModalPortal {
+                                    DesktopDialogFrame(
+                                        onDismiss = { showingArtistInfo = false },
+                                        maxWidth = 420.dp,
+                                        dismissOnEscape = true,
                                     ) {
-                                        Text(
-                                            artistBio,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            lineHeight = 21.sp,
-                                        )
-                                    }
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.End,
-                                    ) {
-                                        TextButton(onClick = { showingArtistInfo = false }) {
-                                            Text(DesktopStrings["close", "Close"])
+                                        DesktopDialogHeading(name, "About")
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 360.dp)
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(horizontal = 22.dp, vertical = 12.dp),
+                                        ) {
+                                            Text(
+                                                artistBio,
+                                                color = DesktopForeground.copy(alpha = 0.85f),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                lineHeight = 21.sp,
+                                            )
                                         }
+                                        DesktopDialogButtons(
+                                            confirmLabel = DesktopStrings["close", "Close"],
+                                            dismissLabel = null,
+                                            onConfirm = { showingArtistInfo = false },
+                                            onDismiss = { showingArtistInfo = false },
+                                        )
                                     }
                                 }
                             }
