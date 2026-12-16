@@ -373,8 +373,8 @@ import com.music.bitchord.desktop.backdrop.drawBackdrop
 import com.music.bitchord.desktop.backdrop.effects.blur
 import com.music.bitchord.desktop.backdrop.effects.colorControls
 import com.music.bitchord.desktop.backdrop.highlight.Highlight
-import com.music.bitchord.desktop.backdrop.highlight.HighlightStyle
 import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
+import com.music.bitchord.desktop.backdrop.shadow.Shadow
 import com.music.bitchord.ui.icons.BitChordIcons
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
@@ -10676,15 +10676,7 @@ private fun DesktopAlbumAppleTopBar(
     val pillShape = RoundedCornerShape(percent = 50)
     val glassContentTint = DesktopForeground
     val isDark = DesktopTheme.isDark
-    val glassSurfaceOpacity = if (isDark) 0.28f else 0.45f
-    val glassHighlight: () -> Highlight? = {
-        Highlight(
-            width = 0.75.dp,
-            blurRadius = 0.5.dp,
-            alpha = if (isDark) 0.34f else 0.56f,
-            style = HighlightStyle.Default(color = Color.White, falloff = 1.5f),
-        )
-    }
+    val glassEdgeColor = Color.White.copy(alpha = 0.10f)
     val scrollBlurAlpha by animateFloatAsState(
         targetValue = if (scrolled) 1f else 0f,
         animationSpec = tween(durationMillis = 180),
@@ -10698,24 +10690,24 @@ private fun DesktopAlbumAppleTopBar(
         if (scrollBlurAlpha > 0.01f) {
             val blurMaskModifier = Modifier
                 .fillMaxWidth()
-                .height(barHeight + 24.dp)
+                .height(barHeight + 28.dp)
                 .graphicsLayer {
                     alpha = scrollBlurAlpha
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
             val maskedBackdrop = if (allowBlur && backdrop != null && isRuntimeShaderSupported()) {
-                val blurPx = with(density) { 14.dp.toPx() } * 0.33f
+                val blurPx = with(density) { 28.dp.toPx() } * 0.33f
                 blurMaskModifier.drawBackdrop(
                     backdrop = backdrop,
                     shape = { RectangleShape },
                     effects = {
-                        colorControls(saturation = 1.25f)
+                        colorControls(saturation = 1.35f)
                         blur(blurPx)
                     },
                     highlight = null,
                     shadow = null,
                     onDrawSurface = {
-                        drawRect(color = backdropColor.copy(alpha = if (isDark) 0.44f else 0.56f), size = size)
+                        drawRect(color = backdropColor.copy(alpha = if (isDark) 0.26f else 0.38f), size = size)
                     },
                     backdropScale = 0.33f,
                 )
@@ -10728,7 +10720,7 @@ private fun DesktopAlbumAppleTopBar(
                     drawRect(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Black,
-                            0.66f to Color.Black,
+                            0.58f to Color.Black,
                             1.0f to Color.Transparent,
                         ),
                         blendMode = BlendMode.DstIn,
@@ -10752,10 +10744,16 @@ private fun DesktopAlbumAppleTopBar(
                         .desktopLiquidGlass(
                             shape = CircleShape,
                             area = DesktopBlurArea.APP_CHROME,
-                            surfaceOpacity = glassSurfaceOpacity,
-                            lensMaxDp = 18f,
-                            highlight = glassHighlight,
+                            blurRadiusDp = 8f,
+                            surfaceOpacity = 0.40f,
+                            lensMaxDp = 48f,
+                            useLens = true,
+                            chromaticAberration = true,
+                            highlight = { Highlight.Default },
+                            shadow = { Shadow.Default },
                         )
+                        .border(0.5.dp, glassEdgeColor, CircleShape)
+                        .clip(CircleShape)
                         .desktopHoverWash()
                         .clickable(onClick = onBack)
                         .registerTitleBarInteractive("album_top_back"),
@@ -10783,10 +10781,15 @@ private fun DesktopAlbumAppleTopBar(
                             .desktopLiquidGlass(
                                 shape = pillShape,
                                 area = DesktopBlurArea.APP_CHROME,
-                                surfaceOpacity = glassSurfaceOpacity,
-                                lensMaxDp = 18f,
-                                highlight = glassHighlight,
+                                blurRadiusDp = 8f,
+                                surfaceOpacity = 0.40f,
+                                lensMaxDp = 48f,
+                                useLens = true,
+                                chromaticAberration = true,
+                                highlight = { Highlight.Default },
+                                shadow = { Shadow.Default },
                             )
+                            .border(0.5.dp, glassEdgeColor, pillShape)
                             .padding(horizontal = 4.dp)
                             .registerTitleBarInteractive("album_top_actions"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -10837,10 +10840,15 @@ private fun DesktopAlbumAppleTopBar(
                         .desktopLiquidGlass(
                             shape = pillShape,
                             area = DesktopBlurArea.APP_CHROME,
-                            surfaceOpacity = glassSurfaceOpacity,
-                            lensMaxDp = 18f,
-                            highlight = glassHighlight,
+                            blurRadiusDp = 8f,
+                            surfaceOpacity = 0.40f,
+                            lensMaxDp = 48f,
+                            useLens = true,
+                            chromaticAberration = true,
+                            highlight = { Highlight.Default },
+                            shadow = { Shadow.Default },
                         )
+                        .border(0.5.dp, glassEdgeColor, pillShape)
                         .padding(horizontal = 12.dp)
                         .registerTitleBarInteractive("album_top_search"),
                     verticalAlignment = Alignment.CenterVertically,
