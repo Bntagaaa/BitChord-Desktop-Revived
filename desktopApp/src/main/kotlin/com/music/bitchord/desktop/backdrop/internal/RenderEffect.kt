@@ -17,8 +17,8 @@ import org.jetbrains.skia.ImageFilter
 internal fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
     return if (this != null) {
         ImageFilter.makeCompose(
-            other.asSkiaImageFilter(),
-            this.asSkiaImageFilter(),
+            other.compatSkiaImageFilter(),
+            this.compatSkiaImageFilter(),
         ).asComposeRenderEffect()
     } else {
         other
@@ -42,7 +42,7 @@ internal fun ColorFilterEffect(
 ): RenderEffect {
     return ImageFilter.makeColorFilter(
         colorFilter.asSkiaColorFilter(),
-        renderEffect?.asSkiaImageFilter(),
+        renderEffect?.compatSkiaImageFilter(),
         null,
     ).asComposeRenderEffect()
 }

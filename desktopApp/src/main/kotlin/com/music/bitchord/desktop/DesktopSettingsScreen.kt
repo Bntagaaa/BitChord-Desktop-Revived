@@ -749,16 +749,16 @@ internal fun DesktopSettingsScreen(
             useSystemTitleBar,
             DesktopAppearanceSettings::setUseSystemTitleBar,
         )
+        val micaSidebar by DesktopAppearanceSettings.micaSidebar.collectAsState()
         if (DesktopSidebarMica.isSupported) {
-            val micaSidebar by DesktopAppearanceSettings.micaSidebar.collectAsState()
             toggle(
-                "Use Mica-style sidebar",
-                "Wallpaper-tinted Windows 11 sidebar without live blur; works independently of Reduce dynamic blur",
+                "Use Mica sidebar",
+                "Native Windows 11 Mica material for the sidebar; works independently of Reduce Blur",
                 micaSidebar,
                 DesktopAppearanceSettings::setMicaSidebar,
             )
         }
-        if (false && DesktopPlatform.isWindows) {
+        if (DesktopPlatform.isWindows && useSystemTitleBar && !(DesktopSidebarMica.isSupported && micaSidebar)) {
             val backdropChoice by DesktopWindowBackdrop.selected.collectAsState()
             val backdropActive by DesktopWindowBackdrop.captionActive.collectAsState()
             val materialTitle = "Native title bar material"

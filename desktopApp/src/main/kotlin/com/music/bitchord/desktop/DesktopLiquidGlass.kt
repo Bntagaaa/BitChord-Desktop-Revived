@@ -5,6 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -19,8 +22,10 @@ import com.music.bitchord.desktop.backdrop.drawBackdrop
 import com.music.bitchord.desktop.backdrop.effects.blur
 import com.music.bitchord.desktop.backdrop.effects.colorControls
 import com.music.bitchord.desktop.backdrop.effects.lens
+import com.music.bitchord.desktop.backdrop.effects.runtimeShaderEffect
 import com.music.bitchord.desktop.backdrop.highlight.Highlight
 import com.music.bitchord.desktop.backdrop.highlight.HighlightStyle
+import com.music.bitchord.desktop.backdrop.internal.MicaEdgeGlowShaderString
 import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.desktop.backdrop.shadow.Shadow
 
@@ -128,6 +133,52 @@ internal fun Modifier.desktopLiquidGlass(
             }
             drawRect(color = surfaceTintColor.copy(alpha = surfaceOpacity), size = size)
         },
+        backdropScale = LIQUID_RESOLUTION_SCALE,
+    )
+}
+
+/**
+ * Draws an alpha-masked card edge-bleed glow over an un-darkened Windows 11 DWM Mica sidebar
+ * without applying any tinted fill surface over the native Mica material.
+ */
+@Composable
+internal fun Modifier.desktopMicaEdgeGlow(
+    area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
+    blurRadiusDp: Float = 140f,
+    saturation: Float = 1.95f,
+): Modifier {
+    if (!DesktopAppearanceSettings.blurEnabled(area)) return this
+
+    // The glow follows the Liquid Glass toggle, but the backdrop node stays attached while it is
+    // off (it just records nothing). Detaching/re-attaching the node on every toggle left it
+    // without layout coordinates, so the glow never came back after turning Liquid Glass on again.
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val liquidGlassState = rememberUpdatedState(liquidGlassEnabled)
+    val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
+        { drawBackdrop -> if (liquidGlassState.value) drawBackdrop() }
+    }
+    val backdrop = LocalDesktopBackdrop.current
+    val density = LocalDensity.current
+    val isDark = DesktopTheme.isDark
+    if (backdrop == null || !isRuntimeShaderSupported()) return this
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
+
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { RectangleShape },
+        effects = {
+            colorControls(saturation = saturation)
+            blur(blurPx)
+            runtimeShaderEffect("MicaEdgeGlow", MicaEdgeGlowShaderString, "content") {
+                setFloatUniform("size", size.width, size.height)
+                setFloatUniform("offset", -padding, -padding)
+                setFloatUniform("isDark", if (isDark) 1f else 0f)
+            }
+        },
+        highlight = null,
+        shadow = null,
+        onDrawBackdrop = onDrawBackdrop,
+        onDrawSurface = null,
         backdropScale = LIQUID_RESOLUTION_SCALE,
     )
 }

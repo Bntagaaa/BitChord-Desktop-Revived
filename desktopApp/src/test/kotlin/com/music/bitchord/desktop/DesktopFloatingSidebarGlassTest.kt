@@ -83,6 +83,7 @@ class DesktopFloatingSidebarGlassTest {
                                             fallbackColor = Color(0xFF0D0D0F),
                                         )
                                     DesktopSidebarSurfaceMode.LIQUID_GLASS -> Modifier
+                                    DesktopSidebarSurfaceMode.WINDOWS_MICA -> Modifier
                                     DesktopSidebarSurfaceMode.SOLID -> Modifier
                                 }
                                 Box(

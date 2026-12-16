@@ -64,7 +64,7 @@ internal object DesktopSidebarMica {
             return
         }
         val next = withContext(Dispatchers.IO) {
-            if (!transparencyAllowed()) null else readWallpaperTone()
+            if (!isTransparencyAllowed()) null else readWallpaperTone()
         }
         _wallpaperTone.value = next
     }
@@ -78,7 +78,7 @@ internal object DesktopSidebarMica {
         return lerp(fallback, wallpaper, if (dark) 0.030f else 0.060f).copy(alpha = 1f)
     }
 
-    private fun transparencyAllowed(): Boolean {
+    internal fun isTransparencyAllowed(): Boolean {
         // Match Windows' own accessibility and personalization choices.
         val highContrast = runCatching {
             Toolkit.getDefaultToolkit().getDesktopProperty("win.highContrast.on") as? Boolean

@@ -149,6 +149,7 @@ internal fun DesktopPlayerSheet(
             isWindows = DesktopPlatform.isWindows,
             isFullscreen = fullscreen,
             uiScalePercent = uiScalePercent,
+            isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
             useSystemTitleBar = useSystemTitleBar,
         ) + linuxImmersive.trailingInset
         val captionInsetStart = linuxImmersive.leadingInset

@@ -4409,6 +4409,9 @@ internal fun BitChordDesktopApp(
             LaunchedEffect(artistPageVisible) {
                 if (!artistPageVisible) artistBackdropColor = null
             }
+            CompositionLocalProvider(
+                LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { artistPageVisible },
+            ) {
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -6429,6 +6432,7 @@ internal fun BitChordDesktopApp(
                 }
 
             }
+            }
         }
         }
     }
@@ -6837,8 +6841,18 @@ internal fun DesktopToolbarButton(
 
 internal val LocalDesktopSidebarFloating = compositionLocalOf { false }
 
+internal val LocalDesktopWindowsMicaActive = compositionLocalOf { false }
+
+internal val LocalDesktopArtistAccentColor = compositionLocalOf<Color?> { null }
+
+internal fun resolveWindowsMicaArtistTint(
+    artistAccent: Color?,
+    isDarkTheme: Boolean,
+): Color = artistAccent?.copy(alpha = if (isDarkTheme) 0.66f else 0.42f) ?: Color.Transparent
+
 internal enum class DesktopSidebarSurfaceMode {
     FLOATING_GLASS,
+    WINDOWS_MICA,
     LIQUID_GLASS,
     SOLID,
 }
@@ -6846,8 +6860,10 @@ internal enum class DesktopSidebarSurfaceMode {
 internal fun resolveDesktopSidebarSurfaceMode(
     floating: Boolean,
     liquidGlassAvailable: Boolean,
+    windowsMicaActive: Boolean = false,
 ): DesktopSidebarSurfaceMode = when {
     floating -> DesktopSidebarSurfaceMode.FLOATING_GLASS
+    windowsMicaActive -> DesktopSidebarSurfaceMode.WINDOWS_MICA
     liquidGlassAvailable -> DesktopSidebarSurfaceMode.LIQUID_GLASS
     else -> DesktopSidebarSurfaceMode.SOLID
 }
@@ -6885,8 +6901,15 @@ private fun DesktopSidebar(
     val wordmarkScaleCompensation = (100f / uiScalePercent).coerceAtLeast(1f)
     val micaSidebarEnabled by DesktopAppearanceSettings.micaSidebar.collectAsState()
     val wallpaperTone by DesktopSidebarMica.wallpaperTone.collectAsState()
-    LaunchedEffect(micaSidebarEnabled) {
-        if (micaSidebarEnabled && DesktopSidebarMica.isSupported) {
+    val windowsMicaActive = LocalDesktopWindowsMicaActive.current
+    val artistAccentColor = LocalDesktopArtistAccentColor.current
+    val windowsMicaArtistTint by animateColorAsState(
+        targetValue = resolveWindowsMicaArtistTint(artistAccentColor, DesktopTheme.isDark),
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 280),
+        label = "windows-mica-artist-tint",
+    )
+    LaunchedEffect(micaSidebarEnabled, windowsMicaActive) {
+        if (micaSidebarEnabled && DesktopSidebarMica.isSupported && !windowsMicaActive) {
             while (true) {
                 DesktopSidebarMica.refresh()
                 delay(60_000)
@@ -6903,7 +6926,7 @@ private fun DesktopSidebar(
     } else {
         baseSidebarSurface
     }
-    // Docked Apple Music macOS sidebar with Liquid Glass blur.
+    // Docked Apple Music macOS sidebar with Liquid Glass blur (or native DWM Mica on Windows 11).
     // The narrow-window floating drawer always uses blurred glass with an opaque backing.
     val floating = LocalDesktopSidebarFloating.current
     val linuxImmersive = LocalDesktopLinuxImmersive.current
@@ -6912,9 +6935,30 @@ private fun DesktopSidebar(
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
-    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable)
+    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable, windowsMicaActive)
+    // Keep the glow node attached whenever blur + a backdrop exist; desktopMicaEdgeGlow itself
+    // renders nothing while Liquid Glass is off.
+    val micaGlowAvailable = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
     val sidebarSurface = when (surfaceMode) {
         DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
+        DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
+            val tintMod = if (windowsMicaArtistTint.alpha > 0f) {
+                Modifier.background(windowsMicaArtistTint)
+            } else {
+                Modifier
+            }
+            if (micaGlowAvailable) {
+                tintMod.desktopMicaEdgeGlow(
+                    area = DesktopBlurArea.APP_CHROME,
+                    blurRadiusDp = 140f,
+                    saturation = 1.95f,
+                )
+            } else {
+                tintMod
+            }
+        }
         DesktopSidebarSurfaceMode.FLOATING_GLASS,
         DesktopSidebarSurfaceMode.LIQUID_GLASS -> {
             val base = if (surfaceMode == DesktopSidebarSurfaceMode.FLOATING_GLASS) {
@@ -7762,8 +7806,16 @@ internal fun DesktopFrame(
     val menuHaze = remember { HazeState() }
     val overlayHaze = remember { HazeState() }
     val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
+    val windowsMicaActive = DesktopPlatform.isWindows &&
+        DesktopWindowsNativeCaption.realMicaActive &&
+        !fullScreen &&
+        !(DesktopTheme.isDark && DesktopTheme.palette.sidebarSurface == Color.Black)
+    val windowsMicaActiveState = rememberUpdatedState(windowsMicaActive)
     val appBackdrop = rememberLayerBackdrop {
-        drawRect(containerColor)
+        if (!windowsMicaActiveState.value) {
+            drawRect(containerColor)
+        }
         drawContent()
     }
     val menuBackdrop = rememberLayerBackdrop {
@@ -7776,7 +7828,6 @@ internal fun DesktopFrame(
     }
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
-    val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
     val placement by DesktopWindowMode.placement.collectAsState()
     val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
     val integratedCaptionActive = DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(
@@ -7915,11 +7966,12 @@ internal fun DesktopFrame(
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
         LocalDesktopLinuxImmersive provides baseLinuxImmersiveState,
+        LocalDesktopWindowsMicaActive provides windowsMicaActive,
     ) {
         Box(
             modifier
                 .fillMaxSize()
-                .background(containerColor)
+                .background(if (windowsMicaActive) Color.Transparent else containerColor)
                 .then(linuxDragModifier)
                 .desktopMenuPointer(menuPortal),
         ) {
@@ -7984,6 +8036,15 @@ internal fun DesktopFrame(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
+                                        .then(
+                                            if (windowsMicaActive) {
+                                                Modifier
+                                                    .padding(start = activeSidebarWidth)
+                                                    .background(containerColor)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
                                         .hazeSource(haze),
                                 ) { backdrop(false) }
                                 Column(
