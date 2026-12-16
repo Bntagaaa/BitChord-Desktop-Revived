@@ -35,13 +35,20 @@ class KaraokeMasks(context: Context) {
     data class Item(val id: String, val uri: Uri, val durationSeconds: Double)
 
     private val resolver = context.applicationContext.contentResolver
+    private val xnnpackThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    private val configureXnnpack: (ai.onnxruntime.OrtSession.SessionOptions) -> Unit = { options ->
+        options.addXnnpack(mapOf("intra_op_num_threads" to xnnpackThreads.toString()))
+        options.addConfigEntry("session.intra_op.allow_spinning", "0")
+    }
     private val separator = StemSeparator(
         modelPath = { AutomixModels.path(AutomixModels.STEMS) },
-        threads = 2,
+        threads = xnnpackThreads,
+        configureSession = configureXnnpack,
     )
     private val vocalTracker = VocalTracker(
         modelPath = { AutomixModels.path(AutomixModels.VOCALS) },
-        inferenceThreads = { 2 },
+        inferenceThreads = { xnnpackThreads },
+        configureSession = configureXnnpack,
     )
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))

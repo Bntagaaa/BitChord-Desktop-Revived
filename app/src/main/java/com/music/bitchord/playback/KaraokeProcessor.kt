@@ -78,7 +78,7 @@ class KaraokeProcessor {
             return
         }
         running = true
-        val active = cut ?: StemCut(instantVocalFallback = true).also {
+        val active = cut ?: StemCut().also {
             cut = it
             fed = 0
         }

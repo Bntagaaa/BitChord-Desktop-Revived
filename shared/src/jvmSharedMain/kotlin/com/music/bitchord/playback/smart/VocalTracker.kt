@@ -101,6 +101,8 @@ class VocalTracker(
     private val modelPath: () -> String,
     /** How many threads inference may use; the vocal-activity pass is the expensive one. */
     private val inferenceThreads: () -> Int,
+    /** Optional execution provider configuration (e.g., XNNPACK), with CPU fallback. */
+    private val configureSession: (OrtSession.SessionOptions) -> Unit = {},
 ) {
 
     @Volatile private var session: OrtSession? = null
@@ -116,13 +118,10 @@ class VocalTracker(
             session = null
             return runCatching {
                 val path = File(modelPath()).absolutePath
-                // Same fallback as BeatTracker, for the same reduced Android runtime.
-                runCatching { open(path, threads, OrtSession.SessionOptions.OptLevel.ALL_OPT) }
-                    .recoverCatching {
-                        AnalysisLog.warn("Vocal model failed at ALL_OPT; retrying at BASIC_OPT", it)
-                        open(path, threads, OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                    }
-                    .getOrThrow()
+                val accelerated = runCatching { openWithOptFallback(path, threads, applyAccelerator = true) }
+                    .onFailure { AnalysisLog.warn("Vocal accelerator unavailable; falling back to CPU", it) }
+                    .getOrNull()
+                (accelerated ?: openWithOptFallback(path, threads, applyAccelerator = false))
                     .also {
                         session = it
                         sessionThreads = threads
@@ -132,7 +131,20 @@ class VocalTracker(
         }
     }
 
-    private fun open(path: String, threads: Int, level: OrtSession.SessionOptions.OptLevel): OrtSession {
+    private fun openWithOptFallback(path: String, threads: Int, applyAccelerator: Boolean): OrtSession =
+        runCatching { open(path, threads, OrtSession.SessionOptions.OptLevel.ALL_OPT, applyAccelerator) }
+            .recoverCatching {
+                AnalysisLog.warn("Vocal model failed at ALL_OPT; retrying at BASIC_OPT", it)
+                open(path, threads, OrtSession.SessionOptions.OptLevel.BASIC_OPT, applyAccelerator)
+            }
+            .getOrThrow()
+
+    private fun open(
+        path: String,
+        threads: Int,
+        level: OrtSession.SessionOptions.OptLevel,
+        applyAccelerator: Boolean,
+    ): OrtSession {
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(threads)
             setOptimizationLevel(level)
@@ -140,6 +152,7 @@ class VocalTracker(
             // the life of the session, which a backgrounded music player cannot justify.
             setCPUArenaAllocator(false)
             setMemoryPatternOptimization(false)
+            if (applyAccelerator) configureSession(this)
         }
         return OrtEnvironment.getEnvironment().createSession(path, options)
     }
