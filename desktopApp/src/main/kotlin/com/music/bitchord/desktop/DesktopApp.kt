@@ -290,6 +290,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bitchord.desktopapp.generated.resources.Res
+import bitchord.desktopapp.generated.resources.album_back
+import bitchord.desktopapp.generated.resources.album_close
+import bitchord.desktopapp.generated.resources.album_more
+import bitchord.desktopapp.generated.resources.album_play_fill
+import bitchord.desktopapp.generated.resources.album_plus
+import bitchord.desktopapp.generated.resources.album_search
+import bitchord.desktopapp.generated.resources.album_share
+import bitchord.desktopapp.generated.resources.album_shuffle
 import bitchord.desktopapp.generated.resources.artist_hero_more
 import bitchord.desktopapp.generated.resources.artist_hero_play
 import bitchord.desktopapp.generated.resources.artist_hero_star_filled
@@ -5974,6 +5982,8 @@ internal fun BitChordDesktopApp(
                             onDownload = ::downloadSong,
                             downloadedIds = downloads.map(Song::videoId).toSet(),
                             downloadInProgress = downloadInProgress,
+                            onBack = ::goBack,
+                            canGoBack = navHistory.isNotEmpty(),
                             contentPadding = contentPadding,
                         )
                         destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> Column(Modifier.fillMaxSize()) {
@@ -9967,6 +9977,8 @@ private fun DesktopCollectionPage(
     playlistStale: Boolean = false,
     /** Throws the whole-collection download away; offered when a record exists. */
     onRemovePlaylistDownload: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    canGoBack: Boolean = false,
     contentPadding: PaddingValues,
 ) {
     val songs = collection.songs
@@ -10055,22 +10067,85 @@ private fun DesktopCollectionPage(
     val collectionListState = remember(collection.browseId) { LazyListState() }
     val linuxImmersive = LocalDesktopLinuxImmersive.current
     val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
+    val albumTopBarHeight = if (linuxHeaderActive) linuxImmersive.titleBarHeight else 56.dp
+    val albumMoreMenu: @Composable () -> Unit = {
+        DesktopCollectionContextMenu(
+            actions = DesktopCollectionMenuActions(
+                onShuffle = { onShuffle(songs) },
+                onFind = {
+                    searching = !searching
+                    if (!searching) listQuery = ""
+                },
+                onStartMix = playableSongs.firstOrNull()?.let { seed ->
+                    { onStartMix(seed) }
+                },
+                onPlayNext = playableSongs.takeIf(List<Song>::isNotEmpty)?.let { queue ->
+                    { onQueueSongs(queue, true) }
+                },
+                onAddToQueue = playableSongs.takeIf(List<Song>::isNotEmpty)?.let { queue ->
+                    { onQueueSongs(queue, false) }
+                },
+                onAddToPlaylist = onAddCollectionToPlaylist
+                    ?.takeIf { isAlbum && playableSongs.isNotEmpty() }
+                    ?.let { add -> { add(playableSongs) } },
+                onDownloadAll = playableSongs.takeIf(List<Song>::isNotEmpty)?.let { ready ->
+                    { onDownloadAll(ready) }
+                },
+                playlistProgress = playlistDownload?.let { record ->
+                    offlineProgress(record.songs, downloadedIds, downloadInProgress)
+                },
+                playlistStale = playlistStale,
+                onRemovePlaylistDownload = onRemovePlaylistDownload,
+                onShare = onShare,
+                onSaveToLibrary = libraryState?.let { status ->
+                    {
+                        scope.launch {
+                            YtMusicRepository.setSaved(status.playlistId, !status.saved)
+                                .onSuccess {
+                                    libraryState = status.copy(saved = !status.saved)
+                                    onLibraryChanged()
+                                }
+                                .onFailure {
+                                    DesktopPlayerHost.showMessage(
+                                        "Could not update library: ${it.message ?: "Unknown error"}",
+                                    )
+                                }
+                        }
+                    }
+                },
+                savedToLibrary = libraryState?.saved == true,
+                onPin = if (collection.type == BrowseType.PLAYLIST) {
+                    { DesktopAppUiHost.togglePinnedPlaylist(collection.browseId) }
+                } else null,
+                pinned = collection.browseId in pinnedIds,
+                onRename = onRename,
+                onDelete = onDelete,
+                onAlbumInfo = if (isAlbum) ({ albumInfoOpen = true }) else null,
+            ),
+            onDismiss = { moreOpen = false },
+        )
+    }
     DesktopPageScaffold(contentPadding) {
-        Column(Modifier.fillMaxSize()) {
-            if (linuxHeaderActive) {
-                Spacer(Modifier.height(linuxImmersive.titleBarHeight))
-            }
-            LazyColumn(
-                state = collectionListState,
-                modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(collectionListState),
-                contentPadding = pagePadding(
-                    start = DesktopPageGutter,
-                    top = if (linuxHeaderActive) 4.dp else DesktopPageGutter,
-                    end = DesktopPageGutter,
-                    bottom = 32.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-            ) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                if (linuxHeaderActive && !isAlbum) {
+                    Spacer(Modifier.height(linuxImmersive.titleBarHeight))
+                }
+                LazyColumn(
+                    state = collectionListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(collectionListState),
+                    contentPadding = pagePadding(
+                        start = DesktopPageGutter,
+                        top = when {
+                            isAlbum -> albumTopBarHeight + 8.dp
+                            linuxHeaderActive -> 4.dp
+                            else -> DesktopPageGutter
+                        },
+                        end = DesktopPageGutter,
+                        bottom = 32.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
             item {
                 // A compact web-player-scale detail header for BOTH albums and playlists.
                 // Preserve the app's font family, theme, artwork renderer and menu behavior.
@@ -10248,113 +10323,146 @@ private fun DesktopCollectionPage(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val buttonSize = if (compactCollectionHeader) 34.dp else 50.dp
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                DesktopCircleButton(
-                                    BitChordIcons.Shuffle,
-                                    DesktopStrings["shuffle", "Shuffle"],
-                                    onClick = { onShuffle(songs) },
-                                    size = buttonSize,
-                                )
-                                DesktopPlayPill(
-                                    label = DesktopStrings["play", "Play"],
-                                    onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
-                                    iconOnly = !compactCollectionHeader,
-                                    size = buttonSize,
-                                    compact = compactCollectionHeader,
-                                    minWidth = playPillMinWidth,
-                                )
-                                if (playableSongs.isNotEmpty()) {
-                                    DesktopCircleButton(
-                                        BitChordIcons.Download,
-                                        DesktopStrings["download", "Download"],
-                                        onClick = { onDownloadAll(playableSongs) },
-                                        size = buttonSize,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                DesktopCircleButton(
-                                    if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
-                                    if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
-                                    onClick = {
-                                        searching = !searching
-                                        if (!searching) listQuery = ""
-                                    },
-                                    size = buttonSize,
-                                )
-                                Box {
-                                    DesktopCircleButton(
-                                        DesktopIcons.Actions.More,
-                                        DesktopStrings["more", "More"],
-                                        onClick = { moreOpen = true },
-                                        size = buttonSize,
-                                    )
-                                if (moreOpen) {
-                                    DesktopCollectionContextMenu(
-                                        actions = DesktopCollectionMenuActions(
-                                            onShuffle = { onShuffle(songs) },
-                                            onFind = {
-                                                searching = !searching
-                                                if (!searching) listQuery = ""
-                                            },
-                                            onStartMix = playableSongs.firstOrNull()?.let { seed ->
-                                                { onStartMix(seed) }
-                                            },
-                                            onPlayNext = playableSongs.takeIf(List<Song>::isNotEmpty)?.let { queue ->
-                                                { onQueueSongs(queue, true) }
-                                            },
-                                            onAddToQueue = playableSongs.takeIf(List<Song>::isNotEmpty)?.let { queue ->
-                                                { onQueueSongs(queue, false) }
-                                            },
-                                            onAddToPlaylist = onAddCollectionToPlaylist
-                                                ?.takeIf { isAlbum && playableSongs.isNotEmpty() }
-                                                ?.let { add -> { add(playableSongs) } },
-                                            onDownloadAll = playableSongs.takeIf(List<Song>::isNotEmpty)?.let { ready ->
-                                                { onDownloadAll(ready) }
-                                            },
-                                            playlistProgress = playlistDownload?.let { record ->
-                                                offlineProgress(record.songs, downloadedIds, downloadInProgress)
-                                            },
-                                            playlistStale = playlistStale,
-                                            onRemovePlaylistDownload = onRemovePlaylistDownload,
-                                            onShare = onShare,
-                                            onSaveToLibrary = libraryState?.let { status ->
-                                                {
-                                                    scope.launch {
-                                                        YtMusicRepository.setSaved(status.playlistId, !status.saved)
-                                                            .onSuccess {
-                                                                libraryState = status.copy(saved = !status.saved)
-                                                                onLibraryChanged()
-                                                            }
-                                                            .onFailure {
-                                                                DesktopPlayerHost.showMessage(
-                                                                    "Could not update library: ${it.message ?: "Unknown error"}",
-                                                                )
-                                                            }
+                            if (isAlbum) {
+                                val savedToLibrary = libraryState?.saved == true
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(buttonSize)
+                                            .clip(CircleShape)
+                                            .background(DesktopSubtleFill)
+                                            .desktopHoverWash()
+                                            .clickable { onShuffle(songs) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.album_shuffle),
+                                            contentDescription = DesktopStrings["shuffle", "Shuffle"],
+                                            tint = DesktopForeground,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                    Row(
+                                        Modifier
+                                            .height(buttonSize)
+                                            .widthIn(min = playPillMinWidth)
+                                            .clip(CircleShape)
+                                            .background(DesktopAccent)
+                                            .desktopHoverWash()
+                                            .clickable { if (songs.isNotEmpty()) onPlaySongs(songs, 0) }
+                                            .padding(horizontal = 14.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.album_play_fill),
+                                            contentDescription = null,
+                                            tint = DesktopOnAccent,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            DesktopStrings["play", "Play"],
+                                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                                            color = DesktopOnAccent,
+                                        )
+                                    }
+                                    val canSave = libraryState != null || (onAddCollectionToPlaylist != null && playableSongs.isNotEmpty())
+                                    if (canSave) {
+                                        Box(
+                                            Modifier
+                                                .size(buttonSize)
+                                                .clip(CircleShape)
+                                                .background(DesktopSubtleFill)
+                                                .desktopHoverWash()
+                                                .clickable {
+                                                    val status = libraryState
+                                                    if (status != null) {
+                                                        scope.launch {
+                                                            YtMusicRepository.setSaved(status.playlistId, !status.saved)
+                                                                .onSuccess {
+                                                                    libraryState = status.copy(saved = !status.saved)
+                                                                    onLibraryChanged()
+                                                                }
+                                                                .onFailure {
+                                                                    DesktopPlayerHost.showMessage(
+                                                                        "Could not update library: ${it.message ?: "Unknown error"}",
+                                                                    )
+                                                                }
+                                                        }
+                                                    } else if (playableSongs.isNotEmpty()) {
+                                                        onAddCollectionToPlaylist?.invoke(playableSongs)
                                                     }
-                                                }
-                                            },
-                                            savedToLibrary = libraryState?.saved == true,
-                                            onPin = if (collection.type == BrowseType.PLAYLIST) {
-                                                { DesktopAppUiHost.togglePinnedPlaylist(collection.browseId) }
-                                            } else null,
-                                            pinned = collection.browseId in pinnedIds,
-                                            onRename = onRename,
-                                            onDelete = onDelete,
-                                            onAlbumInfo = if (isAlbum) ({ albumInfoOpen = true }) else null,
-                                        ),
-                                        onDismiss = { moreOpen = false },
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(Res.drawable.album_plus),
+                                                contentDescription = DesktopStrings["save_to_library", "Save to library"],
+                                                tint = if (savedToLibrary) DesktopAccent else DesktopForeground,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    DesktopCircleButton(
+                                        BitChordIcons.Shuffle,
+                                        DesktopStrings["shuffle", "Shuffle"],
+                                        onClick = { onShuffle(songs) },
+                                        size = buttonSize,
                                     )
+                                    DesktopPlayPill(
+                                        label = DesktopStrings["play", "Play"],
+                                        onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
+                                        iconOnly = !compactCollectionHeader,
+                                        size = buttonSize,
+                                        compact = compactCollectionHeader,
+                                        minWidth = playPillMinWidth,
+                                    )
+                                    if (playableSongs.isNotEmpty()) {
+                                        DesktopCircleButton(
+                                            BitChordIcons.Download,
+                                            DesktopStrings["download", "Download"],
+                                            onClick = { onDownloadAll(playableSongs) },
+                                            size = buttonSize,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    DesktopCircleButton(
+                                        if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
+                                        if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
+                                        onClick = {
+                                            searching = !searching
+                                            if (!searching) listQuery = ""
+                                        },
+                                        size = buttonSize,
+                                    )
+                                    Box {
+                                        DesktopCircleButton(
+                                            DesktopIcons.Actions.More,
+                                            DesktopStrings["more", "More"],
+                                            onClick = { moreOpen = true },
+                                            size = buttonSize,
+                                        )
+                                        if (moreOpen) {
+                                            albumMoreMenu()
+                                        }
+                                    }
                                 }
                             }
-                        }
                         }
                     }
                     if (stacked) {
@@ -10405,7 +10513,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
-            if (searching) {
+            if (!isAlbum && searching) {
                 item(key = "collection-search") {
                     DesktopSearchField(
                         query = listQuery,
@@ -10500,6 +10608,194 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
+            }
+            }
+            if (isAlbum) {
+                DesktopAlbumAppleTopBar(
+                    query = listQuery,
+                    onQueryChange = { listQuery = it },
+                    canGoBack = canGoBack,
+                    onBack = onBack,
+                    onShare = onShare,
+                    moreOpen = moreOpen,
+                    onOpenMore = { moreOpen = true },
+                    moreMenu = albumMoreMenu,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopAlbumAppleTopBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    canGoBack: Boolean,
+    onBack: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    moreOpen: Boolean,
+    onOpenMore: () -> Unit,
+    moreMenu: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
+    val barHeight = if (linuxHeaderActive) linuxImmersive.titleBarHeight else 56.dp
+    val startInset = if (linuxHeaderActive) 14.dp + linuxImmersive.contentLeadingInset else DesktopPageGutter
+    val endInset = if (linuxHeaderActive) 14.dp + linuxImmersive.pageTrailingInset else DesktopPageGutter
+    val pillShape = RoundedCornerShape(percent = 50)
+    val glassContentTint = DesktopForeground
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight)
+            .padding(start = startInset, end = endInset),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (onBack != null && canGoBack) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .desktopLiquidGlass(
+                        shape = CircleShape,
+                        area = DesktopBlurArea.APP_CHROME,
+                    )
+                    .desktopHoverWash()
+                    .clickable(onClick = onBack)
+                    .registerTitleBarInteractive("album_top_back"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.album_back),
+                    contentDescription = DesktopStrings["back", "Back"],
+                    tint = glassContentTint,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        } else {
+            Spacer(Modifier.size(36.dp))
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .desktopLiquidGlass(
+                            shape = pillShape,
+                            area = DesktopBlurArea.APP_CHROME,
+                        )
+                        .padding(horizontal = 4.dp)
+                        .registerTitleBarInteractive("album_top_actions"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (onShare != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 32.dp, height = 30.dp)
+                                .clip(CircleShape)
+                                .desktopHoverWash()
+                                .clickable(onClick = onShare),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.album_share),
+                                contentDescription = DesktopStrings["share", "Share"],
+                                tint = glassContentTint,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(width = 32.dp, height = 30.dp)
+                            .clip(CircleShape)
+                            .desktopHoverWash()
+                            .clickable(onClick = onOpenMore),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.album_more),
+                            contentDescription = DesktopStrings["more", "More"],
+                            tint = glassContentTint,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                if (moreOpen) {
+                    moreMenu()
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .widthIn(min = 190.dp, max = 230.dp)
+                    .desktopLiquidGlass(
+                        shape = pillShape,
+                        area = DesktopBlurArea.APP_CHROME,
+                    )
+                    .padding(horizontal = 12.dp)
+                    .registerTitleBarInteractive("album_top_search"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.album_search),
+                    contentDescription = null,
+                    tint = glassContentTint.copy(alpha = 0.72f),
+                    modifier = Modifier.size(13.dp),
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = DesktopStrings["find_in_album", "Find in Album"],
+                            color = glassContentTint.copy(alpha = 0.55f),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = glassContentTint,
+                            fontSize = 13.sp,
+                            fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
+                        ),
+                        cursorBrush = SolidColor(DesktopAccent),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(glassContentTint.copy(alpha = 0.16f))
+                            .clickable { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.album_close),
+                            contentDescription = DesktopStrings["close_search", "Close search"],
+                            tint = glassContentTint,
+                            modifier = Modifier.size(8.dp),
+                        )
+                    }
+                }
             }
         }
     }
