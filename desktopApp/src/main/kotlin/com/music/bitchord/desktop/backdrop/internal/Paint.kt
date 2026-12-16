@@ -13,11 +13,11 @@ import org.jetbrains.skia.FilterBlurMode
 import org.jetbrains.skia.MaskFilter
 
 internal fun Paint.blur(radius: Float) {
-    this.asFrameworkPaint().maskFilter =
+    this.compatSkiaPaint().maskFilter =
         if (radius > 0f) MaskFilter.makeBlur(FilterBlurMode.NORMAL, radius / 2f)
         else null
 }
 
 internal fun Paint.setRuntimeShader(runtimeShader: RuntimeShader?) {
-    this.asFrameworkPaint().shader = runtimeShader?.asSkiaShader()
+    this.compatSkiaPaint().shader = runtimeShader?.asSkiaShader()
 }
