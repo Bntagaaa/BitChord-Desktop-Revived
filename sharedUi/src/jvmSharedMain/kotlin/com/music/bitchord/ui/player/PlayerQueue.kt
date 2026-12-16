@@ -2,6 +2,7 @@ package com.music.bitchord.ui.player
 
 import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.icons.SfStyleIcons
+import com.music.bitchord.ui.screens.desktopSmoothWheelScroll
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -352,6 +353,7 @@ internal fun InlineQueue(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .desktopSmoothWheelScroll(listState)
                     // Without this the sheet treats the list's leftover scroll as a
                     // drag on itself and slides the whole player away.
                     .nestedScroll(keepScroll)

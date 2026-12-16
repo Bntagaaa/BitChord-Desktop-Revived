@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.desktop.icons.DesktopIcons
+import com.music.bitchord.ui.screens.desktopSmoothWheelScroll
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -162,8 +163,11 @@ internal fun DesktopNowPlayingDetailsPanel(
     val showLike = signedIn && song.localUri == null
     val upcoming = queue.withIndex().filter { it.index > queueIndex }.take(2)
 
+    val detailsScrollState = rememberScrollState()
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier.fillMaxSize()
+            .desktopSmoothWheelScroll(detailsScrollState)
+            .verticalScroll(detailsScrollState)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {

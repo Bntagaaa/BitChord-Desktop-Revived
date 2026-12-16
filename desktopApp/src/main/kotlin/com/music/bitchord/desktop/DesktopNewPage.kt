@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.ui.cursor.Button
+import com.music.bitchord.ui.screens.desktopSmoothWheelScroll
 import com.music.bitchord.ui.cursor.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -85,7 +86,7 @@ internal fun DesktopNewPage(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).desktopSmoothWheelScroll(listState),
             contentPadding = PaddingValues(
                 top = if (integratedTitleBar || linuxHeaderActive) 0.dp else 8.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,

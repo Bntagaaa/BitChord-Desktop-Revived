@@ -3,6 +3,7 @@ package com.music.bitchord.ui.player
 import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.cursor.combinedClickable
 import com.music.bitchord.ui.icons.SfStyleIcons
+import com.music.bitchord.ui.screens.desktopSmoothWheelScroll
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -2097,6 +2098,7 @@ internal fun LyricsPanel(
         state = listState,
         modifier = modifier
             .bleedHorizontally(PLAYER_GUTTER)
+            .desktopSmoothWheelScroll(listState)
             .nestedScroll(controlsOnScroll)
             .nestedScroll(keepScroll)
             // Browsing leaves taps to each lyric row's seek action throughout

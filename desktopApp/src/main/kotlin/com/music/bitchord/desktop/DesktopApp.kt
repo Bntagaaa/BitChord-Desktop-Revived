@@ -61,6 +61,7 @@ import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.LocalArtworkScrolling
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopSmoothScrollEnabled
+import com.music.bitchord.ui.screens.desktopSmoothWheelScroll
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.ui.screens.desktopCompactTrackTitleStyle
 import com.music.bitchord.ui.screens.desktopTopScrollFade
@@ -7063,7 +7064,7 @@ private fun DesktopSidebar(
                             painter = painterResource(Res.drawable.sidebar_toggle),
                             contentDescription = "Collapse sidebar",
                             tint = DesktopSecondary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.width(19.dp).height(15.dp),
                         )
                     }
                 }
@@ -7107,7 +7108,7 @@ private fun DesktopSidebar(
                             painter = painterResource(Res.drawable.sidebar_toggle),
                             contentDescription = "Collapse sidebar",
                             tint = DesktopSecondary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.width(19.dp).height(15.dp),
                         )
                     }
                 }
@@ -8463,7 +8464,10 @@ private fun DesktopArtistPage(
                             val viewportHeight = maxHeight
                             LazyColumn(
                                 state = artistListState,
-                                modifier = Modifier.fillMaxSize().layerBackdrop(artistBackdrop),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .desktopSmoothWheelScroll(artistListState)
+                                    .layerBackdrop(artistBackdrop),
                                 contentPadding = pagePadding(bottom = 32.dp),
                             ) {
                                 item(key = "artist-header") {
@@ -10225,6 +10229,7 @@ private fun DesktopCollectionPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .desktopSmoothWheelScroll(collectionListState)
                         .then(if (useAppleTopBar) Modifier else Modifier.desktopTopScrollFade(collectionListState)),
                     contentPadding = pagePadding(
                         start = DesktopPageGutter,

@@ -108,7 +108,7 @@ fun MixesScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().desktopSmoothWheelScroll(listState),
             contentPadding = contentPadding,
         ) {
             if (title != null) {
