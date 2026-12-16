@@ -4,11 +4,13 @@ import android.content.Context
 import android.media.MediaDataSource
 import android.net.Uri
 import android.util.Log
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.smart.AudioDecoder
 import com.music.bitchord.playback.smart.AutomixModels
 import com.music.bitchord.playback.smart.LocalAudioSource
 import com.music.bitchord.playback.smart.MelSpectrogram
+import com.music.bitchord.playback.smart.VocalTracker
 import com.music.bitchord.playback.karaoke.TrackMasks.Result
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -37,10 +39,15 @@ class KaraokeMasks(context: Context) {
         modelPath = { AutomixModels.path(AutomixModels.STEMS) },
         threads = 2,
     )
+    private val vocalTracker = VocalTracker(
+        modelPath = { AutomixModels.path(AutomixModels.VOCALS) },
+        inferenceThreads = { 2 },
+    )
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var order: List<Pair<String, TrackMasks>> = emptyList()
     private var job: Job? = null
+    private var lastVocalOnly = AppSettings.karaokeVocalOnly.value
     private val lastPartialPrefix = HashMap<Pair<String, Int>, Long>()
 
     /** True while the stem model is still downloading. */
@@ -50,13 +57,20 @@ class KaraokeMasks(context: Context) {
     /** Masks for [current] and [next], current worked first; any other track's are let go. */
     @Synchronized
     fun follow(current: Item?, next: Item?): Pair<TrackMasks?, TrackMasks?> {
-        if (runCatching { AutomixModels.path(AutomixModels.STEMS) }.isFailure) {
+        val vocalOnly = AppSettings.karaokeVocalOnly.value
+        if (vocalOnly != lastVocalOnly) {
+            lastVocalOnly = vocalOnly
+            order = emptyList()
+            lastPartialPrefix.clear()
+        }
+        val activeModel = if (vocalOnly) AutomixModels.VOCALS else AutomixModels.STEMS
+        if (runCatching { AutomixModels.path(activeModel) }.isFailure) {
             awaitingModel = true
             AutomixModels.downloadKaraoke()
         }
         val held = order.toMap()
         order = listOfNotNull(current, next).distinctBy { it.id }.map { item ->
-            item.id to (held[item.id] ?: TrackMasks { index -> window(item, index) })
+            item.id to (held[item.id] ?: TrackMasks { index -> window(item, index, vocalOnly) })
         }
         if (job?.isActive != true) job = scope.launch {
             while (isActive) {
@@ -77,13 +91,17 @@ class KaraokeMasks(context: Context) {
         order = emptyList()
         lastPartialPrefix.clear()
         // On the same single thread, so after any segment still running.
-        scope.launch { separator.close() }
+        scope.launch {
+            separator.close()
+            vocalTracker.close()
+        }
     }
 
-    private fun window(item: Item, index: Int): Result = try {
+    private fun window(item: Item, index: Int, vocalOnly: Boolean): Result = try {
         val start = index * TrackMasks.STEP_SECONDS
         if (item.durationSeconds > 0 && start >= item.durationSeconds) return Result.PastEnd
-        if (runCatching { AutomixModels.path(AutomixModels.STEMS) }.isFailure) {
+        val activeModel = if (vocalOnly) AutomixModels.VOCALS else AutomixModels.STEMS
+        if (runCatching { AutomixModels.path(activeModel) }.isFailure) {
             if (AutomixModels.state.value is AutomixModels.State.Failed) {
                 awaitingModel = false
                 return Result.Failed
@@ -114,17 +132,44 @@ class KaraokeMasks(context: Context) {
         }
         val samples = minOf(left.size, StemSeparator.SEGMENT_SAMPLES)
         if (samples == 0) return if (index > 0) Result.PastEnd else Result.Failed
-        val result = separator.separate(left.copyOf(samples), right.copyOf(samples))
-            ?: return Result.Failed.also { Log.w(TAG, "No stems for ${item.id} window $index") }
+        val stems = if (vocalOnly) {
+            val mask = vocalTracker.mask(left.copyOf(samples), right.copyOf(samples), TrackMasks.MODEL_RATE)
+                ?: return Result.Failed.also { Log.w(TAG, "No vocal mask for ${item.id} window $index") }
+            toStems(mask)
+        } else {
+            separator.separate(left.copyOf(samples), right.copyOf(samples))?.stems
+                ?: return Result.Failed.also { Log.w(TAG, "No stems for ${item.id} window $index") }
+        }
         if (samples >= StemSeparator.SEGMENT_SAMPLES * 0.9) {
             KaraokeDevice.record(TrackMasks.STEP_SECONDS, System.currentTimeMillis() - began)
         }
-        Result.Ready(TrackMasks.Window(realStart, result.stems))
+        Result.Ready(TrackMasks.Window(realStart, stems))
     } catch (e: CancellationException) {
         throw e
     } catch (t: Throwable) {
         Log.w(TAG, "Karaoke window $index failed for ${item.id}", t)
         Result.Failed
+    }
+
+    private fun toStems(mask: VocalTracker.VocalMask): StemSeparator.Stems {
+        val frames = mask.frames
+        val bins = minOf(mask.bins, StemSeparator.BINS)
+        val out = ByteArray(StemSeparator.STEMS * StemSeparator.CHANNELS * StemSeparator.BINS * frames)
+        val channelStride = StemSeparator.BINS * frames
+        val vocalBase = StemSeparator.VOCALS * StemSeparator.CHANNELS * channelStride
+        val otherBase = StemSeparator.OTHER * StemSeparator.CHANNELS * channelStride
+        for (c in 0 until StemSeparator.CHANNELS) {
+            for (b in 0 until bins) {
+                val srcRow = (c * mask.bins + b) * frames
+                val dstOffset = c * channelStride + b * frames
+                for (f in 0 until frames) {
+                    val v = mask.values[srcRow + f].toInt() and 0xFF
+                    out[vocalBase + dstOffset + f] = v.toByte()
+                    out[otherBase + dstOffset + f] = (255 - v).toByte()
+                }
+            }
+        }
+        return StemSeparator.Stems(out, frames)
     }
 
     private class Copy(val complete: Boolean, val cachedPrefix: Long, val open: () -> MediaDataSource?)

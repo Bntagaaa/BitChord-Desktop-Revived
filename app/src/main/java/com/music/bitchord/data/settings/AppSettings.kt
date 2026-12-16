@@ -490,6 +490,9 @@ object AppSettings {
     /** Karaoke offered at all (Settings, in beta): without it the lyrics view has no mic. */
     val karaokeFeature = MutableStateFlow(false)
 
+    /** Use the lighter 9 MB vocal-only model instead of 4-stem separation. */
+    val karaokeVocalOnly = MutableStateFlow(false)
+
     /** Karaoke's four levels (vocals, drums, bass, other), 1 as recorded and 0 as much out as the stems find. */
     val karaokeMix = MutableStateFlow(com.music.bitchord.ui.player.KaraokeMix())
 
@@ -1299,6 +1302,7 @@ object AppSettings {
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
         homeSpeedDial.value = prefs.getBoolean(KEY_HOME_SPEED_DIAL, false)
         karaokeFeature.value = prefs.getBoolean(KEY_KARAOKE_FEATURE, false)
+        karaokeVocalOnly.value = prefs.getBoolean(KEY_KARAOKE_VOCAL_ONLY, false)
         hideHomeChips.value = prefs.getBoolean(KEY_HIDE_HOME_CHIPS, false)
         hideHomeMoods.value = prefs.getBoolean(KEY_HIDE_HOME_MOODS, false)
         homeLayout.value = prefs.getString(KEY_HOME_LAYOUT, null)
@@ -1849,6 +1853,11 @@ object AppSettings {
         karaokeFeature.value = value
         if (!value) karaokeEnabled.value = false
         prefs.edit().putBoolean(KEY_KARAOKE_FEATURE, value).apply()
+    }
+
+    fun setKaraokeVocalOnly(value: Boolean) {
+        karaokeVocalOnly.value = value
+        prefs.edit().putBoolean(KEY_KARAOKE_VOCAL_ONLY, value).apply()
     }
 
     fun setHomeSpeedDial(value: Boolean) {
@@ -2781,6 +2790,7 @@ object AppSettings {
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
     private const val KEY_HOME_SPEED_DIAL = "home_speed_dial"
     private const val KEY_KARAOKE_FEATURE = "karaoke_feature"
+    private const val KEY_KARAOKE_VOCAL_ONLY = "karaoke_vocal_only"
     private const val KEY_HIDE_HOME_CHIPS = "hide_home_chips"
     private const val KEY_HOME_LAYOUT = "home_layout"
     private const val KEY_HIDE_HOME_MOODS = "hide_home_moods"

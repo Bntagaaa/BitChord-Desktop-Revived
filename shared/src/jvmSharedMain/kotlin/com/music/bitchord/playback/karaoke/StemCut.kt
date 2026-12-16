@@ -2,6 +2,7 @@ package com.music.bitchord.playback.karaoke
 
 import com.music.bitchord.playback.karaoke.StemSeparator.Companion.BINS
 import com.music.bitchord.playback.karaoke.StemSeparator.Companion.STEMS
+import com.music.bitchord.playback.karaoke.StemSeparator.Companion.VOCALS
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -20,7 +21,10 @@ import kotlin.math.cos
  * untouched (no shares yet, or every level at 1) the output is that delayed input itself
  * rather than its resynthesis, so Karaoke at 100% is the original audio bit for bit.
  */
-class StemCut(private val channels: Int = 2) {
+class StemCut(
+    private val channels: Int = 2,
+    private val instantVocalFallback: Boolean = false,
+) {
     /** The sliders, in [StemSeparator]'s stem order: 1 as recorded, 0 gone. */
     val levels = FloatArray(STEMS) { 1f }
 
@@ -83,36 +87,43 @@ class StemCut(private val channels: Int = 2) {
         }
         val centre = position - FFT / 2
         var cut = false
-        for (c in 0 until channels) {
-            val x = history[c]
-            val acc = sum[c]
-            if (!untouched && sharesAt(centre, c, shares)) {
-                cut = true
-                for (t in 0 until FFT) {
-                    re[t] = x[t] * WINDOW[t]
-                    im[t] = 0f
-                }
-                KaraokeFft.transform(re, im, inverse = false)
-                for (k in 0 until BINS) {
-                    var kept = 0f
-                    var total = 0f
-                    for (s in 0 until STEMS) {
-                        val share = shares[s * BINS + k]
-                        kept += applied[s] * share
-                        total += share
+        val useFallback = instantVocalFallback && channels == 2 && !untouched && applied[VOCALS] < 1f
+        if (useFallback && !sharesAt(centre, 0, shares)) {
+            centerCutFallback()
+            cut = true
+        } else {
+            for (c in 0 until channels) {
+                val x = history[c]
+                val acc = sum[c]
+                val hasShares = !untouched && ((useFallback && c == 0) || sharesAt(centre, c, shares))
+                if (hasShares) {
+                    cut = true
+                    for (t in 0 until FFT) {
+                        re[t] = x[t] * WINDOW[t]
+                        im[t] = 0f
                     }
-                    val keep = if (total > 0f) kept / total else 1f
-                    re[k] *= keep
-                    im[k] *= keep
+                    KaraokeFft.transform(re, im, inverse = false)
+                    for (k in 0 until BINS) {
+                        var kept = 0f
+                        var total = 0f
+                        for (s in 0 until STEMS) {
+                            val share = shares[s * BINS + k]
+                            kept += applied[s] * share
+                            total += share
+                        }
+                        val keep = if (total > 0f) kept / total else 1f
+                        re[k] *= keep
+                        im[k] *= keep
+                    }
+                    for (k in 1 until FFT / 2) {
+                        re[FFT - k] = re[k]
+                        im[FFT - k] = -im[k]
+                    }
+                    KaraokeFft.transform(re, im, inverse = true)
+                    for (t in 0 until FFT) acc[t] += re[t] * WINDOW[t] / OVERLAP
+                } else {
+                    for (t in 0 until FFT) acc[t] += x[t] * WINDOW[t] * WINDOW[t] / OVERLAP
                 }
-                for (k in 1 until FFT / 2) {
-                    re[FFT - k] = re[k]
-                    im[FFT - k] = -im[k]
-                }
-                KaraokeFft.transform(re, im, inverse = true)
-                for (t in 0 until FFT) acc[t] += re[t] * WINDOW[t] / OVERLAP
-            } else {
-                for (t in 0 until FFT) acc[t] += x[t] * WINDOW[t] * WINDOW[t] / OVERLAP
             }
         }
         if (cut) cutFrames = FFT / HOP
@@ -124,6 +135,54 @@ class StemCut(private val channels: Int = 2) {
             history[c].copyInto(history[c], 0, HOP, FFT)
         }
         if (cutFrames > 0) cutFrames--
+    }
+
+    /**
+     * Instant spectral center-cut while AI stem masks are still preparing: attenuates the
+     * mid (L+R)/2 component in the vocal band (~130 Hz - 7 kHz) while keeping bass, highs,
+     * and stereo sides intact.
+     */
+    private fun centerCutFallback() {
+        val left = history[0]
+        val right = history[1]
+        for (t in 0 until FFT) {
+            val w = WINDOW[t]
+            re[t] = left[t] * w
+            im[t] = right[t] * w
+        }
+        KaraokeFft.transform(re, im, inverse = false)
+        val vocalCut = 1f - applied[VOCALS]
+        val nyquist = FFT / 2
+        for (k in 1 until nyquist) {
+            val weight = BAND_WEIGHT[k]
+            if (weight <= 0f) continue
+            val m = FFT - k
+            val lRe = 0.5f * (re[k] + re[m])
+            val lIm = 0.5f * (im[k] - im[m])
+            val rRe = 0.5f * (im[k] + im[m])
+            val rIm = 0.5f * (re[m] - re[k])
+            val midRe = 0.5f * (lRe + rRe)
+            val midIm = 0.5f * (lIm + rIm)
+            val sideRe = 0.5f * (lRe - rRe)
+            val sideIm = 0.5f * (lIm - rIm)
+            val midGain = 1f - vocalCut * weight
+            val lOutRe = sideRe + midRe * midGain
+            val lOutIm = sideIm + midIm * midGain
+            val rOutRe = -sideRe + midRe * midGain
+            val rOutIm = -sideIm + midIm * midGain
+            re[k] = lOutRe - rOutIm
+            im[k] = lOutIm + rOutRe
+            re[m] = lOutRe + rOutIm
+            im[m] = -lOutIm + rOutRe
+        }
+        KaraokeFft.transform(re, im, inverse = true)
+        val acc0 = sum[0]
+        val acc1 = sum[1]
+        for (t in 0 until FFT) {
+            val scale = WINDOW[t] / OVERLAP
+            acc0[t] += re[t] * scale
+            acc1[t] += im[t] * scale
+        }
     }
 
     companion object {
@@ -138,5 +197,14 @@ class StemCut(private val channels: Int = 2) {
         private const val SETTLED = 0.01f
 
         private val WINDOW = FloatArray(FFT) { (0.5 - 0.5 * cos(2 * PI * it / FFT)).toFloat() }
+        private val BAND_WEIGHT = FloatArray(BINS) { k ->
+            when {
+                k < 12 -> 0f
+                k < 22 -> (k - 12) / 10f
+                k <= 650 -> 1f
+                k < 750 -> (750 - k) / 100f
+                else -> 0f
+            }
+        }
     }
 }

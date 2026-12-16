@@ -5,8 +5,10 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import com.music.bitchord.playback.smart.AnalysisLog
 import java.io.File
+import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CompletableFuture
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -53,11 +55,14 @@ class StemSeparator(
     // Reusable buffers to avoid ~50 MB+ of churn per 7.8 s segment; released in close().
     private var inputArray: FloatArray? = null
     private var inputBuffer: ByteBuffer? = null
-    private var paddedBuffer: FloatArray? = null
+    private var paddedLeft: FloatArray? = null
+    private var paddedRight: FloatArray? = null
     private var fftRe: FloatArray? = null
     private var fftIm: FloatArray? = null
-    private var stemReRows: Array<FloatArray>? = null
-    private var stemImRows: Array<FloatArray>? = null
+    private var stemReRows0: Array<FloatArray>? = null
+    private var stemImRows0: Array<FloatArray>? = null
+    private var stemReRows1: Array<FloatArray>? = null
+    private var stemImRows1: Array<FloatArray>? = null
 
     private fun session(): OrtSession? {
         session?.let { return it }
@@ -116,11 +121,14 @@ class StemSeparator(
             usingAccelerator = false
             inputArray = null
             inputBuffer = null
-            paddedBuffer = null
+            paddedLeft = null
+            paddedRight = null
             fftRe = null
             fftIm = null
-            stemReRows = null
-            stemImRows = null
+            stemReRows0 = null
+            stemImRows0 = null
+            stemReRows1 = null
+            stemImRows1 = null
         }
     }
 
@@ -133,8 +141,7 @@ class StemSeparator(
         val started = System.currentTimeMillis()
         val count = 4 * BINS * FRAMES
         val array = inputArray ?: FloatArray(count).also { inputArray = it }
-        spectrumOf(left, 0, array)
-        spectrumOf(right, 1, array)
+        spectrumStereo(left, right, array)
         var sum = 0.0
         for (i in 0 until count) sum += array[i]
         val mean = (sum / count).toFloat()
@@ -151,18 +158,15 @@ class StemSeparator(
             ?: ByteBuffer.allocateDirect(count * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).also {
                 inputBuffer = it
             }
-        val spectrum = byteBuf.asFloatBuffer().apply {
-            clear()
-            put(array)
-            rewind()
-        }
+        (byteBuf as Buffer).clear()
+        byteBuf.asFloatBuffer().put(array)
         val shape = longArrayOf(1, 4, BINS.toLong(), FRAMES.toLong())
         val frames = (left.size - 1) / HOP + 1
-        return runInference(spectrum, shape, mean, std, frames, left.size, started)
+        return runInference(byteBuf, shape, mean, std, frames, left.size, started)
     }
 
     private fun runInference(
-        spectrum: java.nio.FloatBuffer,
+        byteBuf: ByteBuffer,
         shape: LongArray,
         mean: Float,
         std: Float,
@@ -174,7 +178,7 @@ class StemSeparator(
         val active = session() ?: return null
         val usedAccel = usingAccelerator
         return runCatching {
-            OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), spectrum, shape).use { tensor ->
+            OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), byteBuf.asFloatBuffer(), shape).use { tensor ->
                 active.run(mapOf(active.inputNames.first() to tensor)).use { outputs ->
                     val out = (outputs.get(0) as OnnxTensor).floatBuffer
                     val stems = sharesOf(out, mean, std, frames)
@@ -192,19 +196,15 @@ class StemSeparator(
                     acceleratorDisabled = true
                     usingAccelerator = false
                 }
-                spectrum.rewind()
-                return runInference(spectrum, shape, mean, std, frames, sampleCount, started, allowCpuFallback = false)
+                return runInference(byteBuf, shape, mean, std, frames, sampleCount, started, allowCpuFallback = false)
             }
             AnalysisLog.warn("Stem separation failed", error)
             null
         }
     }
 
-    /** One channel's STFT into input channels `2c` (real) and `2c + 1` (imaginary). */
-    private fun spectrumOf(samples: FloatArray, channel: Int, into: FloatArray) {
-        // The segment zero-padded to PADDED_SAMPLES, then reflect-padded by FFT / 2 each side.
+    private fun reflectPad(samples: FloatArray, padded: FloatArray) {
         val half = FFT / 2
-        val padded = paddedBuffer ?: FloatArray(PADDED_SAMPLES + FFT).also { paddedBuffer = it }
         val copyCount = minOf(samples.size, PADDED_SAMPLES)
         samples.copyInto(padded, half, 0, copyCount)
         if (copyCount < PADDED_SAMPLES) padded.fill(0f, half + copyCount, half + PADDED_SAMPLES)
@@ -213,56 +213,110 @@ class StemSeparator(
             val tailIdx = PADDED_SAMPLES - 1 - i
             padded[half + PADDED_SAMPLES - 1 + i] = if (tailIdx < samples.size) samples[tailIdx] else 0f
         }
+    }
+
+    /**
+     * Stereo STFT into `[L_re, L_im, R_re, R_im]` using 2-channel real FFT packing
+     * (`z = left + j*right`), halving the number of complex FFTs per segment (676 -> 338).
+     */
+    internal fun spectrumStereo(left: FloatArray, right: FloatArray, into: FloatArray) {
+        val pLeft = paddedLeft ?: FloatArray(PADDED_SAMPLES + FFT).also { paddedLeft = it }
+        val pRight = paddedRight ?: FloatArray(PADDED_SAMPLES + FFT).also { paddedRight = it }
+        reflectPad(left, pLeft)
+        reflectPad(right, pRight)
         val re = fftRe ?: FloatArray(FFT).also { fftRe = it }
         val im = fftIm ?: FloatArray(FFT).also { fftIm = it }
         val norm = 1f / sqrt(FFT.toFloat())
-        val realBase = (2 * channel) * BINS * FRAMES
-        val imagBase = (2 * channel + 1) * BINS * FRAMES
+        val halfNorm = 0.5f * norm
+        val planeStride = BINS * FRAMES
+        val lReBase = 0
+        val lImBase = planeStride
+        val rReBase = 2 * planeStride
+        val rImBase = 3 * planeStride
+        val nyquist = FFT / 2
         for (frame in 0 until FRAMES) {
-            padded.copyInto(re, 0, frame * HOP, frame * HOP + FFT)
-            im.fill(0f)
+            val offset = frame * HOP
+            pLeft.copyInto(re, 0, offset, offset + FFT)
+            pRight.copyInto(im, 0, offset, offset + FFT)
             KaraokeFft.transform(re, im, inverse = false)
-            for (bin in 0 until BINS) {
-                into[realBase + bin * FRAMES + frame] = re[bin] * norm
-                into[imagBase + bin * FRAMES + frame] = im[bin] * norm
+
+            into[lReBase + frame] = re[0] * norm
+            into[lImBase + frame] = 0f
+            into[rReBase + frame] = im[0] * norm
+            into[rImBase + frame] = 0f
+
+            into[lReBase + nyquist * FRAMES + frame] = re[nyquist] * norm
+            into[lImBase + nyquist * FRAMES + frame] = 0f
+            into[rReBase + nyquist * FRAMES + frame] = im[nyquist] * norm
+            into[rImBase + nyquist * FRAMES + frame] = 0f
+
+            for (bin in 1 until nyquist) {
+                val mirror = FFT - bin
+                val reK = re[bin]
+                val imK = im[bin]
+                val reM = re[mirror]
+                val imM = im[mirror]
+                val rowOffset = bin * FRAMES + frame
+                into[lReBase + rowOffset] = (reK + reM) * halfNorm
+                into[lImBase + rowOffset] = (imK - imM) * halfNorm
+                into[rReBase + rowOffset] = (imK + imM) * halfNorm
+                into[rImBase + rowOffset] = (reM - reK) * halfNorm
             }
         }
     }
 
-    /** Each stem's share of every bin's power, from the model's normalised stem spectra. */
+    /** Each stem's share of every bin's power, parallelized across left and right channels. */
     private fun sharesOf(out: java.nio.FloatBuffer, mean: Float, std: Float, frames: Int): Stems {
         val values = ByteArray(STEMS * CHANNELS * BINS * frames)
-        val reRows = stemReRows ?: Array(STEMS) { FloatArray(FRAMES) }.also { stemReRows = it }
-        val imRows = stemImRows ?: Array(STEMS) { FloatArray(FRAMES) }.also { stemImRows = it }
+        val re0 = stemReRows0 ?: Array(STEMS) { FloatArray(FRAMES) }.also { stemReRows0 = it }
+        val im0 = stemImRows0 ?: Array(STEMS) { FloatArray(FRAMES) }.also { stemImRows0 = it }
+        val re1 = stemReRows1 ?: Array(STEMS) { FloatArray(FRAMES) }.also { stemReRows1 = it }
+        val im1 = stemImRows1 ?: Array(STEMS) { FloatArray(FRAMES) }.also { stemImRows1 = it }
+        val outRight = out.duplicate()
+        val rightTask = CompletableFuture.runAsync {
+            fillChannelShares(outRight, channel = 1, mean, std, frames, re1, im1, values)
+        }
+        fillChannelShares(out, channel = 0, mean, std, frames, re0, im0, values)
+        rightTask.join()
+        return Stems(values, frames)
+    }
+
+    private fun fillChannelShares(
+        out: java.nio.FloatBuffer,
+        channel: Int,
+        mean: Float,
+        std: Float,
+        frames: Int,
+        reRows: Array<FloatArray>,
+        imRows: Array<FloatArray>,
+        values: ByteArray,
+    ) {
         val power = FloatArray(STEMS)
-        for (channel in 0 until CHANNELS) {
-            for (bin in 0 until BINS) {
+        for (bin in 0 until BINS) {
+            for (stem in 0 until STEMS) {
+                val reBase = ((stem * 4 + 2 * channel) * BINS + bin) * FRAMES
+                val imBase = ((stem * 4 + 2 * channel + 1) * BINS + bin) * FRAMES
+                (out as Buffer).position(reBase)
+                out.get(reRows[stem], 0, frames)
+                (out as Buffer).position(imBase)
+                out.get(imRows[stem], 0, frames)
+            }
+            for (frame in 0 until frames) {
+                var total = 0f
                 for (stem in 0 until STEMS) {
-                    val reBase = ((stem * 4 + 2 * channel) * BINS + bin) * FRAMES
-                    val imBase = ((stem * 4 + 2 * channel + 1) * BINS + bin) * FRAMES
-                    out.position(reBase)
-                    out.get(reRows[stem], 0, frames)
-                    out.position(imBase)
-                    out.get(imRows[stem], 0, frames)
+                    val re = reRows[stem][frame] * std + mean
+                    val im = imRows[stem][frame] * std + mean
+                    val p = re * re + im * im
+                    power[stem] = p
+                    total += p
                 }
-                for (frame in 0 until frames) {
-                    var total = 0f
-                    for (stem in 0 until STEMS) {
-                        val re = reRows[stem][frame] * std + mean
-                        val im = imRows[stem][frame] * std + mean
-                        val p = re * re + im * im
-                        power[stem] = p
-                        total += p
-                    }
-                    val invTotal = if (total > 0f) 255f / total else 0f
-                    for (stem in 0 until STEMS) {
-                        val byteVal = if (total > 0f) (power[stem] * invTotal).roundToInt() else 64
-                        values[((stem * CHANNELS + channel) * BINS + bin) * frames + frame] = byteVal.toByte()
-                    }
+                val invTotal = if (total > 0f) 255f / total else 0f
+                for (stem in 0 until STEMS) {
+                    val byteVal = if (total > 0f) (power[stem] * invTotal).roundToInt() else 64
+                    values[((stem * CHANNELS + channel) * BINS + bin) * frames + frame] = byteVal.toByte()
                 }
             }
         }
-        return Stems(values, frames)
     }
 
     companion object {

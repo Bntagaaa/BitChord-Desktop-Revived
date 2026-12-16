@@ -1782,7 +1782,11 @@ class PlaybackService : MediaLibraryService() {
         // Karaoke on and off, its slider, and the lyrics view's word on the track; while
         // on, the masks are kept ahead of the playhead and the button told what is happening.
         scope.launch {
-            combine(AppSettings.karaokeEnabled, AppSettings.karaokeMix) { _, _ -> }.collectLatest {
+            combine(
+                AppSettings.karaokeEnabled,
+                AppSettings.karaokeMix,
+                AppSettings.karaokeVocalOnly,
+            ) { _, _, _ -> }.collectLatest {
                 syncKaraoke()
                 while (AppSettings.karaokeEnabled.value) {
                     publishKaraoke()

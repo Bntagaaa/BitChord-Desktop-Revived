@@ -64,9 +64,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run LAN Connect unit tests
+      - name: Run LAN Connect & Karaoke unit tests
         run: |
-          ./gradlew :shared:jvmTest --tests "com.music.bitchord.data.connect.*" :app:testDevDebugUnitTest --tests "com.music.bitchord.playback.connect.*"
+          ./gradlew :shared:jvmTest --tests "com.music.bitchord.data.connect.*" --tests "com.music.bitchord.playback.karaoke.*" :app:testDevDebugUnitTest --tests "com.music.bitchord.playback.connect.*" --tests "com.music.bitchord.playback.karaoke.*"
 
       - name: Build Signed Phone (+ Wear OS) Prod Release APKs
         run: ./gradlew :app:assembleProdRelease

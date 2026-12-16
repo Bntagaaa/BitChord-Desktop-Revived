@@ -107,4 +107,71 @@ class StemCutTest {
         val hop = StemCut.HOP
         assertEquals(listOf(44_100L + hop - 2_048, 44_100L + 2 * hop - 2_048, 44_100L + 3 * hop - 2_048), centres)
     }
+
+    @Test
+    fun `instant center-cut fallback attenuates center vocals while keeping stereo sides and bass`() {
+        val frames = LATENCY * 6
+        val input = FloatArray(frames * 2) { i ->
+            val t = i / 2
+            val c = i % 2
+            val bass = 0.4 * sin(2 * PI * 80.0 * t / rate)
+            val centerVocal = 0.5 * sin(2 * PI * 1_000.0 * t / rate)
+            val sideInstrument = if (c == 0) 0.3 * sin(2 * PI * 2_500.0 * t / rate) else -0.3 * sin(2 * PI * 2_500.0 * t / rate)
+            (bass + centerVocal + sideInstrument).toFloat()
+        }
+        val cut = StemCut(instantVocalFallback = true).apply { levels[VOCALS] = 0f }
+        val out = run(cut, input) { _, _, _ -> false }
+        val from = LATENCY * 2 * 3
+        val expected = FloatArray(out.size) { i ->
+            val t = i / 2 - LATENCY
+            val c = i % 2
+            val bass = 0.4 * sin(2 * PI * 80.0 * t / rate)
+            val sideInstrument = if (c == 0) 0.3 * sin(2 * PI * 2_500.0 * t / rate) else -0.3 * sin(2 * PI * 2_500.0 * t / rate)
+            (bass + sideInstrument).toFloat()
+        }
+        val residual = FloatArray(out.size) { out[it] - expected[it] }
+        assertTrue(rms(residual, from) < 0.05 * rms(expected, from), "residual ${rms(residual, from)}")
+    }
+
+    @Test
+    fun `2-channel real FFT spectrumStereo matches separate real FFTs`() {
+        val len = 44_100
+        val left = FloatArray(len) { i -> (0.4 * sin(2 * PI * 440.0 * i / rate) + 0.2 * sin(2 * PI * 1200.0 * i / rate)).toFloat() }
+        val right = FloatArray(len) { i -> (0.3 * sin(2 * PI * 660.0 * i / rate + 0.7)).toFloat() }
+        val sep = StemSeparator(modelPath = { "" }, threads = 1)
+        val stereo = FloatArray(4 * BINS * (345_088 / StemSeparator.HOP + 1))
+        sep.spectrumStereo(left, right, stereo)
+        val frames = 345_088 / StemSeparator.HOP + 1
+        val planeStride = BINS * frames
+
+        // Check a few frames directly against single-channel FFT
+        val half = StemSeparator.FFT / 2
+        val paddedL = FloatArray(345_088 + StemSeparator.FFT)
+        val paddedR = FloatArray(345_088 + StemSeparator.FFT)
+        left.copyInto(paddedL, half)
+        right.copyInto(paddedR, half)
+        for (i in 1..half) {
+            paddedL[half - i] = left[i]
+            paddedR[half - i] = right[i]
+        }
+        val norm = 1f / sqrt(StemSeparator.FFT.toFloat())
+        val re = FloatArray(StemSeparator.FFT)
+        val im = FloatArray(StemSeparator.FFT)
+        for (frame in listOf(0, 10, 40)) {
+            paddedL.copyInto(re, 0, frame * StemSeparator.HOP, frame * StemSeparator.HOP + StemSeparator.FFT)
+            im.fill(0f)
+            KaraokeFft.transform(re, im, inverse = false)
+            for (bin in 0 until BINS) {
+                assertEquals(re[bin] * norm, stereo[bin * frames + frame], 1e-5f)
+                assertEquals(im[bin] * norm, stereo[planeStride + bin * frames + frame], 1e-5f)
+            }
+            paddedR.copyInto(re, 0, frame * StemSeparator.HOP, frame * StemSeparator.HOP + StemSeparator.FFT)
+            im.fill(0f)
+            KaraokeFft.transform(re, im, inverse = false)
+            for (bin in 0 until BINS) {
+                assertEquals(re[bin] * norm, stereo[2 * planeStride + bin * frames + frame], 1e-5f)
+                assertEquals(im[bin] * norm, stereo[3 * planeStride + bin * frames + frame], 1e-5f)
+            }
+        }
+    }
 }

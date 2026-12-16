@@ -144,6 +144,15 @@ class VocalTracker(
         return OrtEnvironment.getEnvironment().createSession(path, options)
     }
 
+    /** Releases the ONNX session and its native memory. */
+    fun close() {
+        synchronized(lock) {
+            runCatching { session?.close() }
+            session = null
+            sessionThreads = 0
+        }
+    }
+
     /**
      * Returns one vocal-presence value per STFT frame in [0, 1], or null when unavailable.
      *

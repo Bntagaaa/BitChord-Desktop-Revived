@@ -908,6 +908,19 @@ fun SettingsScreen(
                     onClick = { setKaraoke(!karaokeFeature) },
                 )
             }
+            val karaokeFeatureEnabled by AppSettings.karaokeFeature.collectAsStateWithLifecycle()
+            if (karaokeFeatureEnabled) {
+                row("Vocal-only mode (faster)", "karaoke", "vocal", "fast", "lite", "umx") {
+                    val vocalOnly by AppSettings.karaokeVocalOnly.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        icon = SfIcons.MusicMicrophone,
+                        title = "Vocal-only mode (faster)",
+                        subtitle = "Uses the lighter 9 MB vocal model instead of 4-stem separation",
+                        trailing = { IosSwitch(checked = vocalOnly, onCheckedChange = AppSettings::setKaraokeVocalOnly) },
+                        onClick = { AppSettings.setKaraokeVocalOnly(!vocalOnly) },
+                    )
+                }
+            }
             // The weights Automix and Karaoke run live outside the APK (see
             // AutomixModels): switching either on fetches its own, and this row
             // lets them be fetched ahead of time, retried after a failure, or
