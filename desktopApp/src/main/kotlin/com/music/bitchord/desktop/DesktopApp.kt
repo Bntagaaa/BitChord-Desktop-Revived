@@ -10674,15 +10674,15 @@ private fun DesktopAlbumAppleTopBar(
     val pillShape = RoundedCornerShape(percent = 50)
     val glassContentTint = DesktopForeground
     val isDark = DesktopTheme.isDark
-    val glassEdgeColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
+    val glassEdgeColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
     val buttonSurfaceOpacity = if (isDark) 0.08f else 0.18f
     val buttonBackdropScrim = if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.56f)
     val buttonHighlight: () -> Highlight? = {
         Highlight(
-            width = 0.75.dp,
+            width = 0.85.dp,
             blurRadius = 0.45.dp,
-            alpha = if (isDark) 0.42f else 0.65f,
-            style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 1.15f),
+            alpha = if (isDark) 0.50f else 0.70f,
+            style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 1.0f),
         )
     }
     val buttonShadow: () -> BackdropShadow? = {
@@ -10705,10 +10705,11 @@ private fun DesktopAlbumAppleTopBar(
                     .fillMaxWidth()
                     .height(barHeight)
                     .graphicsLayer { alpha = scrollBlurAlpha }
+                    .background(backdropColor)
                     .desktopLiquidGlass(
                         shape = RectangleShape,
                         area = DesktopBlurArea.APP_CHROME,
-                        blurRadiusDp = 18f,
+                        blurRadiusDp = 12f,
                         surfaceOpacity = if (isDark) 0.22f else 0.52f,
                         useLens = false,
                         backdropScrim = if (isDark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.22f),
