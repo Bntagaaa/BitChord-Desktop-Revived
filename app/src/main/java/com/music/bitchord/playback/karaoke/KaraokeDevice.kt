@@ -37,17 +37,12 @@ object KaraokeDevice {
     @Volatile var mayRun = false
         private set
 
-    /** Whether ORT CPU arena + memory pattern optimization can be enabled safely (>= 6 GB RAM). */
-    @Volatile var preferArena = false
-        private set
-
     private var prefs: SharedPreferences? = null
 
     fun install(context: Context) {
         val manager = context.getSystemService(ActivityManager::class.java)
         val memory = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
         mayRun = true
-        preferArena = manager != null && !manager.isLowRamDevice && memory.totalMem >= 5_500_000_000L
         val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also { prefs = it }
         if (stored.getInt(KEY_VERDICT, 0) == Verdict.TooSlow.ordinal) {
             stored.edit().putInt(KEY_VERDICT, Verdict.Capable.ordinal).apply()
