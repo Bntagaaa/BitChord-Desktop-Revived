@@ -6925,8 +6925,11 @@ private fun DesktopSidebar(
             base.desktopLiquidGlass(
                 shape = RectangleShape,
                 area = DesktopBlurArea.APP_CHROME,
-                blurRadiusDp = 18f,
-                surfaceOpacity = if (DesktopTheme.isDark) 0.58f else 0.72f,
+                blurRadiusDp = 140f,
+                surfaceOpacity = if (DesktopTheme.isDark) 0.46f else 0.66f,
+                saturation = 1.12f,
+                contrast = 0.80f,
+                brightness = if (DesktopTheme.isDark) -0.03f else 0f,
                 useLens = false,
                 highlight = null,
                 shadow = null,
