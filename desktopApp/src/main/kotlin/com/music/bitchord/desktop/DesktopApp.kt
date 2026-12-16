@@ -10357,7 +10357,7 @@ private fun DesktopCollectionPage(
                                             painter = painterResource(Res.drawable.album_shuffle),
                                             contentDescription = DesktopStrings["shuffle", "Shuffle"],
                                             tint = DesktopForeground,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                     Row(
@@ -10376,7 +10376,7 @@ private fun DesktopCollectionPage(
                                             painter = painterResource(Res.drawable.album_play_fill),
                                             contentDescription = null,
                                             tint = DesktopOnAccent,
-                                            modifier = Modifier.size(13.dp),
+                                            modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
@@ -10418,7 +10418,7 @@ private fun DesktopCollectionPage(
                                                 painter = painterResource(Res.drawable.album_plus),
                                                 contentDescription = DesktopStrings["save_to_library", "Save to library"],
                                                 tint = if (savedToLibrary) DesktopAccent else DesktopForeground,
-                                                modifier = Modifier.size(15.dp),
+                                                modifier = Modifier.size(17.dp),
                                             )
                                         }
                                     }
@@ -10675,13 +10675,14 @@ private fun DesktopAlbumAppleTopBar(
     val glassContentTint = DesktopForeground
     val isDark = DesktopTheme.isDark
     val glassEdgeColor = Color.White.copy(alpha = 0.10f)
-    val buttonSurfaceOpacity = if (isDark) 0.40f else 0.48f
+    val buttonSurfaceOpacity = if (isDark) 0.14f else 0.36f
+    val buttonBackdropScrim = if (isDark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.28f)
     val buttonHighlight: () -> Highlight? = {
         Highlight(
-            width = 0.5.dp,
-            blurRadius = 0.5.dp,
-            alpha = if (isDark) 0.24f else 0.42f,
-            style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 1.5f),
+            width = 0.65.dp,
+            blurRadius = 0.4.dp,
+            alpha = if (isDark) 0.32f else 0.52f,
+            style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 1.2f),
         )
     }
     val buttonShadow: () -> BackdropShadow? = {
@@ -10708,8 +10709,9 @@ private fun DesktopAlbumAppleTopBar(
                         shape = RectangleShape,
                         area = DesktopBlurArea.APP_CHROME,
                         blurRadiusDp = 18f,
-                        surfaceOpacity = if (isDark) 0.62f else 0.76f,
+                        surfaceOpacity = if (isDark) 0.22f else 0.52f,
                         useLens = false,
+                        backdropScrim = if (isDark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.22f),
                         highlight = null,
                         shadow = null,
                         fallbackColor = panelFill,
@@ -10747,22 +10749,29 @@ private fun DesktopAlbumAppleTopBar(
                             lensMaxDp = 48f,
                             useLens = true,
                             chromaticAberration = true,
+                            backdropScrim = buttonBackdropScrim,
                             highlight = buttonHighlight,
                             shadow = buttonShadow,
                         )
                         .border(0.5.dp, glassEdgeColor, CircleShape)
-                        .clip(CircleShape)
-                        .desktopHoverWash()
-                        .clickable(onClick = onBack)
                         .registerTitleBarInteractive("album_top_back"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.album_back),
-                        contentDescription = DesktopStrings["back", "Back"],
-                        tint = glassContentTint,
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .desktopHoverWash()
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.album_back),
+                            contentDescription = DesktopStrings["back", "Back"],
+                            tint = glassContentTint,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
             } else {
                 Spacer(Modifier.size(36.dp))
@@ -10784,6 +10793,7 @@ private fun DesktopAlbumAppleTopBar(
                                 lensMaxDp = 48f,
                                 useLens = true,
                                 chromaticAberration = true,
+                                backdropScrim = buttonBackdropScrim,
                                 highlight = buttonHighlight,
                                 shadow = buttonShadow,
                             )
@@ -10796,7 +10806,7 @@ private fun DesktopAlbumAppleTopBar(
                         if (onShare != null) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 32.dp, height = 30.dp)
+                                    .size(width = 34.dp, height = 30.dp)
                                     .clip(CircleShape)
                                     .desktopHoverWash()
                                     .clickable(onClick = onShare),
@@ -10806,13 +10816,13 @@ private fun DesktopAlbumAppleTopBar(
                                     painter = painterResource(Res.drawable.album_share),
                                     contentDescription = DesktopStrings["share", "Share"],
                                     tint = glassContentTint,
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .size(width = 32.dp, height = 30.dp)
+                                .size(width = 34.dp, height = 30.dp)
                                 .clip(CircleShape)
                                 .desktopHoverWash()
                                 .clickable(onClick = onOpenMore),
@@ -10822,7 +10832,7 @@ private fun DesktopAlbumAppleTopBar(
                                 painter = painterResource(Res.drawable.album_more),
                                 contentDescription = DesktopStrings["more", "More"],
                                 tint = glassContentTint,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -10843,6 +10853,7 @@ private fun DesktopAlbumAppleTopBar(
                             lensMaxDp = 48f,
                             useLens = true,
                             chromaticAberration = true,
+                            backdropScrim = buttonBackdropScrim,
                             highlight = buttonHighlight,
                             shadow = buttonShadow,
                         )
@@ -10855,8 +10866,8 @@ private fun DesktopAlbumAppleTopBar(
                     Icon(
                         painter = painterResource(Res.drawable.album_search),
                         contentDescription = null,
-                        tint = glassContentTint.copy(alpha = 0.72f),
-                        modifier = Modifier.size(13.dp),
+                        tint = glassContentTint.copy(alpha = 0.82f),
+                        modifier = Modifier.size(15.dp),
                     )
                     Box(
                         modifier = Modifier.weight(1f),
@@ -10866,7 +10877,10 @@ private fun DesktopAlbumAppleTopBar(
                             Text(
                                 text = DesktopStrings["find_in_album", "Find in Album"],
                                 color = glassContentTint.copy(alpha = 0.55f),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -10877,7 +10891,8 @@ private fun DesktopAlbumAppleTopBar(
                             singleLine = true,
                             textStyle = TextStyle(
                                 color = glassContentTint,
-                                fontSize = 13.sp,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
                             ),
                             cursorBrush = SolidColor(DesktopAccent),
