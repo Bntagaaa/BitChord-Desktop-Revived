@@ -36,6 +36,14 @@ class KaraokeMasks(context: Context) {
     private val separator = StemSeparator(
         modelPath = { AutomixModels.path(AutomixModels.STEMS) },
         threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+        useArena = KaraokeDevice.preferArena,
+        configureSession = { options ->
+            runCatching {
+                options.addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16))
+            }.onFailure {
+                runCatching { options.addNnapi() }
+            }
+        },
     )
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
