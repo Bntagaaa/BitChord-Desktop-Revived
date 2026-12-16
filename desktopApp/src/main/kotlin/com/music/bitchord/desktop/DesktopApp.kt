@@ -369,6 +369,11 @@ import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.desktop.backdrop.drawBackdrop
+import com.music.bitchord.desktop.backdrop.effects.blur
+import com.music.bitchord.desktop.backdrop.effects.colorControls
+import com.music.bitchord.desktop.backdrop.highlight.Highlight
+import com.music.bitchord.desktop.backdrop.highlight.HighlightStyle
 import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.ui.icons.BitChordIcons
 import dev.chrisbanes.haze.ExperimentalHazeApi
@@ -10142,7 +10147,10 @@ private fun DesktopCollectionPage(
                 }
                 LazyColumn(
                     state = collectionListState,
-                    modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(collectionListState),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .then(if (isAlbum) Modifier else Modifier.desktopTopScrollFade(collectionListState)),
                     contentPadding = pagePadding(
                         start = DesktopPageGutter,
                         top = when {
@@ -10620,6 +10628,12 @@ private fun DesktopCollectionPage(
             }
             }
             if (isAlbum) {
+                val isAlbumScrolled by remember(collectionListState) {
+                    derivedStateOf {
+                        collectionListState.firstVisibleItemIndex > 0 ||
+                            collectionListState.firstVisibleItemScrollOffset > 8
+                    }
+                }
                 CompositionLocalProvider(LocalDesktopBackdrop provides albumBackdrop) {
                     DesktopAlbumAppleTopBar(
                         query = listQuery,
@@ -10630,6 +10644,8 @@ private fun DesktopCollectionPage(
                         moreOpen = moreOpen,
                         onOpenMore = { moreOpen = true },
                         moreMenu = albumMoreMenu,
+                        scrolled = isAlbumScrolled,
+                        backdropColor = pageBackdropColor,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                 }
@@ -10648,6 +10664,8 @@ private fun DesktopAlbumAppleTopBar(
     moreOpen: Boolean,
     onOpenMore: () -> Unit,
     moreMenu: @Composable () -> Unit,
+    scrolled: Boolean = false,
+    backdropColor: Color = DesktopBackground,
     modifier: Modifier = Modifier,
 ) {
     val linuxImmersive = LocalDesktopLinuxImmersive.current
@@ -10657,154 +10675,225 @@ private fun DesktopAlbumAppleTopBar(
     val endInset = if (linuxHeaderActive) 14.dp + linuxImmersive.pageTrailingInset else DesktopPageGutter
     val pillShape = RoundedCornerShape(percent = 50)
     val glassContentTint = DesktopForeground
+    val isDark = DesktopTheme.isDark
+    val glassSurfaceOpacity = if (isDark) 0.28f else 0.45f
+    val glassHighlight: () -> Highlight? = {
+        Highlight(
+            width = 0.75.dp,
+            blurRadius = 0.5.dp,
+            alpha = if (isDark) 0.34f else 0.56f,
+            style = HighlightStyle.Default(color = Color.White, falloff = 1.5f),
+        )
+    }
+    val scrollBlurAlpha by animateFloatAsState(
+        targetValue = if (scrolled) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "albumTopScrollBlur",
+    )
+    val backdrop = LocalDesktopBackdrop.current
+    val density = LocalDensity.current
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(barHeight)
-            .padding(start = startInset, end = endInset),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        if (onBack != null && canGoBack) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .desktopLiquidGlass(
-                        shape = CircleShape,
-                        area = DesktopBlurArea.APP_CHROME,
-                    )
-                    .desktopHoverWash()
-                    .clickable(onClick = onBack)
-                    .registerTitleBarInteractive("album_top_back"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(Res.drawable.album_back),
-                    contentDescription = DesktopStrings["back", "Back"],
-                    tint = glassContentTint,
-                    modifier = Modifier.size(14.dp),
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (scrollBlurAlpha > 0.01f) {
+            val blurMaskModifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight + 24.dp)
+                .graphicsLayer {
+                    alpha = scrollBlurAlpha
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+            val maskedBackdrop = if (allowBlur && backdrop != null && isRuntimeShaderSupported()) {
+                val blurPx = with(density) { 14.dp.toPx() } * 0.33f
+                blurMaskModifier.drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { RectangleShape },
+                    effects = {
+                        colorControls(saturation = 1.25f)
+                        blur(blurPx)
+                    },
+                    highlight = null,
+                    shadow = null,
+                    onDrawSurface = {
+                        drawRect(color = backdropColor.copy(alpha = if (isDark) 0.44f else 0.56f), size = size)
+                    },
+                    backdropScale = 0.33f,
                 )
+            } else {
+                blurMaskModifier.background(backdropColor.copy(alpha = 0.86f))
             }
-        } else {
-            Spacer(Modifier.size(36.dp))
+            Box(
+                maskedBackdrop.drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black,
+                            0.66f to Color.Black,
+                            1.0f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+            )
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .padding(start = startInset, end = endInset),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box {
-                Row(
+            if (onBack != null && canGoBack) {
+                Box(
                     modifier = Modifier
-                        .height(36.dp)
+                        .size(36.dp)
                         .desktopLiquidGlass(
-                            shape = pillShape,
+                            shape = CircleShape,
                             area = DesktopBlurArea.APP_CHROME,
+                            surfaceOpacity = glassSurfaceOpacity,
+                            lensMaxDp = 18f,
+                            highlight = glassHighlight,
                         )
-                        .padding(horizontal = 4.dp)
-                        .registerTitleBarInteractive("album_top_actions"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        .desktopHoverWash()
+                        .clickable(onClick = onBack)
+                        .registerTitleBarInteractive("album_top_back"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (onShare != null) {
+                    Icon(
+                        painter = painterResource(Res.drawable.album_back),
+                        contentDescription = DesktopStrings["back", "Back"],
+                        tint = glassContentTint,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.size(36.dp))
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .desktopLiquidGlass(
+                                shape = pillShape,
+                                area = DesktopBlurArea.APP_CHROME,
+                                surfaceOpacity = glassSurfaceOpacity,
+                                lensMaxDp = 18f,
+                                highlight = glassHighlight,
+                            )
+                            .padding(horizontal = 4.dp)
+                            .registerTitleBarInteractive("album_top_actions"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (onShare != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 32.dp, height = 30.dp)
+                                    .clip(CircleShape)
+                                    .desktopHoverWash()
+                                    .clickable(onClick = onShare),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.album_share),
+                                    contentDescription = DesktopStrings["share", "Share"],
+                                    tint = glassContentTint,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .size(width = 32.dp, height = 30.dp)
                                 .clip(CircleShape)
                                 .desktopHoverWash()
-                                .clickable(onClick = onShare),
+                                .clickable(onClick = onOpenMore),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(Res.drawable.album_share),
-                                contentDescription = DesktopStrings["share", "Share"],
+                                painter = painterResource(Res.drawable.album_more),
+                                contentDescription = DesktopStrings["more", "More"],
                                 tint = glassContentTint,
                                 modifier = Modifier.size(15.dp),
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(width = 32.dp, height = 30.dp)
-                            .clip(CircleShape)
-                            .desktopHoverWash()
-                            .clickable(onClick = onOpenMore),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.album_more),
-                            contentDescription = DesktopStrings["more", "More"],
-                            tint = glassContentTint,
-                            modifier = Modifier.size(15.dp),
-                        )
+                    if (moreOpen) {
+                        moreMenu()
                     }
                 }
-                if (moreOpen) {
-                    moreMenu()
-                }
-            }
 
-            Row(
-                modifier = Modifier
-                    .height(36.dp)
-                    .widthIn(min = 190.dp, max = 230.dp)
-                    .desktopLiquidGlass(
-                        shape = pillShape,
-                        area = DesktopBlurArea.APP_CHROME,
-                    )
-                    .padding(horizontal = 12.dp)
-                    .registerTitleBarInteractive("album_top_search"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    painter = painterResource(Res.drawable.album_search),
-                    contentDescription = null,
-                    tint = glassContentTint.copy(alpha = 0.72f),
-                    modifier = Modifier.size(13.dp),
-                )
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart,
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .widthIn(min = 190.dp, max = 230.dp)
+                        .desktopLiquidGlass(
+                            shape = pillShape,
+                            area = DesktopBlurArea.APP_CHROME,
+                            surfaceOpacity = glassSurfaceOpacity,
+                            lensMaxDp = 18f,
+                            highlight = glassHighlight,
+                        )
+                        .padding(horizontal = 12.dp)
+                        .registerTitleBarInteractive("album_top_search"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = DesktopStrings["find_in_album", "Find in Album"],
-                            color = glassContentTint.copy(alpha = 0.55f),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Icon(
+                        painter = painterResource(Res.drawable.album_search),
+                        contentDescription = null,
+                        tint = glassContentTint.copy(alpha = 0.72f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = DesktopStrings["find_in_album", "Find in Album"],
+                                color = glassContentTint.copy(alpha = 0.55f),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = glassContentTint,
+                                fontSize = 13.sp,
+                                fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
+                            ),
+                            cursorBrush = SolidColor(DesktopAccent),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = glassContentTint,
-                            fontSize = 13.sp,
-                            fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
-                        ),
-                        cursorBrush = SolidColor(DesktopAccent),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(glassContentTint.copy(alpha = 0.16f))
-                            .clickable { onQueryChange("") },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.album_close),
-                            contentDescription = DesktopStrings["close_search", "Close search"],
-                            tint = glassContentTint,
-                            modifier = Modifier.size(8.dp),
-                        )
+                    if (query.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(glassContentTint.copy(alpha = 0.16f))
+                                .clickable { onQueryChange("") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.album_close),
+                                contentDescription = DesktopStrings["close_search", "Close search"],
+                                tint = glassContentTint,
+                                modifier = Modifier.size(8.dp),
+                            )
+                        }
                     }
                 }
             }
