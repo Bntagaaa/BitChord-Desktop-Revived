@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">グリッド表示に切り替え</string>
     <string name="switch_to_list_view">リスト表示に切り替え</string>
+    <string name="automix_stopped_karaoke">Automix：カラオケがオンの間は一時停止中</string>
+    <string name="karaoke_start">一緒に歌う：ボーカルを小さくする</string>
+    <string name="karaoke_stop">歌うのをやめる</string>
+    <string name="karaoke_preparing">ボーカルを準備中</string>
+    <string name="karaoke_not_on_output">この出力ではカラオケで音声を変更できません</string>
+    <string name="karaoke_failed">カラオケでこの曲を読み込めませんでした</string>
+    <string name="karaoke_stem_vocals">ボーカル</string>
+    <string name="karaoke_stem_drums">ドラム</string>
+    <string name="karaoke_stem_bass">ベース</string>
+    <string name="karaoke_stem_other">楽器</string>
+    <string name="karaoke_device_too_slow">カラオケには高性能なスマートフォンが必要です。この端末ではスムーズに動作させるだけの性能がありません。</string>
 </resources>

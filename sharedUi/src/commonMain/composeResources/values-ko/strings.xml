@@ -206,4 +206,15 @@
     <string name="import_spotify">Spotify 가져오기</string>
     <string name="import_spotify_subtitle">플레이리스트 링크에서</string>
     <string name="sign_in_with_google">Google로 로그인</string>
+    <string name="automix_stopped_karaoke">Automix: 노래방이 켜져 있는 동안 일시중지됨</string>
+    <string name="karaoke_start">따라 부르기: 보컬 줄이기</string>
+    <string name="karaoke_stop">따라 부르기 중지</string>
+    <string name="karaoke_preparing">보컬 준비 중</string>
+    <string name="karaoke_not_on_output">이 출력에서는 노래방 기능이 오디오를 바꿀 수 없습니다</string>
+    <string name="karaoke_failed">노래방 기능이 이 곡을 읽지 못했습니다</string>
+    <string name="karaoke_stem_vocals">보컬</string>
+    <string name="karaoke_stem_drums">드럼</string>
+    <string name="karaoke_stem_bass">베이스</string>
+    <string name="karaoke_stem_other">악기</string>
+    <string name="karaoke_device_too_slow">노래방 기능은 고성능 휴대전화가 필요합니다. 이 기기는 원활하게 실행할 만큼 빠르지 않습니다.</string>
 </resources>

@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">Chuyển sang dạng lưới</string>
     <string name="switch_to_list_view">Chuyển sang dạng danh sách</string>
+    <string name="automix_stopped_karaoke">Automix: tạm dừng khi Karaoke đang bật</string>
+    <string name="karaoke_start">Hát theo: giảm giọng hát</string>
+    <string name="karaoke_stop">Dừng hát theo</string>
+    <string name="karaoke_preparing">Đang chuẩn bị giọng hát</string>
+    <string name="karaoke_not_on_output">Karaoke không thể thay đổi âm thanh trên đầu ra này</string>
+    <string name="karaoke_failed">Karaoke không thể đọc bài hát này</string>
+    <string name="karaoke_stem_vocals">Giọng hát</string>
+    <string name="karaoke_stem_drums">Trống</string>
+    <string name="karaoke_stem_bass">Bass</string>
+    <string name="karaoke_stem_other">Nhạc cụ</string>
+    <string name="karaoke_device_too_slow">Karaoke cần một điện thoại hiệu năng cao. Điện thoại này không đủ nhanh để chạy mượt mà.</string>
 </resources>

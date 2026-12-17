@@ -422,6 +422,14 @@ internal fun DesktopSettingsScreen(
             onSkipSilenceChange,
             icon = DesktopIcons.Audio.VolumeOff,
         )
+        val karaokeFeature by DesktopPlayerSettings.karaokeFeature.collectAsState()
+        toggle(
+            "Karaoke",
+            "Show stem separation mic button in the lyrics view (downloads 27 MB model on first use)",
+            karaokeFeature,
+            DesktopPlayerSettings::setKaraokeFeature,
+            icon = DesktopIcons.Media.Lyrics,
+        )
         iconRow(
             DesktopIcons.Player.SleepTimer,
             "Sleep timer",

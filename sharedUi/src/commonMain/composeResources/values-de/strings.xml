@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">Zur Rasteransicht wechseln</string>
     <string name="switch_to_list_view">Zur Listenansicht wechseln</string>
+    <string name="automix_stopped_karaoke">Automix: pausiert, solange Karaoke an ist</string>
+    <string name="karaoke_start">Mitsingen: Gesang leiser stellen</string>
+    <string name="karaoke_stop">Mitsingen beenden</string>
+    <string name="karaoke_preparing">Gesang wird vorbereitet</string>
+    <string name="karaoke_not_on_output">Karaoke kann den Ton dieser Ausgabe nicht ändern</string>
+    <string name="karaoke_failed">Karaoke konnte diesen Song nicht lesen</string>
+    <string name="karaoke_stem_vocals">Gesang</string>
+    <string name="karaoke_stem_drums">Schlagzeug</string>
+    <string name="karaoke_stem_bass">Bass</string>
+    <string name="karaoke_stem_other">Instrumente</string>
+    <string name="karaoke_device_too_slow">Karaoke braucht ein leistungsstarkes Handy. Dieses ist nicht schnell genug, damit es flüssig läuft.</string>
 </resources>
