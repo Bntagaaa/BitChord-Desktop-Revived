@@ -1055,6 +1055,9 @@ internal fun BitChordDesktopApp(
     val sleepRemainingMs = remember(sleepTimerMinutes, sleepTimerTick) {
         DesktopSleepTimer.remainingMs()
     }
+    LaunchedEffect(Unit) {
+        DesktopPowerSaving.pollLoop()
+    }
     var openedCollection by remember { mutableStateOf<DesktopCollection?>(null) }
     var collectionLoadingMore by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf<String?>(null) }
@@ -4415,6 +4418,10 @@ internal fun BitChordDesktopApp(
             val homePanelOverlaysFeed = true
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            val collectionAppleTopBarVisible = openedCollection != null &&
+                openedCollection?.loading != true &&
+                (openedCollection?.type == BrowseType.ALBUM || openedCollection?.type == BrowseType.PLAYLIST) &&
+                overlays.settingsPage == null && !overlays.replay && openedBrowse == null && !artistPageVisible
             // Drill-down pages whose floating back button shares the window's caption band.
             val replayPageVisible = overlays.settingsPage == null && overlays.replay
             val browsePageVisible = overlays.settingsPage == null && !overlays.replay && openedBrowse != null
@@ -4454,7 +4461,8 @@ internal fun BitChordDesktopApp(
                 onSidebarDrawerOpenChange = { sidebarDrawerOpen = it },
                 hasFloatingPlayer = !oldTopPlayerEnabled,
                 homePanelOverlay = homePanelOverlaysFeed,
-                fullBleedTop = artistPageVisible || (DesktopPlatform.isWindows && subPageVisible),
+                fullBleedTop = artistPageVisible || collectionAppleTopBarVisible ||
+                    (DesktopPlatform.isWindows && subPageVisible),
                 lightCaptionControls = artistPageVisible,
                 sidePanelOpen = overlays.sidePanel != null,
                 nowPlayingOverlayOpen = overlays.nowPlaying,
@@ -4943,7 +4951,7 @@ internal fun BitChordDesktopApp(
                         drawRect(Color.Black)
                         drawContent()
                     }
-                    val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+                    val reduceBlur = DesktopAppearanceSettings.isBlurReduced()
                     val flyoutOpen = isDesktopFlyoutOpen()
                     val capturePlayerBackdrop = playerVisible && !reduceBlur && (
                         flyoutOpen ||
@@ -6943,10 +6951,11 @@ internal fun resolveDesktopSidebarSurfaceMode(
     floating: Boolean,
     liquidGlassAvailable: Boolean,
     windowsMicaActive: Boolean = false,
+    sidebarGlowEnabled: Boolean = true,
 ): DesktopSidebarSurfaceMode = when {
     floating -> DesktopSidebarSurfaceMode.FLOATING_GLASS
     windowsMicaActive -> DesktopSidebarSurfaceMode.WINDOWS_MICA
-    liquidGlassAvailable -> DesktopSidebarSurfaceMode.LIQUID_GLASS
+    liquidGlassAvailable && sidebarGlowEnabled -> DesktopSidebarSurfaceMode.LIQUID_GLASS
     else -> DesktopSidebarSurfaceMode.SOLID
 }
 
@@ -7013,29 +7022,32 @@ private fun DesktopSidebar(
     val floating = LocalDesktopSidebarFloating.current
     val linuxImmersive = LocalDesktopLinuxImmersive.current
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
     val liquidGlassAvailable = liquidGlassEnabled &&
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
-    val surfaceMode = resolveDesktopSidebarSurfaceMode(floating, liquidGlassAvailable, windowsMicaActive)
+    val surfaceMode = resolveDesktopSidebarSurfaceMode(
+        floating = floating,
+        liquidGlassAvailable = liquidGlassAvailable,
+        windowsMicaActive = windowsMicaActive,
+        sidebarGlowEnabled = sidebarGlowEnabled,
+    )
     // Keep the glow node attached whenever blur + a backdrop exist; desktopMicaEdgeGlow itself
-    // renders nothing while Liquid Glass is off.
+    // renders nothing while Liquid Glass or Sidebar Glow is off.
     val micaGlowAvailable = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
     val sidebarSurface = when (surfaceMode) {
         DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
         DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
-            val tintMod = if (windowsMicaArtistTint.alpha > 0f) {
-                Modifier.background(windowsMicaArtistTint)
-            } else {
-                Modifier
-            }
+            // Keep Modifier.background unconditionally so the modifier chain before desktopMicaEdgeGlow
+            // never changes shape and detaches the backdrop node when artist tint animates to/from 0.
+            val tintMod = Modifier.background(windowsMicaArtistTint)
             if (micaGlowAvailable) {
                 tintMod.desktopMicaEdgeGlow(
                     area = DesktopBlurArea.APP_CHROME,
                     blurRadiusDp = 140f,
-                    saturation = 1.95f,
                 )
             } else {
                 tintMod
@@ -7119,7 +7131,7 @@ private fun DesktopSidebar(
                             painter = painterResource(Res.drawable.sidebar_toggle),
                             contentDescription = "Collapse sidebar",
                             tint = DesktopSecondary,
-                            modifier = Modifier.width(19.dp).height(15.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -7163,7 +7175,7 @@ private fun DesktopSidebar(
                             painter = painterResource(Res.drawable.sidebar_toggle),
                             contentDescription = "Collapse sidebar",
                             tint = DesktopSecondary,
-                            modifier = Modifier.width(19.dp).height(15.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -7980,7 +7992,7 @@ internal fun DesktopFrame(
         }
     }
     val menuOpen = menuPortal.entry.value != null
-    val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+    val reduceBlur = DesktopAppearanceSettings.isBlurReduced()
     val overlayFlyoutOpen = isDesktopFlyoutOpen()
     val captureOverlayBackdrop = !reduceBlur && !nowPlayingOverlayOpen && overlayFlyoutOpen
     hitTestRegistry.overlayBlocked = menuOpen
@@ -8788,7 +8800,7 @@ private fun DesktopArtistBanner(
     subscribed: Boolean,
     onShowInfo: (() -> Unit)?,
 ) {
-    val reducedBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+    val reducedBlur = DesktopAppearanceSettings.isBlurReduced()
     val compact = headerWidth < 650.dp
     val motionUrl = appleArt?.wideVideoUrl ?: appleArt?.squareVideoUrl
     var videoSize by remember(motionUrl) { mutableStateOf<Size?>(null) }
@@ -10881,30 +10893,32 @@ private fun DesktopAlbumAppleTopBar(
 ) {
     val linuxImmersive = LocalDesktopLinuxImmersive.current
     val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
-    val barHeight = if (linuxHeaderActive) linuxImmersive.titleBarHeight else 56.dp
-    val startInset = if (linuxHeaderActive) 10.dp + linuxImmersive.contentLeadingInset else 12.dp
-    // Only a full-bleed page puts this bar in the Windows caption band. Elsewhere the frame's
-    // spacer already sits the page below the window buttons.
-    val oldTopPlayer by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
-    val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
     val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
-    val windowsCaptionInsetEnd = if (!oldTopPlayer && !LocalDesktopIntegratedTitleBar.current) {
+    val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
+    val windowsHeaderActive = !linuxImmersive.legacyTopBar && DesktopWindowsCaptionMetrics.isIntegratedTitleBarActive(
+        isWindows = DesktopPlatform.isWindows,
+        isFullscreen = fullScreen,
+        isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
+        useSystemTitleBar = useSystemTitleBar,
+    )
+    val windowsCaptionInsetEnd = if (windowsHeaderActive) {
         DesktopWindowsCaptionMetrics.captionInsetEnd(
-            isWindows = DesktopPlatform.isWindows,
+            isWindows = true,
             isFullscreen = fullScreen,
             uiScalePercent = uiScalePercent,
-            isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 &&
-                DesktopWindowsNativeCaption.isAttached,
+            isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 && DesktopWindowsNativeCaption.isAttached,
             useSystemTitleBar = useSystemTitleBar,
         )
     } else {
         0.dp
     }
-    val endInset = if (linuxHeaderActive) {
-        10.dp + linuxImmersive.pageTrailingInset
-    } else {
-        12.dp + windowsCaptionInsetEnd
+    val barHeight = if (linuxHeaderActive) linuxImmersive.titleBarHeight else 56.dp
+    val startInset = if (linuxHeaderActive) 10.dp + linuxImmersive.contentLeadingInset else 12.dp
+    val endInset = when {
+        linuxHeaderActive -> 10.dp + linuxImmersive.pageTrailingInset
+        windowsHeaderActive -> 12.dp + windowsCaptionInsetEnd
+        else -> 12.dp
     }
     val liquidGlassActive = desktopLiquidGlassTopBarActive()
     val pillShape = RoundedCornerShape(percent = 50)

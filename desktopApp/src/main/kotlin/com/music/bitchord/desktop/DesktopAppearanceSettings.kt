@@ -76,10 +76,23 @@ internal fun effectiveDesktopBlur(
     reduceDynamicBlur: Boolean,
     selected: Boolean = true,
     profile: DesktopPerformanceProfile = DesktopPerformanceProfile.FULL,
+    powerSavingActive: Boolean = false,
 ): Boolean {
     // The UI now exposes one global setting: old per-area preferences and graphics profiles
     // must not silently disable blur after those controls have been removed.
-    return !reduceDynamicBlur
+    // OS power saving always forces reduced blur regardless of the Reduce Blur toggle.
+    return !reduceDynamicBlur && !powerSavingActive
+}
+
+internal fun resolveInitialLiquidGlass(prefs: DesktopPersistence): Boolean {
+    if (!prefs.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS_MIGRATED_1_10_5, false)) {
+        val blurWasDisabled = prefs.boolean(DesktopAppearanceSettings.KEY_REDUCE_DYNAMIC_BLUR, false)
+        val defaultLiquidGlass = !blurWasDisabled
+        prefs.saveBoolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, defaultLiquidGlass)
+        prefs.saveBoolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS_MIGRATED_1_10_5, true)
+        return defaultLiquidGlass
+    }
+    return prefs.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, true)
 }
 
 /**
@@ -97,7 +110,8 @@ internal object DesktopAppearanceSettings {
     private val _animateLyricsWhileUnfocused = flag(KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED, false)
     private val _reduceDynamicBlur = flag(KEY_REDUCE_DYNAMIC_BLUR, false)
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
-    private val _liquidGlass = flag(KEY_LIQUID_GLASS, true)
+    private val _liquidGlass = MutableStateFlow(resolveInitialLiquidGlass(DesktopPersistence()))
+    private val _sidebarGlow = flag(KEY_SIDEBAR_GLOW, true)
     private val _blurPreferences = DesktopBlurArea.entries.associateWith { flag(it.preferenceKey, true) }
     private val _performanceProfile = MutableStateFlow(
         runCatching {
@@ -131,19 +145,31 @@ internal object DesktopAppearanceSettings {
     /** Uses refractive Liquid Glass shaders for floating surfaces. */
     val liquidGlass: StateFlow<Boolean> = _liquidGlass
 
+    /** Enables subtle ambient color bleed along the sidebar. */
+    val sidebarGlow: StateFlow<Boolean> = _sidebarGlow
+
     /** Performance profile for graphics rendering. */
     val performanceProfile: StateFlow<DesktopPerformanceProfile> = _performanceProfile
 
     /** Individual preferences, observed live by the components that draw the glass. */
     fun blurPreference(area: DesktopBlurArea): StateFlow<Boolean> = requireNotNull(_blurPreferences[area])
 
-    /** Includes the master override, so no caller can accidentally ignore Reduce dynamic blur. */
+    /** True when blur is effectively reduced either by the user toggle or OS power saving. */
+    @Composable
+    fun isBlurReduced(): Boolean {
+        val reduced by reduceDynamicBlur.collectAsState()
+        val powerSaving by DesktopPowerSaving.active.collectAsState()
+        return reduced || powerSaving
+    }
+
+    /** Includes the master override and OS power saving, so no caller can ignore either. */
     @Composable
     fun blurEnabled(area: DesktopBlurArea): Boolean {
         val reduced by reduceDynamicBlur.collectAsState()
+        val powerSaving by DesktopPowerSaving.active.collectAsState()
         val selected by blurPreference(area).collectAsState()
         val profile by performanceProfile.collectAsState()
-        return effectiveDesktopBlur(reduced, selected, profile)
+        return effectiveDesktopBlur(reduced, selected, profile, powerSaving)
     }
 
     /** Windows 11 wallpaper-tinted, opaque navigation material. */
@@ -183,6 +209,8 @@ internal object DesktopAppearanceSettings {
 
     fun setLiquidGlass(value: Boolean) = write(KEY_LIQUID_GLASS, value, _liquidGlass)
 
+    fun setSidebarGlow(value: Boolean) = write(KEY_SIDEBAR_GLOW, value, _sidebarGlow)
+
     fun setPerformanceProfile(profile: DesktopPerformanceProfile) {
         DesktopPersistence().saveString(KEY_PERFORMANCE_PROFILE, profile.name)
         _performanceProfile.value = profile
@@ -220,6 +248,8 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_REDUCE_DYNAMIC_BLUR = "reduce_dynamic_blur"
     internal const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
     internal const val KEY_LIQUID_GLASS = "liquid_glass"
+    internal const val KEY_LIQUID_GLASS_MIGRATED_1_10_5 = "liquid_glass_migrated_1_10_5"
+    internal const val KEY_SIDEBAR_GLOW = "sidebar_glow"
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
