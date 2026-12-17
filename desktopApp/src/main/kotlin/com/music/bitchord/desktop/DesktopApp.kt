@@ -4415,6 +4415,16 @@ internal fun BitChordDesktopApp(
             val homePanelOverlaysFeed = true
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            // Drill-down pages whose floating back button shares the window's caption band.
+            val replayPageVisible = overlays.settingsPage == null && overlays.replay
+            val browsePageVisible = overlays.settingsPage == null && !overlays.replay && openedBrowse != null
+            val noDetailPageOpen = overlays.settingsPage == null && !overlays.replay &&
+                openedBrowse == null && openedArtist == null && openedCollection == null
+            val moodGridVisible = noDetailPageOpen && destination == DesktopDestination.LISTEN_NOW &&
+                showMoodGrid && !DesktopContentPreferences.hideHomeMoods
+            val moodGenreVisible = noDetailPageOpen && selectedMoodGenre != null &&
+                (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE)
+            val subPageVisible = replayPageVisible || browsePageVisible || moodGridVisible || moodGenreVisible
             var floatingMiniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
             val playerMorphProgress = remember { mutableFloatStateOf(0f) }
             val selectedPlayerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
@@ -4444,7 +4454,8 @@ internal fun BitChordDesktopApp(
                 onSidebarDrawerOpenChange = { sidebarDrawerOpen = it },
                 hasFloatingPlayer = !oldTopPlayerEnabled,
                 homePanelOverlay = homePanelOverlaysFeed,
-                fullBleedTop = artistPageVisible,
+                fullBleedTop = artistPageVisible || (DesktopPlatform.isWindows && subPageVisible),
+                lightCaptionControls = artistPageVisible,
                 sidePanelOpen = overlays.sidePanel != null,
                 nowPlayingOverlayOpen = overlays.nowPlaying,
                 menuPortal = menuPortal,
@@ -5900,6 +5911,7 @@ internal fun BitChordDesktopApp(
                             onPlaySong = { playSong(it) },
                             onOpenArtist = ::openArtistByName,
                             contentPadding = contentPadding,
+                            onBack = { overlays.replay = false },
                         )
                         openedBrowse != null -> DesktopShelfBrowsePage(
                             title = openedBrowse!!.title,
@@ -5908,6 +5920,8 @@ internal fun BitChordDesktopApp(
                             onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
                             onRetry = { browseReloads++ },
                             contentPadding = sharedPagePadding,
+                            canGoBack = navHistory.isNotEmpty(),
+                            onBack = ::goBack,
                         )
                         openedArtist != null -> DesktopArtistPage(
                             state = artistState,
@@ -6006,22 +6020,43 @@ internal fun BitChordDesktopApp(
                             canGoBack = navHistory.isNotEmpty(),
                             contentPadding = contentPadding,
                         )
-                        destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> Column(Modifier.fillMaxSize()) {
-                            if (linuxHeaderActive) {
-                                DesktopImmersivePageHeader(
-                                    title = "Moods",
-                                    onBack = { showMoodGrid = false },
-                                )
-                            } else {
-                                TextButton(onClick = { showMoodGrid = false }) { Text("Back to Home") }
+                        destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> {
+                            val moodGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                            val moodGridScrolled by remember(moodGridState) {
+                                derivedStateOf {
+                                    moodGridState.firstVisibleItemIndex > 0 ||
+                                        moodGridState.firstVisibleItemScrollOffset > 8
+                                }
                             }
-                            MoodGridPage(
-                                gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
-                                onClick = { mood, label -> openTopPick(TopPicks.moodStation(mood), label) },
-                                contentPadding = sharedPagePadding,
-                                modifier = Modifier.weight(1f),
-                                artworkMotion = !shortcutBlockedByModal && overlays.settingsPage == null && !overlays.nowPlaying && shortcutWindowInfo.isWindowFocused && !DesktopAppearanceSettings.reduceAnimation.value,
-                            )
+                            DesktopSubPageTopBarHost(
+                                title = "Moods",
+                                canGoBack = true,
+                                onBack = { showMoodGrid = false },
+                                scrolled = moodGridScrolled,
+                                enabled = !linuxHeaderActive,
+                            ) {
+                                Column(Modifier.fillMaxSize()) {
+                                    if (linuxHeaderActive) {
+                                        DesktopImmersivePageHeader(
+                                            title = "Moods",
+                                            onBack = { showMoodGrid = false },
+                                        )
+                                    }
+                                    MoodGridPage(
+                                        gridState = moodGridState,
+                                        onClick = { mood, label -> openTopPick(TopPicks.moodStation(mood), label) },
+                                        contentPadding = PaddingValues(
+                                            top = if (linuxHeaderActive) 0.dp else 68.dp,
+                                            bottom = sharedPagePadding.calculateBottomPadding(),
+                                        ),
+                                        modifier = Modifier.weight(1f).desktopTopScrollFade(
+                                            moodGridState,
+                                            if (linuxHeaderActive) 34.dp else desktopAppleTopBarFadeHeight(),
+                                        ),
+                                        artworkMotion = !shortcutBlockedByModal && overlays.settingsPage == null && !overlays.nowPlaying && shortcutWindowInfo.isWindowFocused && !DesktopAppearanceSettings.reduceAnimation.value,
+                                    )
+                                }
+                            }
                         }
                         destination == DesktopDestination.LISTEN_NOW -> Column(Modifier.fillMaxSize()) {
                             if (linuxHeaderActive) {
@@ -6114,23 +6149,43 @@ internal fun BitChordDesktopApp(
                             onOpenMore = ::openShelfDestination,
                             contentPadding = sharedPagePadding,
                         )
-                        (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE) && selectedMoodGenre != null -> Column(Modifier.fillMaxSize()) {
-                            if (linuxHeaderActive) {
-                                DesktopImmersivePageHeader(title = selectedMoodGenre!!.title)
+                        (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE) && selectedMoodGenre != null -> {
+                            val moodGenreScrolled by remember(moodGenreListState) {
+                                derivedStateOf {
+                                    moodGenreListState.firstVisibleItemIndex > 0 ||
+                                        moodGenreListState.firstVisibleItemScrollOffset > 8
+                                }
                             }
-                            MoodGenrePlaylistsScreen(
+                            DesktopSubPageTopBarHost(
                                 title = selectedMoodGenre!!.title,
-                                state = moodGenreShelves,
-                                listState = moodGenreListState,
-                                onItemClick = { item -> openShelfItem(item, selectedMoodGenre?.title) },
-                                onRetry = {
-                                    moodGenreShelves = UiState.Loading
-                                    moodGenreReloads++
-                                },
-                                contentPadding = PaddingValues(bottom = sharedPagePadding.calculateBottomPadding()),
-                                modifier = Modifier.weight(1f),
-                                showTitle = !linuxHeaderActive,
-                            )
+                                canGoBack = true,
+                                onBack = { selectedMoodGenre = null },
+                                scrolled = moodGenreScrolled,
+                                enabled = !linuxHeaderActive,
+                            ) {
+                                Column(Modifier.fillMaxSize()) {
+                                    if (linuxHeaderActive) {
+                                        DesktopImmersivePageHeader(title = selectedMoodGenre!!.title)
+                                    }
+                                    MoodGenrePlaylistsScreen(
+                                        title = selectedMoodGenre!!.title,
+                                        state = moodGenreShelves,
+                                        listState = moodGenreListState,
+                                        onItemClick = { item -> openShelfItem(item, selectedMoodGenre?.title) },
+                                        onRetry = {
+                                            moodGenreShelves = UiState.Loading
+                                            moodGenreReloads++
+                                        },
+                                        contentPadding = PaddingValues(
+                                            top = if (linuxHeaderActive) 0.dp else 60.dp,
+                                            bottom = sharedPagePadding.calculateBottomPadding(),
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                        showTitle = !linuxHeaderActive,
+                                        topFadeHeight = if (linuxHeaderActive) 34.dp else desktopAppleTopBarFadeHeight(),
+                                    )
+                                }
+                            }
                         }
                         destination == DesktopDestination.SEARCH -> {
                             LaunchedEffect(youtubeSignedIn) {
@@ -7814,6 +7869,8 @@ internal fun DesktopFrame(
     hasFloatingPlayer: Boolean,
     homePanelOverlay: Boolean,
     fullBleedTop: Boolean = false,
+    /** Set for a full-bleed page dark enough at the top to need light window buttons. */
+    lightCaptionControls: Boolean = false,
     sidePanelOpen: Boolean = false,
     nowPlayingOverlayOpen: Boolean = false,
     menuPortal: DesktopMenuPortalState,
@@ -8213,7 +8270,7 @@ internal fun DesktopFrame(
                 )
             }
             if (linuxImmersiveActive && windowActions != null) {
-                val forceLightControls = fullBleedTop || nowPlayingOverlayOpen
+                val forceLightControls = lightCaptionControls || nowPlayingOverlayOpen
                 val isMaximized = placement == androidx.compose.ui.window.WindowPlacement.Maximized
                 if (linuxTheme.layout.hasLeading) {
                     DesktopLinuxCaptionButtonCluster(
@@ -8466,8 +8523,8 @@ private fun DesktopArtistPage(
                                 state = artistListState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .desktopSmoothWheelScroll(artistListState)
-                                    .layerBackdrop(artistBackdrop),
+                                    .layerBackdrop(artistBackdrop)
+                                    .desktopTopScrollFade(artistListState, desktopAppleTopBarFadeHeight()),
                                 contentPadding = pagePadding(bottom = 32.dp),
                             ) {
                                 item(key = "artist-header") {
@@ -10229,8 +10286,10 @@ private fun DesktopCollectionPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .desktopSmoothWheelScroll(collectionListState)
-                        .then(if (useAppleTopBar) Modifier else Modifier.desktopTopScrollFade(collectionListState)),
+                        .desktopTopScrollFade(
+                            collectionListState,
+                            if (useAppleTopBar) desktopAppleTopBarFadeHeight() else 34.dp,
+                        ),
                     contentPadding = pagePadding(
                         start = DesktopPageGutter,
                         top = when {
@@ -10747,15 +10806,73 @@ private fun DesktopCollectionPage(
 }
 
 @Composable
+private fun desktopLiquidGlassTopBarActive(): Boolean {
+    val liquidGlass by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val blurEnabled = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
+    return liquidGlass && blurEnabled
+}
+
+/** Top fade for a list scrolling under [DesktopAlbumAppleTopBar]; none while the glass bar is drawn. */
+@Composable
+internal fun desktopAppleTopBarFadeHeight(): Dp {
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
+    val barHeight = if (linuxHeaderActive) linuxImmersive.titleBarHeight else 56.dp
+    return if (desktopLiquidGlassTopBarActive()) 0.dp else barHeight + 12.dp
+}
+
+/**
+ * A drill-down page under a floating back button, with [title] appearing once the page scrolls.
+ * Disabled on Linux immersive chrome, where the page keeps its own header.
+ */
+@Composable
+internal fun DesktopSubPageTopBarHost(
+    title: String,
+    canGoBack: Boolean,
+    onBack: () -> Unit,
+    scrolled: Boolean,
+    enabled: Boolean,
+    backdropColor: Color = DesktopBackground,
+    content: @Composable () -> Unit,
+) {
+    val backdrop = rememberLayerBackdrop {
+        drawRect(backdropColor)
+        drawContent()
+    }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().then(if (enabled) Modifier.layerBackdrop(backdrop) else Modifier)) {
+            content()
+        }
+        if (enabled) {
+            CompositionLocalProvider(LocalDesktopBackdrop provides backdrop) {
+                DesktopAlbumAppleTopBar(
+                    canGoBack = canGoBack,
+                    onBack = onBack,
+                    onShare = null,
+                    showMore = false,
+                    title = title,
+                    showSearch = false,
+                    scrolled = scrolled,
+                    backdropColor = backdropColor,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DesktopAlbumAppleTopBar(
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     canGoBack: Boolean,
     onBack: (() -> Unit)?,
     onShare: (() -> Unit)?,
-    moreOpen: Boolean,
-    onOpenMore: () -> Unit,
-    moreMenu: @Composable () -> Unit,
+    moreOpen: Boolean = false,
+    onOpenMore: () -> Unit = {},
+    moreMenu: @Composable () -> Unit = {},
+    showMore: Boolean = true,
+    title: String? = null,
     showSearch: Boolean = true,
     searchPlaceholder: String = DesktopStrings["find_in_album", "Find in Album"],
     scrolled: Boolean = false,
@@ -10766,7 +10883,30 @@ private fun DesktopAlbumAppleTopBar(
     val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
     val barHeight = if (linuxHeaderActive) linuxImmersive.titleBarHeight else 56.dp
     val startInset = if (linuxHeaderActive) 10.dp + linuxImmersive.contentLeadingInset else 12.dp
-    val endInset = if (linuxHeaderActive) 10.dp + linuxImmersive.pageTrailingInset else 12.dp
+    // Only a full-bleed page puts this bar in the Windows caption band. Elsewhere the frame's
+    // spacer already sits the page below the window buttons.
+    val oldTopPlayer by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
+    val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
+    val uiScalePercent by DesktopUiScaleSettings.percent.collectAsState()
+    val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+    val windowsCaptionInsetEnd = if (!oldTopPlayer && !LocalDesktopIntegratedTitleBar.current) {
+        DesktopWindowsCaptionMetrics.captionInsetEnd(
+            isWindows = DesktopPlatform.isWindows,
+            isFullscreen = fullScreen,
+            uiScalePercent = uiScalePercent,
+            isNativeCaptionAttached = DesktopWindowsNativeCaption.attachedRevision >= 0 &&
+                DesktopWindowsNativeCaption.isAttached,
+            useSystemTitleBar = useSystemTitleBar,
+        )
+    } else {
+        0.dp
+    }
+    val endInset = if (linuxHeaderActive) {
+        10.dp + linuxImmersive.pageTrailingInset
+    } else {
+        12.dp + windowsCaptionInsetEnd
+    }
+    val liquidGlassActive = desktopLiquidGlassTopBarActive()
     val pillShape = RoundedCornerShape(percent = 50)
     val glassContentTint = DesktopForeground
     val isDark = DesktopTheme.isDark
@@ -10794,7 +10934,8 @@ private fun DesktopAlbumAppleTopBar(
     )
 
     Box(modifier = modifier.fillMaxWidth()) {
-        if (scrollBlurAlpha > 0.01f) {
+        // With Liquid Glass off the page's own top fade mask stands in for this panel.
+        if (liquidGlassActive && scrollBlurAlpha > 0.01f) {
             val panelFill = DesktopTheme.palette.lyricsSurface
             Box(
                 modifier = Modifier
@@ -10874,67 +11015,86 @@ private fun DesktopAlbumAppleTopBar(
                 Spacer(Modifier.size(36.dp))
             }
 
+            if (title != null) {
+                Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    if (scrollBlurAlpha > 0.01f) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = glassContentTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer { alpha = scrollBlurAlpha },
+                        )
+                    }
+                }
+            }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .desktopLiquidGlass(
-                                shape = pillShape,
-                                area = DesktopBlurArea.APP_CHROME,
-                                blurRadiusDp = 8f,
-                                surfaceOpacity = buttonSurfaceOpacity,
-                                lensMaxDp = 48f,
-                                useLens = true,
-                                chromaticAberration = true,
-                                backdropScrim = buttonBackdropScrim,
-                                highlight = buttonHighlight,
-                                shadow = buttonShadow,
-                            )
-                            .border(0.5.dp, glassEdgeColor, pillShape)
-                            .padding(horizontal = 4.dp)
-                            .registerTitleBarInteractive("album_top_actions"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        if (onShare != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 34.dp, height = 30.dp)
-                                    .clip(CircleShape)
-                                    .desktopHoverWash()
-                                    .clickable(onClick = onShare),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.album_share),
-                                    contentDescription = DesktopStrings["share", "Share"],
-                                    tint = glassContentTint,
-                                    modifier = Modifier.size(18.dp),
+                if (showMore || onShare != null) {
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .desktopLiquidGlass(
+                                    shape = pillShape,
+                                    area = DesktopBlurArea.APP_CHROME,
+                                    blurRadiusDp = 8f,
+                                    surfaceOpacity = buttonSurfaceOpacity,
+                                    lensMaxDp = 48f,
+                                    useLens = true,
+                                    chromaticAberration = true,
+                                    backdropScrim = buttonBackdropScrim,
+                                    highlight = buttonHighlight,
+                                    shadow = buttonShadow,
                                 )
+                                .border(0.5.dp, glassEdgeColor, pillShape)
+                                .padding(horizontal = 4.dp)
+                                .registerTitleBarInteractive("album_top_actions"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (onShare != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 34.dp, height = 30.dp)
+                                        .clip(CircleShape)
+                                        .desktopHoverWash()
+                                        .clickable(onClick = onShare),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.album_share),
+                                        contentDescription = DesktopStrings["share", "Share"],
+                                        tint = glassContentTint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            if (showMore) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 34.dp, height = 30.dp)
+                                        .clip(CircleShape)
+                                        .desktopHoverWash()
+                                        .clickable(onClick = onOpenMore),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.album_more),
+                                        contentDescription = DesktopStrings["more", "More"],
+                                        tint = glassContentTint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(width = 34.dp, height = 30.dp)
-                                .clip(CircleShape)
-                                .desktopHoverWash()
-                                .clickable(onClick = onOpenMore),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.album_more),
-                                contentDescription = DesktopStrings["more", "More"],
-                                tint = glassContentTint,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        if (moreOpen) {
+                            moreMenu()
                         }
-                    }
-                    if (moreOpen) {
-                        moreMenu()
                     }
                 }
 
