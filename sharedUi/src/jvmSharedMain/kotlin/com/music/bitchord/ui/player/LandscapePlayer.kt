@@ -622,3 +622,5 @@ internal fun LandscapeLyricsPane(
         },
     )
 }
+
+private val LYRICS_TOGGLE_SLOT = 76.dp
