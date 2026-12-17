@@ -225,18 +225,17 @@ half4 main(float2 coord) {
     half chroma = maxC - minC;
 
     float u = clamp((coord.x + offset.x) / max(size.x, 1.0), 0.0, 1.0);
-    float edgeMask = smoothstep(0.12, 1.0, u);
-    float bleed = clamp(float(c.a) * 2.0, 0.0, 1.0) * edgeMask;
+    float edgeMask = smoothstep(0.18, 1.0, u);
+    float bleed = clamp(float(c.a) * 1.8, 0.0, 1.0) * edgeMask;
 
     if (isDark > 0.5) {
         float highlight = max(0.0, float(maxC) - 0.18);
-        float energy = smoothstep(0.03, 0.36, float(chroma) * 1.35 + highlight * 0.65);
-        float glowAlpha = bleed * energy * 0.42;
-        half3 glowRgb = clamp(rgb * 1.15, 0.0, 1.0);
-        return half4(glowRgb * half(glowAlpha), half(glowAlpha));
+        float energy = smoothstep(0.04, 0.42, float(chroma) * 1.15 + highlight * 0.45);
+        float glowAlpha = bleed * energy * 0.22;
+        return half4(rgb * half(glowAlpha), half(glowAlpha));
     } else {
-        float energy = smoothstep(0.05, 0.38, float(chroma) * 1.35);
-        float glowAlpha = bleed * energy * 0.28;
+        float energy = smoothstep(0.06, 0.44, float(chroma) * 1.15);
+        float glowAlpha = bleed * energy * 0.14;
         return half4(rgb * half(glowAlpha), half(glowAlpha));
     }
 }"""
