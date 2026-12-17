@@ -428,7 +428,7 @@ internal fun DesktopSettingsScreen(
             "Show stem separation mic button in the lyrics view (downloads 27 MB model on first use)",
             karaokeFeature,
             DesktopPlayerSettings::setKaraokeFeature,
-            icon = DesktopIcons.Media.Lyrics,
+            icon = com.music.bitchord.ui.icons.SfStyleIcons.KaraokeMic,
         )
         iconRow(
             DesktopIcons.Player.SleepTimer,

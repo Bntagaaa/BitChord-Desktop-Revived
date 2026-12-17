@@ -95,12 +95,12 @@ internal class DesktopKaraokeMasks {
             )
         }.getOrNull() ?: return if (cancelled) Result.NotYet else if (index > 0) Result.PastEnd else Result.Failed
 
-        val wanted = ((minOf(end, item.durationSeconds.takeIf { it > 0 } ?: end) - region.startSeconds) *
+        val wanted = ((minOf(end, item.durationSeconds.takeIf { it > 0 } ?: end) - region.start) *
             TrackMasks.MODEL_RATE).toInt().coerceIn(1, StemSeparator.SEGMENT_SAMPLES)
         val left = region.left.fitTo(wanted)
         val right = region.right.fitTo(wanted)
         val result = separator.separate(left, right) ?: return Result.Failed
-        return Result.Ready(TrackMasks.Window(region.startSeconds, result.stems))
+        return Result.Ready(TrackMasks.Window(region.start, result.stems))
     }
 
     private fun FloatArray.fitTo(length: Int): FloatArray =
