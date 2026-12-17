@@ -707,7 +707,10 @@ internal fun DesktopSettingsScreen(
 
     sections.section(PERFORMANCE) {
         val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+        val powerSavingActive by DesktopPowerSaving.active.collectAsState()
+        val effectiveReduceBlur = reduceBlur || powerSavingActive
         val liquidGlass by DesktopAppearanceSettings.liquidGlass.collectAsState()
+        val sidebarGlow by DesktopAppearanceSettings.sidebarGlow.collectAsState()
         val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
         val disableBlendEffects by DesktopAppearanceSettings.disableBlendEffects.collectAsState()
         toggle(
@@ -719,7 +722,11 @@ internal fun DesktopSettingsScreen(
         )
         toggle(
             "Reduce Blur",
-            "Turn off blur effects across the interface for a lighter, more responsive experience.",
+            if (powerSavingActive) {
+                "Power saving is active — blur is reduced automatically."
+            } else {
+                "Turn off blur effects across the interface for a lighter, more responsive experience."
+            },
             reduceBlur,
             DesktopAppearanceSettings::setReduceDynamicBlur,
             icon = DesktopIcons.Settings.BlurOn,
@@ -730,7 +737,7 @@ internal fun DesktopSettingsScreen(
             disableBlendEffects,
             DesktopAppearanceSettings::setDisableBlendEffects,
         )
-        if (!reduceBlur || searching) {
+        if (!effectiveReduceBlur || searching) {
             toggle(
                 "Liquid Glass",
                 "Refractive glass material for the floating sidebar, player, menus, and panels",
@@ -738,6 +745,15 @@ internal fun DesktopSettingsScreen(
                 DesktopAppearanceSettings::setLiquidGlass,
                 icon = DesktopIcons.Settings.Appearance,
             )
+            if (liquidGlass || searching) {
+                toggle(
+                    "Sidebar glow",
+                    "Subtle ambient color bleed along the sidebar from behind the window",
+                    sidebarGlow,
+                    DesktopAppearanceSettings::setSidebarGlow,
+                    icon = DesktopIcons.Settings.Appearance,
+                )
+            }
         }
     }
 
