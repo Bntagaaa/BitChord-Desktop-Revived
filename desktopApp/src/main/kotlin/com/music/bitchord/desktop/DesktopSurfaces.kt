@@ -51,6 +51,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import com.music.bitchord.desktop.icons.DesktopIcons
@@ -352,11 +354,16 @@ internal fun DesktopDropdownMenuItem(
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     androidx.compose.material3.DropdownMenuItem(
-        text = text,
+        text = {
+            ProvideTextStyle(
+                MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
+                content = text,
+            )
+        },
         onClick = onClick,
         trailingIcon = trailingIcon,
-        modifier = Modifier.height(40.dp).handCursor(),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        modifier = Modifier.height(32.dp).handCursor(),
+        contentPadding = PaddingValues(horizontal = 10.dp),
     )
 }
 
