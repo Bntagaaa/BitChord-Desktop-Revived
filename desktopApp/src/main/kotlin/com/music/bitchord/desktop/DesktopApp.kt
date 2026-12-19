@@ -8086,11 +8086,7 @@ internal fun DesktopFrame(
     } else {
         Modifier
     }
-    val pageTitleTopPadding = when {
-        oldTopPlayerEnabled -> 8.dp
-        hasIntegratedTitleBarSpacer -> (68.dp - integratedTitleBarSpacerHeight).coerceAtLeast(0.dp)
-        else -> 68.dp
-    }
+    val pageTitleTopPadding = if (hasIntegratedTitleBarSpacer) 0.dp else 8.dp
     CompositionLocalProvider(
         LocalDesktopHaze provides haze,
         LocalDesktopBackdrop provides appBackdrop,
@@ -8546,10 +8542,26 @@ private fun DesktopArtistPage(
                     drawRect(artistBackground)
                     drawContent()
                 }
-                val isArtistScrolled by remember(artistListState) {
+                val artistLinuxImmersive = LocalDesktopLinuxImmersive.current
+                val artistTopBarHeightPx = with(LocalDensity.current) {
+                    val linuxHeaderActive = artistLinuxImmersive.active && !artistLinuxImmersive.legacyTopBar
+                    (if (linuxHeaderActive) artistLinuxImmersive.titleBarHeight else 56.dp).toPx()
+                }
+                val isArtistScrolled by remember(artistListState, artistTopBarHeightPx) {
                     derivedStateOf {
-                        artistListState.firstVisibleItemIndex > 0 ||
-                            artistListState.firstVisibleItemScrollOffset > 8
+                        if (artistListState.firstVisibleItemIndex > 0) {
+                            true
+                        } else {
+                            val heroItem = artistListState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                            if (heroItem == null) {
+                                false
+                            } else {
+                                // Show the Liquid Glass bar, bottom divider, and artist title only once
+                                // the hero cover art banner has scrolled completely above the top bar.
+                                val heroBottomPx = heroItem.offset + heroItem.size
+                                heroBottomPx <= artistTopBarHeightPx + 1f
+                            }
+                        }
                     }
                 }
 
@@ -8723,6 +8735,7 @@ private fun DesktopArtistPage(
                                             }
                                         }
                                     },
+                                    title = name,
                                     showSearch = false,
                                     scrolled = isArtistScrolled,
                                     backdropColor = artistBackground,

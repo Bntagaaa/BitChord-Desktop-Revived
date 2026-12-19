@@ -1582,7 +1582,7 @@ internal fun FindYourMoodShelf(onClick: (TopPickMood, String) -> Unit, onShowAll
     val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
     val rowState = rememberLazyListState()
     Column(Modifier.padding(bottom = bottomPadding)) {
-        SectionHeader(stringResource(Res.string.find_your_mood), onShowAll = onShowAll)
+        SectionHeader(stringResource(Res.string.find_your_mood), onOpen = onShowAll)
         BoxWithConstraints {
             val cardWidth = if (desktop) desktopShelfCardWidth(maxWidth, gutter) else SHELF_CARD_WIDTH
             PausedWhileScrolling(rowState) {
