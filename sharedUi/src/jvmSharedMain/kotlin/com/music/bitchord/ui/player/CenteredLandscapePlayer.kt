@@ -174,8 +174,7 @@ internal fun CenteredLandscapePlayerLayout(
         PlayerPlatform.host.ProvidePlayerGlassBackdrop { captureModifier ->
             BoxWithConstraints(modifier.fillMaxSize()) {
                 val compact = maxHeight < 440.dp
-                val cornerInset = if (compact) 16.dp else 24.dp
-                val bottomPad = if (compact) 8.dp else 20.dp
+                val cornerInset = if (compact) 14.dp else 20.dp
 
                 LandscapePlayerShell(
                     background = background,
@@ -244,7 +243,7 @@ internal fun CenteredLandscapePlayerLayout(
                     onToggleQueue = onToggleQueue,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = cornerInset, bottom = bottomPad),
+                        .padding(end = cornerInset, bottom = cornerInset),
                 )
             }
         }
@@ -307,9 +306,9 @@ internal fun AppleMusicTopRightPill(
 
     Row(
         modifier = modifier
-            .height(36.dp)
+            .height(40.dp)
             .then(PlayerPlatform.host.playerLiquidGlassModifier(pillShape))
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 5.dp)
             .testTag("centered-apple-top-right-pill"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -321,7 +320,7 @@ internal fun AppleMusicTopRightPill(
                 output.icon
             },
             contentDescription = stringResource(Res.string.audio_output),
-            iconSize = 18.dp,
+            iconSize = 20.dp,
             active = audioOutputOpen,
             onClick = { onOpenOutput(outputBounds) },
             modifier = Modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() },
@@ -335,14 +334,14 @@ internal fun AppleMusicTopRightPill(
                 },
                 onValueChangeFinished = onVolumeChangeFinished,
                 modifier = Modifier
-                    .width(104.dp)
+                    .width(112.dp)
                     .padding(horizontal = 4.dp),
             )
             val muted = currentVolume <= 0.001f
             AppleGlassPillIconButton(
                 icon = if (muted) SfStyleIcons.VolumeOff else SfStyleIcons.VolumeUp,
                 contentDescription = "Volume",
-                iconSize = 18.dp,
+                iconSize = 20.dp,
                 active = false,
                 onClick = {
                     if (muted) {
@@ -373,10 +372,10 @@ internal fun AppleMusicBottomRightPill(
     val shape = if (onlyOne) CircleShape else pillShape
     Row(
         modifier = modifier
-            .height(36.dp)
-            .then(if (onlyOne) Modifier.width(36.dp) else Modifier)
+            .height(40.dp)
+            .then(if (onlyOne) Modifier.width(40.dp) else Modifier)
             .then(PlayerPlatform.host.playerLiquidGlassModifier(shape))
-            .then(if (onlyOne) Modifier else Modifier.padding(horizontal = 4.dp))
+            .then(if (onlyOne) Modifier else Modifier.padding(horizontal = 5.dp))
             .testTag("centered-apple-bottom-right-pill"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
@@ -387,7 +386,7 @@ internal fun AppleMusicBottomRightPill(
                 contentDescription = stringResource(
                     if (pane == PlayerPane.Lyrics) Res.string.close_lyrics else Res.string.open_lyrics,
                 ),
-                iconSize = 18.dp,
+                iconSize = 20.dp,
                 active = pane == PlayerPane.Lyrics,
                 onClick = onToggleLyrics,
             )
@@ -396,7 +395,7 @@ internal fun AppleMusicBottomRightPill(
             AppleGlassPillIconButton(
                 icon = if (pane == PlayerPane.Queue) BitChordIcons.QueueFilled else BitChordIcons.Queue,
                 contentDescription = stringResource(Res.string.up_next),
-                iconSize = 18.dp,
+                iconSize = 20.dp,
                 active = pane == PlayerPane.Queue,
                 onClick = onToggleQueue,
             )
@@ -422,7 +421,7 @@ private fun AppleGlassPillIconButton(
     }
     Box(
         modifier = modifier
-            .size(width = 34.dp, height = 30.dp)
+            .size(width = 38.dp, height = 34.dp)
             .clip(CircleShape)
             .background(if (bgAlpha > 0f) Color.White.copy(alpha = bgAlpha) else Color.Transparent)
             .hoverable(interactionSource)
@@ -627,7 +626,7 @@ internal fun CenteredLandscapePlayerColumns(
             }
         }.single().measure(Constraints(maxWidth = contentWidth - mainLeftWidth, maxHeight = height))
 
-        val bottomBarHeight = if (appleLiquidGlassChrome) 36.dp.roundToPx() else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
+        val bottomBarHeight = if (appleLiquidGlassChrome) 40.dp.roundToPx() else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
         val stackAreaHeight = (height - bottomBarHeight - bottomGap).coerceAtLeast(0)
         val reservedControlsPx = (if (compact) 204.dp else 238.dp).roundToPx()
         val prelimArtSize = minOf(

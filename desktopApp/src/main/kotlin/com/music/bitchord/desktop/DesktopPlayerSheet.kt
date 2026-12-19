@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.ui.player.LocalCenteredLyrics
 import com.music.bitchord.ui.player.LocalPlayerSheetChromeVisibility
 import com.music.bitchord.ui.player.LocalPlayerSheetTopBarHeight
@@ -171,12 +172,19 @@ internal fun DesktopPlayerSheet(
             animationSpec = tween(if (chromeVisible) 180 else 280),
             label = "playerSheetChromeAlpha",
         )
-        val sheetBackdrop = rememberLayerBackdrop()
+        val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
+        val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+        val useLiveGlassBackdrop = allowBlur && liquidGlassEnabled && isRuntimeShaderSupported()
+        val sheetBackdrop = if (useLiveGlassBackdrop) rememberLayerBackdrop() else null
         val pillShape = RoundedCornerShape(percent = 50)
 
         @Composable
         fun BoxScope.SheetChromeAndContent() {
-            Box(Modifier.fillMaxSize().layerBackdrop(sheetBackdrop)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (sheetBackdrop != null) Modifier.layerBackdrop(sheetBackdrop) else Modifier),
+            ) {
                 CompositionLocalProvider(
                     LocalCenteredLyrics provides true,
                     LocalPlayerSheetTopEndInset provides topEndChromeInset,
@@ -209,7 +217,7 @@ internal fun DesktopPlayerSheet(
                         val dismissHovered by dismissInteraction.collectIsHoveredAsState()
                         Box(
                             Modifier
-                                .size(36.dp)
+                                .size(40.dp)
                                 .desktopApplePlayerLiquidGlass(CircleShape)
                                 .registerTitleBarInteractive("player_sheet_dismiss"),
                             contentAlignment = Alignment.Center,
@@ -231,7 +239,7 @@ internal fun DesktopPlayerSheet(
                                     DesktopIcons.Window.ExpandMore,
                                     "Minimize player",
                                     tint = Color.White.copy(alpha = if (dismissHovered) 0.98f else 0.92f),
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(19.dp),
                                 )
                             }
                         }
@@ -240,9 +248,9 @@ internal fun DesktopPlayerSheet(
                         if (onOpenPip != null) {
                             Row(
                                 Modifier
-                                    .height(36.dp)
+                                    .height(40.dp)
                                     .desktopApplePlayerLiquidGlass(pillShape)
-                                    .padding(horizontal = 4.dp)
+                                    .padding(horizontal = 5.dp)
                                     .registerTitleBarInteractive("player_sheet_actions"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -250,12 +258,12 @@ internal fun DesktopPlayerSheet(
                                 DesktopPipLauncher(
                                     onOpenPip,
                                     tint = Color.White,
-                                    iconSize = 18.dp,
+                                    iconSize = 19.dp,
                                     inPill = true,
                                 )
                                 Box(
                                     Modifier
-                                        .size(width = 34.dp, height = 30.dp)
+                                        .size(width = 38.dp, height = 34.dp)
                                         .clip(CircleShape)
                                         .background(if (fsHovered) Color.White.copy(alpha = 0.12f) else Color.Transparent)
                                         .hoverable(fsInteraction)
@@ -270,14 +278,14 @@ internal fun DesktopPlayerSheet(
                                         if (fullscreen) DesktopIcons.Window.ExitFullscreen else DesktopIcons.Window.Fullscreen,
                                         "Toggle fullscreen",
                                         tint = Color.White.copy(alpha = if (fsHovered) 0.98f else 0.92f),
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
                             }
                         } else {
                             Box(
                                 Modifier
-                                    .size(36.dp)
+                                    .size(40.dp)
                                     .desktopApplePlayerLiquidGlass(CircleShape)
                                     .registerTitleBarInteractive("player_sheet_actions"),
                                 contentAlignment = Alignment.Center,
@@ -299,7 +307,7 @@ internal fun DesktopPlayerSheet(
                                         if (fullscreen) DesktopIcons.Window.ExitFullscreen else DesktopIcons.Window.Fullscreen,
                                         "Toggle fullscreen",
                                         tint = Color.White.copy(alpha = if (fsHovered) 0.98f else 0.92f),
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
                             }

@@ -313,7 +313,7 @@ internal fun DesktopPipLauncher(
             val hovered by interactionSource.collectIsHoveredAsState()
             Box(
                 Modifier
-                    .size(width = 34.dp, height = 30.dp)
+                    .size(width = 38.dp, height = 34.dp)
                     .clip(CircleShape)
                     .background(if (hovered) Color.White.copy(alpha = 0.12f) else Color.Transparent)
                     .hoverable(interactionSource, enabled = enabled)

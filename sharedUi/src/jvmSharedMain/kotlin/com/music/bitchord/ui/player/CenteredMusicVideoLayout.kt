@@ -433,7 +433,7 @@ internal fun CenteredMusicVideoLayout(
                 }
             }.single().measure(Constraints(maxWidth = width / 2, maxHeight = height))
 
-            val bottomBarHeight = if (appleLiquidGlass) 36.dp.roundToPx() else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
+            val bottomBarHeight = if (appleLiquidGlass) 40.dp.roundToPx() else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
             val audioAvailableHeight = (height - audioTopOffset - audioBottomPad).coerceAtLeast(1)
             val reservedControlsPx = (if (compact) 204.dp else 238.dp).roundToPx()
             val contentWidth = minOf(width, maxContentPx)
@@ -800,8 +800,7 @@ internal fun CenteredMusicVideoLayout(
             PlayerPlatform.host.ProvidePlayerGlassBackdrop { captureModifier ->
                 BoxWithConstraints(modifier.fillMaxSize().then(wakeControlsModifier)) {
                     val compactChrome = maxWidth < 840.dp || maxHeight < 620.dp
-                    val cornerInsetDp = if (compactChrome) 16.dp else 24.dp
-                    val bottomPadDp = if (compactChrome) 8.dp else 20.dp
+                    val cornerInsetDp = if (compactChrome) 14.dp else 20.dp
                     val chromeAlpha = if (inVideoFullBleed) controlsAlpha else 1f
 
                     PlayerSubcomposeContent(Modifier.fillMaxSize().then(captureModifier))
@@ -847,7 +846,7 @@ internal fun CenteredMusicVideoLayout(
                             onToggleQueue = onToggleQueue,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(end = cornerInsetDp, bottom = bottomPadDp)
+                                .padding(end = cornerInsetDp, bottom = cornerInsetDp)
                                 .graphicsLayer { alpha = chromeAlpha },
                         )
                     }

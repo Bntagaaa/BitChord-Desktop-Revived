@@ -996,7 +996,7 @@ internal fun CircleGlyph(
     val hovered by interactionSource.collectIsHoveredAsState()
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(if (desktop) 36.dp else 34.dp)
             .clip(CircleShape)
             .then(if (desktop) Modifier.hoverable(interactionSource) else Modifier)
             .clickable(
@@ -1030,7 +1030,7 @@ internal fun CircleGlyph(
                 imageVector = glyph,
                 contentDescription = contentDescription,
                 tint = if (desktop) Color.White.copy(alpha = if (active || hovered) 0.98f else 0.90f) else LocalPlayerTint.current,
-                modifier = Modifier.size(if (desktop) 18.dp else 19.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }

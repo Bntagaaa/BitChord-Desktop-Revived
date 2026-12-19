@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -192,6 +193,26 @@ internal fun Modifier.desktopMicaEdgeGlow(
 internal fun Modifier.desktopApplePlayerLiquidGlass(
     shape: Shape,
 ): Modifier {
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val backdrop = LocalDesktopBackdrop.current
+    if (!allowBlur || !liquidGlassEnabled || backdrop == null || !isRuntimeShaderSupported()) {
+        val fillBrush = Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.13f),
+            1.0f to Color.White.copy(alpha = 0.06f),
+        )
+        val rimBrush = Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.26f),
+            0.5f to Color.White.copy(alpha = 0.12f),
+            1.0f to Color.White.copy(alpha = 0.18f),
+        )
+        return this
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.16f), shape)
+            .background(fillBrush, shape)
+            .border(1.dp, rimBrush, shape)
+    }
+
     val edgeColor = Color.White.copy(alpha = 0.08f)
     return this
         .desktopLiquidGlass(
