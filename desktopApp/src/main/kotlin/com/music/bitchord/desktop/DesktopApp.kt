@@ -10926,10 +10926,10 @@ private fun DesktopAlbumAppleTopBar(
     showMore: Boolean = true,
     title: String? = null,
     subtitle: String? = null,
-    titleVisible: Boolean = scrolled,
     showSearch: Boolean = true,
     searchPlaceholder: String = DesktopStrings["find_in_album", "Find in Album"],
     scrolled: Boolean = false,
+    titleVisible: Boolean = scrolled,
     backdropColor: Color = DesktopBackground,
     modifier: Modifier = Modifier,
 ) {
