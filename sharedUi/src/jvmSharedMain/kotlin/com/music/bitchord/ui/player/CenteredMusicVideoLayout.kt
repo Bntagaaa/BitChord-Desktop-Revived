@@ -356,9 +356,14 @@ internal fun CenteredMusicVideoLayout(
             val compact = width < 840.dp.roundToPx() || height < 620.dp.roundToPx()
             val inset = (if (compact) 18.dp else 32.dp).roundToPx()
             val cornerInset = (if (compact) 16.dp else 24.dp).roundToPx().coerceAtMost(width / 4)
-            val topChromeHeight = 44.dp.roundToPx()
-            val audioTopOffset = LANDSCAPE_HANDLE_STRIP.roundToPx()
-            val audioBottomPad = (if (compact) 8.dp else 20.dp).roundToPx()
+            val topChromeClearance = if (appleLiquidGlass) {
+                (if (topBarHeight > 0.dp) topBarHeight + 8.dp else 64.dp).roundToPx()
+            } else {
+                LANDSCAPE_HANDLE_STRIP.roundToPx()
+            }
+            val topChromeHeight = if (appleLiquidGlass) topChromeClearance else 44.dp.roundToPx()
+            val audioTopOffset = topChromeClearance
+            val audioBottomPad = (if (appleLiquidGlass) (if (compact) 14.dp else 20.dp) else (if (compact) 8.dp else 20.dp)).roundToPx()
             val stackGap = (if (compact) 10.dp else 20.dp).roundToPx()
             val controlGap = (if (compact) 4.dp else 10.dp).roundToPx()
             val bottomGap = (if (compact) 10.dp else 18.dp).roundToPx()

@@ -51,11 +51,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -175,6 +179,7 @@ internal fun CenteredLandscapePlayerLayout(
             BoxWithConstraints(modifier.fillMaxSize()) {
                 val compact = maxHeight < 440.dp
                 val cornerInset = if (compact) 14.dp else 20.dp
+                val topClearance = if (topBarHeight > 0.dp) topBarHeight + 8.dp else 64.dp
 
                 LandscapePlayerShell(
                     background = background,
@@ -205,8 +210,8 @@ internal fun CenteredLandscapePlayerLayout(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
-                                top = LANDSCAPE_HANDLE_STRIP,
-                                bottom = if (shellCompact) 8.dp else 20.dp,
+                                top = topClearance,
+                                bottom = cornerInset,
                             ),
                     )
                 }
@@ -308,10 +313,10 @@ internal fun AppleMusicTopRightPill(
         modifier = modifier
             .height(40.dp)
             .then(PlayerPlatform.host.playerLiquidGlassModifier(pillShape))
-            .padding(horizontal = 5.dp)
+            .padding(horizontal = 3.dp)
             .testTag("centered-apple-top-right-pill"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         AppleGlassPillIconButton(
             icon = if (audioOutputOpen && output.icon == BitChordIcons.AirPlay) {
@@ -326,6 +331,13 @@ internal fun AppleMusicTopRightPill(
             modifier = Modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() },
         )
         if (volumeAvailable && onVolumeChange != null) {
+            Box(
+                Modifier
+                    .padding(horizontal = 2.dp)
+                    .width(1.dp)
+                    .height(18.dp)
+                    .background(Color.White.copy(alpha = 0.24f)),
+            )
             AppleGlassVolumeSlider(
                 value = currentVolume,
                 onValueChange = { level ->
@@ -335,7 +347,7 @@ internal fun AppleMusicTopRightPill(
                 onValueChangeFinished = onVolumeChangeFinished,
                 modifier = Modifier
                     .width(112.dp)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 2.dp),
             )
             val muted = currentVolume <= 0.001f
             AppleGlassPillIconButton(
@@ -375,10 +387,10 @@ internal fun AppleMusicBottomRightPill(
             .height(40.dp)
             .then(if (onlyOne) Modifier.width(40.dp) else Modifier)
             .then(PlayerPlatform.host.playerLiquidGlassModifier(shape))
-            .then(if (onlyOne) Modifier else Modifier.padding(horizontal = 5.dp))
+            .then(if (onlyOne) Modifier else Modifier.padding(horizontal = 3.dp))
             .testTag("centered-apple-bottom-right-pill"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
         if (lyricsEnabled) {
             AppleGlassPillIconButton(
@@ -414,16 +426,27 @@ private fun AppleGlassPillIconButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
-    val bgAlpha = when {
-        active -> 0.24f
-        hovered -> 0.12f
-        else -> 0f
-    }
     Box(
         modifier = modifier
-            .size(width = 38.dp, height = 34.dp)
+            .size(34.dp)
             .clip(CircleShape)
-            .background(if (bgAlpha > 0f) Color.White.copy(alpha = bgAlpha) else Color.Transparent)
+            .then(
+                if (active) {
+                    Modifier
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.88f),
+                                blendMode = BlendMode.SrcOut,
+                            )
+                        }
+                } else if (hovered) {
+                    Modifier.background(Color.White.copy(alpha = 0.14f))
+                } else {
+                    Modifier
+                },
+            )
             .hoverable(interactionSource)
             .clickable(
                 interactionSource = interactionSource,

@@ -250,10 +250,10 @@ internal fun DesktopPlayerSheet(
                                 Modifier
                                     .height(40.dp)
                                     .desktopApplePlayerLiquidGlass(pillShape)
-                                    .padding(horizontal = 5.dp)
+                                    .padding(horizontal = 3.dp)
                                     .registerTitleBarInteractive("player_sheet_actions"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 DesktopPipLauncher(
                                     onOpenPip,
@@ -263,7 +263,7 @@ internal fun DesktopPlayerSheet(
                                 )
                                 Box(
                                     Modifier
-                                        .size(width = 38.dp, height = 34.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
                                         .background(if (fsHovered) Color.White.copy(alpha = 0.12f) else Color.Transparent)
                                         .hoverable(fsInteraction)
