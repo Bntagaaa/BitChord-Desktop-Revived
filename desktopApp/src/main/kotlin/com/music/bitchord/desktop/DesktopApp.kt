@@ -8440,7 +8440,31 @@ private fun DesktopArtistPage(
                         else (artistListState.firstVisibleItemScrollOffset / 340f).coerceIn(0f, 1f)
                     }
                 }
-                val circular = shouldUseCircularArtistFallback(appleArt)
+                val ytHeroUrl = upgradeSquareYoutubeHero(artist.thumbnailUrl)
+                val ytHeroDims by produceState<HeroDimensions?>(initialValue = null, key1 = ytHeroUrl) {
+                    value = if (ytHeroUrl.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+                        DesktopArtworkCache.load(ytHeroUrl)?.let { HeroDimensions(it.width, it.height) }
+                    }
+                }
+                val appleHeroUrl = appleArt?.heroUrl
+                val appleHeroDims by produceState<HeroDimensions?>(initialValue = null, key1 = appleHeroUrl) {
+                    value = if (appleHeroUrl.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+                        DesktopArtworkCache.load(appleHeroUrl)?.let { HeroDimensions(it.width, it.height) }
+                    }
+                }
+                val heroSource = selectArtistHeroSource(
+                    allowMotion = true,
+                    apple = appleArt,
+                    appleLoaded = appleHeroDims,
+                    youtubeUrl = ytHeroUrl,
+                    youtubeLoaded = ytHeroDims,
+                )
+                val circular = shouldUseCircularArtistHero(
+                    heroSource = heroSource,
+                    art = appleArt,
+                    appleLoaded = appleHeroDims,
+                    youtubeLoaded = ytHeroDims,
+                )
                 val artistBio = appleArt?.bio?.takeIf(String::isNotBlank) ?: artist.description?.takeIf(String::isNotBlank)
                 var showingArtistInfo by remember(artistKey) { mutableStateOf(false) }
                 var artistMenuExpanded by remember(artistKey) { mutableStateOf(false) }
@@ -8484,10 +8508,11 @@ private fun DesktopArtistPage(
                                             circular = circular,
                                         ).dp
                                         DesktopArtistBanner(
-                                            fallbackUrl = artist.thumbnailUrl,
+                                            fallbackUrl = ytHeroUrl,
                                             name = name,
                                             browseId = artistBrowseId,
                                             appleArt = appleArt,
+                                            heroSource = heroSource,
                                             background = artistBackground,
                                             heroHeight = heroHeight,
                                             headerWidth = maxWidth,
@@ -8675,6 +8700,24 @@ private fun DesktopArtistPage(
 internal fun shouldUseCircularArtistFallback(art: DesktopAppleArtistArt?): Boolean =
     art?.wideVideoUrl == null && art?.squareVideoUrl == null
 
+internal fun shouldUseCircularArtistHero(
+    heroSource: ArtistHeroSource,
+    art: DesktopAppleArtistArt?,
+    appleLoaded: HeroDimensions?,
+    youtubeLoaded: HeroDimensions?,
+): Boolean = when (heroSource) {
+    ArtistHeroSource.APPLE_MOTION -> false
+    ArtistHeroSource.APPLE -> {
+        val hasBanner = art != null &&
+            !art.heroSmall &&
+            !art.heroCircular &&
+            (appleLoaded?.let(::isRectangularBannerDimensions) ?: (art.heroAspect >= HERO_BANNER_MIN_ASPECT))
+        !hasBanner
+    }
+    ArtistHeroSource.YOUTUBE -> !isRectangularBannerDimensions(youtubeLoaded)
+    ArtistHeroSource.NONE -> true
+}
+
 internal fun shouldUseLetterboxFeatherMotion(
     art: DesktopAppleArtistArt?,
     videoAspect: Float?,
@@ -8719,6 +8762,7 @@ private fun DesktopArtistBanner(
     name: String,
     browseId: String?,
     appleArt: DesktopAppleArtistArt?,
+    heroSource: ArtistHeroSource = ArtistHeroSource.APPLE_MOTION,
     background: Color,
     heroHeight: Dp,
     headerWidth: Dp,
@@ -8733,14 +8777,22 @@ private fun DesktopArtistBanner(
 ) {
     val reducedBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
     val compact = headerWidth < 650.dp
-    val motionUrl = appleArt?.wideVideoUrl ?: appleArt?.squareVideoUrl
+    val motionUrl = if (heroSource == ArtistHeroSource.APPLE_MOTION) {
+        appleArt?.wideVideoUrl ?: appleArt?.squareVideoUrl
+    } else {
+        null
+    }
     var videoSize by remember(motionUrl) { mutableStateOf<Size?>(null) }
     val videoAspect = videoSize?.let { if (it.height > 0f) it.width / it.height else null }
-    val letterboxFeather = !circular && shouldUseLetterboxFeatherMotion(appleArt, videoAspect)
+    val letterboxFeather = !circular && motionUrl != null && shouldUseLetterboxFeatherMotion(appleArt, videoAspect)
 
     Box(Modifier.fillMaxWidth().height(heroHeight).background(background).clipToBounds()) {
         if (circular) {
-            val backdropUrl = appleArt?.heroUrl ?: fallbackUrl
+            val backdropUrl = if (heroSource == ArtistHeroSource.YOUTUBE) {
+                fallbackUrl
+            } else {
+                appleArt?.heroUrl ?: fallbackUrl
+            }
             DesktopArtwork(
                 backdropUrl,
                 Modifier
@@ -8768,14 +8820,24 @@ private fun DesktopArtistBanner(
             Box(Modifier.matchParentSize().hazeSource(heroHaze)) {
                 Box(Modifier.matchParentSize().background(stillGround))
                 if (!letterboxFeather || (appleArt?.wideVideoUrl == null && appleArt?.squareVideoUrl != null)) {
-                    DesktopAppleArtistHero(
-                        fallbackUrl = fallbackUrl,
-                        appleUrl = appleArt?.heroUrl,
-                        fallbackPx = HEADER_ART_PX,
-                        modifier = Modifier
-                            .matchParentSize()
-                            .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
-                    )
+                    if (heroSource == ArtistHeroSource.YOUTUBE) {
+                        DesktopArtwork(
+                            fallbackUrl,
+                            Modifier
+                                .matchParentSize()
+                                .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
+                            px = HEADER_ART_PX,
+                        )
+                    } else {
+                        DesktopAppleArtistHero(
+                            fallbackUrl = fallbackUrl,
+                            appleUrl = appleArt?.heroUrl,
+                            fallbackPx = HEADER_ART_PX,
+                            modifier = Modifier
+                                .matchParentSize()
+                                .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
+                        )
+                    }
                 }
 
                 motionUrl?.let { url ->
@@ -8918,7 +8980,11 @@ private fun DesktopArtistBanner(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (circular) {
-                    val portraitUrl = appleArt?.portraitUrl ?: appleArt?.heroUrl ?: fallbackUrl
+                    val portraitUrl = if (heroSource == ArtistHeroSource.YOUTUBE) {
+                        fallbackUrl
+                    } else {
+                        appleArt?.portraitUrl ?: appleArt?.heroUrl ?: fallbackUrl
+                    }
                     DesktopArtwork(
                         portraitUrl,
                         modifier = Modifier
