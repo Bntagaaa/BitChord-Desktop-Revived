@@ -185,7 +185,7 @@ fun LibraryScreen(
                         modifier = Modifier.padding(
                             start = gutter,
                             end = gutter,
-                            top = if (LocalDesktopIntegratedTitleBar.current) 0.dp else 8.dp,
+                            top = if (compactHeadings) LocalDesktopPageTitleTopPadding.current else 8.dp,
                             bottom = 8.dp,
                         ),
                     )
@@ -489,6 +489,9 @@ fun LibraryGridPage(
     modifier: Modifier = Modifier,
     onNewPlaylist: (() -> Unit)? = null,
     onImportSpotifyPlaylist: (() -> Unit)? = null,
+    title: String? = null,
+    topFadeHeight: Dp = 34.dp,
+    headerTrailing: (@Composable () -> Unit)? = null,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `libraryShowAll` in MainActivity), and a
@@ -512,8 +515,29 @@ fun LibraryGridPage(
             horizontalArrangement = Arrangement.spacedBy(spacing),
             verticalArrangement = Arrangement.spacedBy(if (desktop) 24.dp else 20.dp),
             modifier = Modifier.padding(horizontal = gutter)
-                .then(if (desktop) Modifier.desktopTopScrollFade(gridState) else Modifier),
+                .then(if (desktop) Modifier.desktopTopScrollFade(gridState, topFadeHeight) else Modifier),
         ) {
+            if (!title.isNullOrBlank()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "library-grid-title") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            style = if (desktop) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        headerTrailing?.invoke()
+                    }
+                }
+            }
             if (onNewPlaylist != null) {
                 item(key = "leading") {
                     NewShelfCard(
@@ -632,7 +656,7 @@ private fun DesktopTabbedLibrary(
             columns = GridCells.Fixed(columns),
             state = gridState,
             contentPadding = PaddingValues(
-                top = if (LocalDesktopIntegratedTitleBar.current) 0.dp else 8.dp,
+                top = if (showTitle) LocalDesktopPageTitleTopPadding.current else 0.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),

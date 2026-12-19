@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
+import com.music.bitchord.ui.screens.LocalDesktopPageTitleTopPadding
 import com.music.bitchord.sharedui.resources.Res as SharedUiRes
 import com.music.bitchord.sharedui.resources.spotify_logo
 import org.jetbrains.compose.resources.painterResource
@@ -208,7 +209,7 @@ internal fun DesktopSpotifyLibraryPage(
                 .padding(
                     start = DESKTOP_PAGE_GUTTER + if (linuxHeaderActive) linuxImmersive.contentLeadingInset else 0.dp,
                     end = DESKTOP_PAGE_GUTTER + if (linuxHeaderActive) linuxImmersive.pageTrailingInset else 0.dp,
-                    top = if (integratedTitleBar || linuxHeaderActive) 0.dp else 16.dp,
+                    top = if (linuxHeaderActive) 0.dp else LocalDesktopPageTitleTopPadding.current,
                     bottom = if (integratedTitleBar) 12.dp else if (linuxHeaderActive) 8.dp else 16.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,

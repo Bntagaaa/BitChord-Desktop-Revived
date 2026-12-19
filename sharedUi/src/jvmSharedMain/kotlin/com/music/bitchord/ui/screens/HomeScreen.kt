@@ -139,6 +139,9 @@ val LocalDesktopCompactHeadings = staticCompositionLocalOf { false }
 /** True when a platform titlebar spacer already sits directly above desktop page content (e.g. Windows integrated caption). */
 val LocalDesktopIntegratedTitleBar = staticCompositionLocalOf { false }
 
+/** Top padding applied to desktop top-level page headings so they align vertically with sub-page headings on both Windows and Linux. */
+val LocalDesktopPageTitleTopPadding = staticCompositionLocalOf { 8.dp }
+
 /** Stable edge masking for desktop scrollable content. The mask is alpha-only, independent of the
  * foreground/background palette, and therefore looks correct in dark, light and Follow System.
  *
@@ -826,7 +829,7 @@ private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
         modifier = modifier.padding(
             start = gutter,
             end = gutter,
-            top = if (LocalDesktopIntegratedTitleBar.current) 0.dp else 8.dp,
+            top = if (compactHeadings) LocalDesktopPageTitleTopPadding.current else 8.dp,
             bottom = 8.dp,
         ),
     ) {

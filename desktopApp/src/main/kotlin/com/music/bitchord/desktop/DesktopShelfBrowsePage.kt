@@ -113,11 +113,7 @@ internal fun DesktopShelfBrowsePage(
                             item(span = { GridItemSpan(maxLineSpan) }, key = "browse-title") {
                                 Text(
                                     text = title,
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontSize = 28.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = (-0.5).sp,
-                                    ),
+                                    style = MaterialTheme.typography.headlineLarge,
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.padding(bottom = 4.dp),
                                     maxLines = 2,
