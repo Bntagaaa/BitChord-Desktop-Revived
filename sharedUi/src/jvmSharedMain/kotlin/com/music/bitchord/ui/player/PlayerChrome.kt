@@ -19,8 +19,11 @@ import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.dp
 
-/** Horizontal inset reserved at the top-end of the player sheet for desktop PiP/Fullscreen/caption chrome. */
+/** Horizontal inset reserved at the top-end of the player sheet for desktop caption/window chrome. */
 val LocalPlayerSheetTopEndInset = compositionLocalOf { 0.dp }
+
+/** Title bar height on desktop immersive mode so top-right player pills align with top-left buttons; 0.dp uses default 14.dp top padding. */
+val LocalPlayerSheetTopBarHeight = compositionLocalOf { 0.dp }
 
 /** Optional callback so a full-bleed video layout can sync auto-hiding with the desktop sheet's top controls. */
 val LocalPlayerSheetChromeVisibility = compositionLocalOf<((Boolean) -> Unit)?> { null }

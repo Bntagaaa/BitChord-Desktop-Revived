@@ -17,10 +17,17 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,30 +35,45 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.sharedui.resources.Res
+import com.music.bitchord.sharedui.resources.audio_output
 import com.music.bitchord.sharedui.resources.close_lyrics
 import com.music.bitchord.sharedui.resources.open_lyrics
 import com.music.bitchord.sharedui.resources.up_next
+import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfStyleIcons
@@ -138,42 +160,317 @@ internal fun CenteredLandscapePlayerLayout(
     transport: @Composable (compact: Boolean) -> Unit,
     volume: (@Composable () -> Unit)?,
     volumeLevel: () -> Float,
+    onVolumeChange: ((Float) -> Unit)? = null,
+    onVolumeChangeFinished: () -> Unit = {},
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LandscapePlayerShell(
-        background = background,
-        showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
-        modifier = modifier,
-    ) { compact, gutter, reduceMotion, _ ->
-        CenteredLandscapePlayerColumns(
-            pane = pane,
-            compact = compact,
-            gutter = gutter,
-            reduceMotion = reduceMotion,
-            lyricsEnabled = lyricsEnabled,
-            queueButtonVisible = queueButtonVisible,
-            onToggleLyrics = onToggleLyrics,
-            onToggleQueue = onToggleQueue,
-            onOpenOutput = onOpenOutput,
-            audioOutputOpen = audioOutputOpen,
-            artwork = artwork,
-            header = { active -> header(compact, active) },
-            lyricStrip = lyricStrip,
-            scrubber = scrubber,
-            transport = { transport(compact) },
-            volume = volume,
-            volumeLevel = volumeLevel,
-            lyricsPane = lyricsPane,
-            queuePane = queuePane,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = LANDSCAPE_HANDLE_STRIP,
-                    bottom = if (compact) 8.dp else 20.dp,
-                ),
+    val appleLiquidGlass = PlayerPlatform.host.appleLiquidGlassPlayerChrome
+    if (appleLiquidGlass) {
+        val topEndInset = LocalPlayerSheetTopEndInset.current
+        val topBarHeight = LocalPlayerSheetTopBarHeight.current
+        val pillShape = RoundedCornerShape(percent = 50)
+        var lastNonZeroVolume by remember { mutableFloatStateOf(volumeLevel().takeIf { it > 0.01f } ?: 0.7f) }
+        val currentVolume = volumeLevel().coerceIn(0f, 1f)
+        LaunchedEffect(currentVolume) {
+            if (currentVolume > 0.01f) lastNonZeroVolume = currentVolume
+        }
+        val output = rememberAudioOutputGlyph()
+        var outputBounds by remember { mutableStateOf<Rect?>(null) }
+
+        PlayerPlatform.host.ProvidePlayerGlassBackdrop { captureModifier ->
+            BoxWithConstraints(modifier.fillMaxSize()) {
+                val compact = maxHeight < 440.dp
+                val cornerInset = if (compact) 16.dp else 24.dp
+                val bottomPad = if (compact) 8.dp else 20.dp
+
+                LandscapePlayerShell(
+                    background = background,
+                    showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
+                    modifier = Modifier.fillMaxSize().then(captureModifier),
+                ) { shellCompact, gutter, reduceMotion, _ ->
+                    CenteredLandscapePlayerColumns(
+                        pane = pane,
+                        compact = shellCompact,
+                        gutter = gutter,
+                        reduceMotion = reduceMotion,
+                        lyricsEnabled = lyricsEnabled,
+                        queueButtonVisible = queueButtonVisible,
+                        onToggleLyrics = onToggleLyrics,
+                        onToggleQueue = onToggleQueue,
+                        onOpenOutput = onOpenOutput,
+                        audioOutputOpen = audioOutputOpen,
+                        artwork = artwork,
+                        header = { active -> header(shellCompact, active) },
+                        lyricStrip = lyricStrip,
+                        scrubber = scrubber,
+                        transport = { transport(shellCompact) },
+                        volume = volume,
+                        volumeLevel = volumeLevel,
+                        appleLiquidGlassChrome = true,
+                        lyricsPane = lyricsPane,
+                        queuePane = queuePane,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                top = LANDSCAPE_HANDLE_STRIP,
+                                bottom = if (shellCompact) 8.dp else 20.dp,
+                            ),
+                    )
+                }
+
+                // Top-right Apple Music liquid glass pill: AirPlay + Volume slider + Speaker
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .then(
+                            if (topBarHeight > 0.dp) {
+                                Modifier.padding(end = topEndInset.coerceAtLeast(14.dp)).height(topBarHeight)
+                            } else {
+                                Modifier.padding(top = 14.dp, end = topEndInset.coerceAtLeast(14.dp))
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .then(PlayerPlatform.host.playerLiquidGlassModifier(pillShape))
+                            .padding(horizontal = 4.dp)
+                            .testTag("centered-apple-top-right-pill"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        AppleGlassPillIconButton(
+                            icon = if (audioOutputOpen && output.icon == BitChordIcons.AirPlay) {
+                                BitChordIcons.AirPlayFilled
+                            } else {
+                                output.icon
+                            },
+                            contentDescription = stringResource(Res.string.audio_output),
+                            iconSize = 18.dp,
+                            active = audioOutputOpen,
+                            onClick = { onOpenOutput(outputBounds) },
+                            modifier = Modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() },
+                        )
+                        if (volume != null && onVolumeChange != null) {
+                            AppleGlassVolumeSlider(
+                                value = currentVolume,
+                                onValueChange = { level ->
+                                    if (level > 0.01f) lastNonZeroVolume = level
+                                    onVolumeChange(level)
+                                },
+                                onValueChangeFinished = onVolumeChangeFinished,
+                                modifier = Modifier
+                                    .width(104.dp)
+                                    .padding(horizontal = 4.dp),
+                            )
+                            val muted = currentVolume <= 0.001f
+                            AppleGlassPillIconButton(
+                                icon = if (muted) SfStyleIcons.VolumeOff else SfStyleIcons.VolumeUp,
+                                contentDescription = "Volume",
+                                iconSize = 18.dp,
+                                active = false,
+                                onClick = {
+                                    if (muted) {
+                                        onVolumeChange(lastNonZeroVolume.coerceIn(0.05f, 1f))
+                                    } else {
+                                        lastNonZeroVolume = currentVolume
+                                        onVolumeChange(0f)
+                                    }
+                                    onVolumeChangeFinished()
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Bottom-right Apple Music liquid glass pill: Lyrics + Queue
+                if (lyricsEnabled || queueButtonVisible) {
+                    val onlyOne = lyricsEnabled != queueButtonVisible
+                    val shape = if (onlyOne) CircleShape else pillShape
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = cornerInset, bottom = bottomPad)
+                            .height(36.dp)
+                            .then(if (onlyOne) Modifier.width(36.dp) else Modifier)
+                            .then(PlayerPlatform.host.playerLiquidGlassModifier(shape))
+                            .then(if (onlyOne) Modifier else Modifier.padding(horizontal = 4.dp))
+                            .testTag("centered-apple-bottom-right-pill"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    ) {
+                        if (lyricsEnabled) {
+                            AppleGlassPillIconButton(
+                                icon = if (pane == PlayerPane.Lyrics) BitChordIcons.LyricsQuoteFilled else BitChordIcons.LyricsQuote,
+                                contentDescription = stringResource(
+                                    if (pane == PlayerPane.Lyrics) Res.string.close_lyrics else Res.string.open_lyrics,
+                                ),
+                                iconSize = 18.dp,
+                                active = pane == PlayerPane.Lyrics,
+                                onClick = onToggleLyrics,
+                            )
+                        }
+                        if (queueButtonVisible) {
+                            AppleGlassPillIconButton(
+                                icon = if (pane == PlayerPane.Queue) BitChordIcons.QueueFilled else BitChordIcons.Queue,
+                                contentDescription = stringResource(Res.string.up_next),
+                                iconSize = 18.dp,
+                                active = pane == PlayerPane.Queue,
+                                onClick = onToggleQueue,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        LandscapePlayerShell(
+            background = background,
+            showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
+            modifier = modifier,
+        ) { compact, gutter, reduceMotion, _ ->
+            CenteredLandscapePlayerColumns(
+                pane = pane,
+                compact = compact,
+                gutter = gutter,
+                reduceMotion = reduceMotion,
+                lyricsEnabled = lyricsEnabled,
+                queueButtonVisible = queueButtonVisible,
+                onToggleLyrics = onToggleLyrics,
+                onToggleQueue = onToggleQueue,
+                onOpenOutput = onOpenOutput,
+                audioOutputOpen = audioOutputOpen,
+                artwork = artwork,
+                header = { active -> header(compact, active) },
+                lyricStrip = lyricStrip,
+                scrubber = scrubber,
+                transport = { transport(compact) },
+                volume = volume,
+                volumeLevel = volumeLevel,
+                appleLiquidGlassChrome = false,
+                lyricsPane = lyricsPane,
+                queuePane = queuePane,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = LANDSCAPE_HANDLE_STRIP,
+                        bottom = if (compact) 8.dp else 20.dp,
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppleGlassPillIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    iconSize: Dp,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val bgAlpha = when {
+        active -> 0.24f
+        hovered -> 0.12f
+        else -> 0f
+    }
+    Box(
+        modifier = modifier
+            .size(width = 34.dp, height = 30.dp)
+            .clip(CircleShape)
+            .background(if (bgAlpha > 0f) Color.White.copy(alpha = bgAlpha) else Color.Transparent)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White.copy(alpha = if (active || hovered) 0.98f else 0.90f),
+            modifier = Modifier.size(iconSize),
         )
+    }
+}
+
+@Composable
+private fun AppleGlassVolumeSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = value.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .height(26.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    onValueChange((offset.x / w).coerceIn(0f, 1f))
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = onValueChangeFinished,
+                    onDragCancel = onValueChangeFinished,
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        onValueChange((change.position.x / w).coerceIn(0f, 1f))
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val trackH = 4.dp.toPx()
+            val thumbW = 19.dp.toPx()
+            val thumbH = 12.dp.toPx()
+            val trackY = (size.height - trackH) / 2f
+            val corner = CornerRadius(trackH / 2f, trackH / 2f)
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.28f),
+                topLeft = Offset(0f, trackY),
+                size = Size(size.width, trackH),
+                cornerRadius = corner,
+            )
+            val usableW = (size.width - thumbW).coerceAtLeast(1f)
+            val thumbX = usableW * clamped
+            val activeW = (thumbX + thumbW / 2f).coerceIn(0f, size.width)
+            if (activeW > 0f) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.90f),
+                    topLeft = Offset(0f, trackY),
+                    size = Size(activeW, trackH),
+                    cornerRadius = corner,
+                )
+            }
+            val thumbY = (size.height - thumbH) / 2f
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.22f),
+                topLeft = Offset(thumbX, thumbY + 1.dp.toPx()),
+                size = Size(thumbW, thumbH),
+                cornerRadius = CornerRadius(thumbH / 2f, thumbH / 2f),
+            )
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(thumbX, thumbY),
+                size = Size(thumbW, thumbH),
+                cornerRadius = CornerRadius(thumbH / 2f, thumbH / 2f),
+            )
+        }
     }
 }
 
@@ -206,6 +503,7 @@ internal fun CenteredLandscapePlayerColumns(
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    appleLiquidGlassChrome: Boolean = false,
 ) {
     var volumeOpen by remember { mutableStateOf(false) }
     LaunchedEffect(volume == null) {
@@ -240,7 +538,7 @@ internal fun CenteredLandscapePlayerColumns(
         val minControlsWidthPx = CENTERED_MIN_CONTROLS_WIDTH.roundToPx()
 
         val desktopGlass = PlayerPlatform.host.mobileTextChrome
-        val bottomLeft = subcompose(CenteredSlot.BottomLeft) {
+        val bottomLeft = if (appleLiquidGlassChrome) null else subcompose(CenteredSlot.BottomLeft) {
             Box(Modifier.testTag("centered-bottom-left")) {
                 if (lyricsEnabled) {
                     BottomGlyph(
@@ -257,7 +555,7 @@ internal fun CenteredLandscapePlayerColumns(
             }
         }.single().measure(Constraints(maxWidth = mainLeftWidth, maxHeight = height))
 
-        val bottomRight = subcompose(CenteredSlot.BottomRight) {
+        val bottomRight = if (appleLiquidGlassChrome) null else subcompose(CenteredSlot.BottomRight) {
             Row(
                 modifier = Modifier.testTag("centered-bottom-right"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -289,7 +587,7 @@ internal fun CenteredLandscapePlayerColumns(
             }
         }.single().measure(Constraints(maxWidth = contentWidth - mainLeftWidth, maxHeight = height))
 
-        val bottomBarHeight = maxOf(bottomLeft.height, bottomRight.height)
+        val bottomBarHeight = if (appleLiquidGlassChrome) 36.dp.roundToPx() else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
         val stackAreaHeight = (height - bottomBarHeight - bottomGap).coerceAtLeast(0)
         val reservedControlsPx = (if (compact) 204.dp else 238.dp).roundToPx()
         val prelimArtSize = minOf(
@@ -407,7 +705,7 @@ internal fun CenteredLandscapePlayerColumns(
             }
         }.single().measure(Constraints.fixed(rightWidth, height))
 
-        val volumePopup = subcompose(CenteredSlot.VolumePopup) {
+        val volumePopup = if (appleLiquidGlassChrome) null else subcompose(CenteredSlot.VolumePopup) {
             Box {
                 AnimatedVisibility(
                     visible = volume != null && volumeOpen,
@@ -448,12 +746,12 @@ internal fun CenteredLandscapePlayerColumns(
             if (pane != PlayerPane.Main || paneFraction > 0f) {
                 rightPane.placeRelative(geometry.rightPaneContainerLeft, 0)
             }
-            bottomLeft.placeRelative(cornerInset, geometry.bottomBarTop)
-            bottomRight.placeRelative(
+            bottomLeft?.placeRelative(cornerInset, geometry.bottomBarTop)
+            bottomRight?.placeRelative(
                 (width - cornerInset - bottomRight.width).coerceAtLeast(0),
                 geometry.bottomBarTop,
             )
-            if (volume != null && volumeOpen && volumePopup.width > 0) {
+            if (volume != null && volumeOpen && volumePopup != null && volumePopup.width > 0) {
                 val popupGap = 10.dp.roundToPx()
                 volumePopup.placeRelative(
                     (width - cornerInset - volumePopup.width).coerceAtLeast(cornerInset),

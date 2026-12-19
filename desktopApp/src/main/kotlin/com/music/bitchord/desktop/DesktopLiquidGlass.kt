@@ -182,3 +182,44 @@ internal fun Modifier.desktopMicaEdgeGlow(
         backdropScale = LIQUID_RESOLUTION_SCALE,
     )
 }
+
+/**
+ * Shared Apple Music-style dark Liquid Glass material for the fullscreen player chrome,
+ * matching [DesktopAlbumAppleTopBar]'s dark glass parameters while keeping white icons
+ * legible over artwork/mesh/video backdrops regardless of app light/dark theme.
+ */
+@Composable
+internal fun Modifier.desktopApplePlayerLiquidGlass(
+    shape: Shape,
+): Modifier {
+    val edgeColor = Color.White.copy(alpha = 0.08f)
+    return this
+        .desktopLiquidGlass(
+            shape = shape,
+            area = DesktopBlurArea.APP_CHROME,
+            blurRadiusDp = 8f,
+            surfaceOpacity = 0.08f,
+            lensMaxDp = 48f,
+            useLens = true,
+            chromaticAberration = true,
+            fallbackColor = Color(0xFF1C1C1E),
+            frostedFallbackAlpha = 0.45f,
+            frostedBlurRadiusDp = 30f,
+            backdropScrim = Color.White.copy(alpha = 0.11f),
+            highlight = {
+                Highlight(
+                    width = 0.5.dp,
+                    blurRadius = 0.5.dp,
+                    alpha = 0.22f,
+                    style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 2.5f),
+                )
+            },
+            shadow = {
+                Shadow.Default.copy(
+                    radius = 12.dp,
+                    color = Color.Black.copy(alpha = 0.22f),
+                )
+            },
+        )
+        .border(0.5.dp, edgeColor, shape)
+}
