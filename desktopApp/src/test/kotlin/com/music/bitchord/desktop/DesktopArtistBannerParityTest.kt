@@ -69,6 +69,12 @@ class DesktopArtistBannerParityTest {
         assertTrue(shouldUseCircularArtistFallback(artistArt(wideVideoUrl = null, squareVideoUrl = null)))
         assertFalse(shouldUseCircularArtistFallback(artistArt(wideVideoUrl = "https://example.com/wide.m3u8")))
         assertFalse(shouldUseCircularArtistFallback(artistArt(squareVideoUrl = "https://example.com/square.m3u8")))
+
+        // BitChord-PC parity: wide static banners from Apple or YouTube also stay full-bleed (non-circular).
+        val wideApple = artistArt().copy(heroAspect = 2f)
+        assertFalse(shouldUseCircularArtistHero(ArtistHeroSource.APPLE, wideApple, HeroDimensions(1920, 1080), null))
+        assertFalse(shouldUseCircularArtistHero(ArtistHeroSource.YOUTUBE, null, null, HeroDimensions(1920, 1080)))
+        assertTrue(shouldUseCircularArtistHero(ArtistHeroSource.YOUTUBE, null, null, HeroDimensions(800, 800)))
     }
 
     @Test
