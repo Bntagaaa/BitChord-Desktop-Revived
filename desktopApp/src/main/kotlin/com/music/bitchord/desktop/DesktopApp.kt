@@ -10982,6 +10982,8 @@ private fun DesktopAlbumAppleTopBar(
     val glassEdgeColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
     val buttonSurfaceOpacity = if (isDark) 0.08f else 0.18f
     val buttonBackdropScrim = if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.56f)
+    val pillSolidFallback = if (isDark) Color(0xFF2E2E32) else Color(0xFFE5E5EA)
+    val pillFrostedAlpha = if (isDark) 0.58f else 0.72f
     val buttonHighlight: () -> Highlight? = {
         Highlight(
             width = 0.5.dp,
@@ -11062,6 +11064,10 @@ private fun DesktopAlbumAppleTopBar(
                             useLens = true,
                             chromaticAberration = true,
                             backdropScrim = buttonBackdropScrim,
+                            fallbackColor = pillSolidFallback,
+                            frostedFallbackAlpha = pillFrostedAlpha,
+                            frostedBlurRadiusDp = 22f,
+                            frostedBackdropBlur = true,
                             highlight = buttonHighlight,
                             shadow = buttonShadow,
                         )
@@ -11148,6 +11154,10 @@ private fun DesktopAlbumAppleTopBar(
                                     useLens = true,
                                     chromaticAberration = true,
                                     backdropScrim = buttonBackdropScrim,
+                                    fallbackColor = pillSolidFallback,
+                                    frostedFallbackAlpha = pillFrostedAlpha,
+                                    frostedBlurRadiusDp = 22f,
+                                    frostedBackdropBlur = true,
                                     highlight = buttonHighlight,
                                     shadow = buttonShadow,
                                 )
@@ -11212,6 +11222,10 @@ private fun DesktopAlbumAppleTopBar(
                                 useLens = true,
                                 chromaticAberration = true,
                                 backdropScrim = buttonBackdropScrim,
+                                fallbackColor = pillSolidFallback,
+                                frostedFallbackAlpha = pillFrostedAlpha,
+                                frostedBlurRadiusDp = 22f,
+                                frostedBackdropBlur = true,
                                 highlight = buttonHighlight,
                                 shadow = buttonShadow,
                             )
