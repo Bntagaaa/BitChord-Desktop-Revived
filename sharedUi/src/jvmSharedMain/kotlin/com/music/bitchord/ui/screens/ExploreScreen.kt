@@ -485,6 +485,7 @@ fun MoodGenrePlaylistsScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     showTitle: Boolean = true,
+    topFadeHeight: Dp = 34.dp,
 ) {
     val compactHeadings = LocalDesktopCompactHeadings.current
     val gutter = if (compactHeadings) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
@@ -492,7 +493,7 @@ fun MoodGenrePlaylistsScreen(
         state = listState,
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize()
-            .then(if (compactHeadings) Modifier.desktopTopScrollFade(listState) else Modifier),
+            .then(if (compactHeadings) Modifier.desktopTopScrollFade(listState, topFadeHeight) else Modifier),
     ) {
         if (showTitle) {
             item {

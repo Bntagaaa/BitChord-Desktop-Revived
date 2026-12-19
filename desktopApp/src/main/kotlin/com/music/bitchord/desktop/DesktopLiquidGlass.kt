@@ -58,6 +58,7 @@ internal fun Modifier.desktopLiquidGlass(
     fallbackColor: Color = DesktopBarGlass,
     frostedFallbackAlpha: Float = 0.55f,
     frostedBlurRadiusDp: Float = 30f,
+    frostedBackdropBlur: Boolean = false,
     backdropScrim: Color = Color.Transparent,
     highlight: (() -> Highlight?)? = {
         val isDark = DesktopTheme.isDark
@@ -86,6 +87,24 @@ internal fun Modifier.desktopLiquidGlass(
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val backdrop = LocalDesktopBackdrop.current
     if (!liquidGlassEnabled || backdrop == null || !isRuntimeShaderSupported()) {
+        if (frostedBackdropBlur && backdrop != null) {
+            val density = LocalDensity.current
+            val frostedBlurPx = with(density) { frostedBlurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
+            return this.drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    colorControls(saturation = 1.2f)
+                    blur(frostedBlurPx)
+                },
+                highlight = null,
+                shadow = shadow,
+                onDrawSurface = {
+                    drawRect(color = fallbackColor.copy(alpha = frostedFallbackAlpha), size = size)
+                },
+                backdropScale = LIQUID_RESOLUTION_SCALE,
+            )
+        }
         return this
             .clip(shape)
             .desktopFrosted(
