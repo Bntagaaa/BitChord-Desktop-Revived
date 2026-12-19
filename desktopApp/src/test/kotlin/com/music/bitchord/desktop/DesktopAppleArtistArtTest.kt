@@ -23,7 +23,7 @@ class DesktopAppleArtistArtTest {
              "artwork":{"dictionary":{"url":"$image","width":2000,"height":2000,"bgColor":"252524"}},
              "bio":"Artist biography"}
         """))
-        assertEquals(image.replace("{w}", "2400").replace("{h}", "800").replace("{c}", "bb").replace("{f}", "png"), art.logoUrl)
+        assertEquals(image.replace("{w}", "1600").replace("{h}", "533").replace("{c}", "bb").replace("{f}", "png"), art.logoUrl)
         assertEquals(3f, art.logoAspect)
         assertEquals(0xFF252524.toInt(), art.background)
         assertEquals("Artist biography", art.bio)
@@ -111,7 +111,7 @@ class DesktopAppleArtistArtTest {
             }
         """.trimIndent()
         val art = assertNotNull(DesktopAppleArtistArtRepository.parseCatalogArtist(payload, pageUrl))
-        assertEquals(image.replace("{w}", "4320").replace("{h}", "1080").replace("{c}", "bb").replace("{f}", "jpg"), art.heroUrl)
+        assertEquals(image.replace("{w}", "2048").replace("{h}", "512").replace("{c}", "bb").replace("{f}", "jpg"), art.heroUrl)
         assertEquals(4f, art.heroAspect)
         assertEquals("https://example.com/wide.m3u8", art.wideVideoUrl)
         assertEquals(0xFF010203.toInt(), art.background)
@@ -156,5 +156,19 @@ class DesktopAppleArtistArtTest {
             "https://lh3.googleusercontent.com/abc=w1200-h1200-l90-rj",
             upgradeSquareYoutubeHero("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj"),
         )
+        // Wide rectangular YouTube Music banners must remain untouched.
+        assertEquals(
+            "https://lh3.googleusercontent.com/abc=w1440-h600-p-l90-rj",
+            upgradeSquareYoutubeHero("https://lh3.googleusercontent.com/abc=w1440-h600-p-l90-rj"),
+        )
+    }
+
+    @Test
+    fun heroVerticalBiasMatchesBitChordPcObjectPosition() {
+        // Wider than 1165/604 + 0.05 (~1.979) -> centered (0f).
+        assertEquals(0f, artistHeroVerticalBias(HeroDimensions(1440, 600)))
+        // Standard 16:9 or square -> biased upward (-0.56f == CSS 22%).
+        assertEquals(-0.56f, artistHeroVerticalBias(HeroDimensions(1920, 1080)))
+        assertEquals(-0.56f, artistHeroVerticalBias(HeroDimensions(1200, 1200)))
     }
 }

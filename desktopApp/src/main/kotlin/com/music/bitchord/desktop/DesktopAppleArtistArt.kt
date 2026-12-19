@@ -124,6 +124,14 @@ internal fun selectArtistHeroSource(
     return ArtistHeroSource.NONE
 }
 
+internal const val HERO_BANNER_ASPECT = 1165f / 604f
+
+internal fun artistHeroVerticalBias(dims: HeroDimensions?): Float {
+    val aspect = if (dims != null && dims.height > 0) dims.width.toFloat() / dims.height.toFloat() else null
+    // Matches BitChord-PC ArtistPage.tsx: objectPosition '50% 50%' for wider banners, '50% 22%' otherwise.
+    return if (aspect != null && aspect > HERO_BANNER_ASPECT + 0.05f) 0f else -0.56f
+}
+
 internal fun upgradeSquareYoutubeHero(url: String?): String? {
     if (url.isNullOrBlank()) return null
     if (!url.contains("googleusercontent.com") && !url.contains("ggpht.com")) return url
@@ -141,8 +149,8 @@ internal fun upgradeSquareYoutubeHero(url: String?): String? {
 internal object DesktopAppleArtistArtRepository {
 
     private const val CACHE_SIZE = 96
-    private const val HERO_WIDTH = 4320
-    private const val LOGO_WIDTH = 2400
+    private const val HERO_WIDTH = 2048
+    private const val LOGO_WIDTH = 1600
 
     private val EDITORIAL_ARTWORK_KEYS = listOf(
         "bannerUber",

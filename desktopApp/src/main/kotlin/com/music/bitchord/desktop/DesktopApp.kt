@@ -218,6 +218,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -8499,7 +8500,9 @@ private fun DesktopArtistPage(
                                         val heroHeight = if (circular) {
                                             if (maxWidth < 650.dp) 392.dp else 446.dp
                                         } else {
-                                            (maxWidth / 1.72f).coerceIn(580.dp, 820.dp)
+                                            // Matches BitChord-PC ArtistPage.tsx: 1165/604 aspect ratio, min 340dp, max min(704dp, 82vh).
+                                            val maxHeroHeight = minOf(704.dp, (viewportHeight * 0.82f).coerceAtLeast(340.dp))
+                                            (maxWidth / HERO_BANNER_ASPECT).coerceIn(340.dp, maxHeroHeight)
                                         }
                                         val controlsBottomLift = computeArtistHeroControlsLiftDp(
                                             heroHeightDp = heroHeight.value,
@@ -8513,6 +8516,8 @@ private fun DesktopArtistPage(
                                             browseId = artistBrowseId,
                                             appleArt = appleArt,
                                             heroSource = heroSource,
+                                            youtubeDims = ytHeroDims,
+                                            appleDims = appleHeroDims,
                                             background = artistBackground,
                                             heroHeight = heroHeight,
                                             headerWidth = maxWidth,
@@ -8763,6 +8768,8 @@ private fun DesktopArtistBanner(
     browseId: String?,
     appleArt: DesktopAppleArtistArt?,
     heroSource: ArtistHeroSource = ArtistHeroSource.APPLE_MOTION,
+    youtubeDims: HeroDimensions? = null,
+    appleDims: HeroDimensions? = null,
     background: Color,
     heroHeight: Dp,
     headerWidth: Dp,
@@ -8785,6 +8792,14 @@ private fun DesktopArtistBanner(
     var videoSize by remember(motionUrl) { mutableStateOf<Size?>(null) }
     val videoAspect = videoSize?.let { if (it.height > 0f) it.width / it.height else null }
     val letterboxFeather = !circular && motionUrl != null && shouldUseLetterboxFeatherMotion(appleArt, videoAspect)
+
+    val ytAlignment = BiasAlignment(0f, artistHeroVerticalBias(youtubeDims))
+    val appleAlignment = BiasAlignment(
+        0f,
+        artistHeroVerticalBias(
+            appleDims ?: appleArt?.let { HeroDimensions((it.heroAspect * 1000f).toInt().coerceAtLeast(1), 1000) },
+        ),
+    )
 
     Box(Modifier.fillMaxWidth().height(heroHeight).background(background).clipToBounds()) {
         if (circular) {
@@ -8826,16 +8841,19 @@ private fun DesktopArtistBanner(
                             Modifier
                                 .matchParentSize()
                                 .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
-                            px = HEADER_ART_PX,
+                            alignment = ytAlignment,
+                            px = null,
                         )
                     } else {
                         DesktopAppleArtistHero(
                             fallbackUrl = fallbackUrl,
                             appleUrl = appleArt?.heroUrl,
-                            fallbackPx = HEADER_ART_PX,
+                            fallbackPx = null,
                             modifier = Modifier
                                 .matchParentSize()
                                 .then(if (letterboxFeather) Modifier.blur(if (reducedBlur) 0.dp else 44.dp).graphicsLayer { alpha = 0.36f } else Modifier),
+                            fallbackAlignment = ytAlignment,
+                            appleAlignment = appleAlignment,
                         )
                     }
                 }
