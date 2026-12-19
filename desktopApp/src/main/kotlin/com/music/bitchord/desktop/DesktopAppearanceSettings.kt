@@ -98,7 +98,7 @@ internal object DesktopAppearanceSettings {
     private val _reduceDynamicBlur = flag(KEY_REDUCE_DYNAMIC_BLUR, false)
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
     private val _liquidGlass = flag(KEY_LIQUID_GLASS, true)
-    private val _appleFullscreenControls = flag(KEY_APPLE_FULLSCREEN_CONTROLS, true)
+    private val _useOldFullscreenControls = flag(KEY_USE_OLD_FULLSCREEN_CONTROLS, false)
     private val _blurPreferences = DesktopBlurArea.entries.associateWith { flag(it.preferenceKey, true) }
     private val _performanceProfile = MutableStateFlow(
         runCatching {
@@ -132,8 +132,8 @@ internal object DesktopAppearanceSettings {
     /** Uses refractive Liquid Glass shaders for floating surfaces. */
     val liquidGlass: StateFlow<Boolean> = _liquidGlass
 
-    /** Uses Apple Music-style Liquid Glass pill controls in the fullscreen player. */
-    val appleFullscreenControls: StateFlow<Boolean> = _appleFullscreenControls
+    /** Restores the previous corner button layout in the fullscreen player. */
+    val useOldFullscreenControls: StateFlow<Boolean> = _useOldFullscreenControls
 
     /** Performance profile for graphics rendering. */
     val performanceProfile: StateFlow<DesktopPerformanceProfile> = _performanceProfile
@@ -187,8 +187,8 @@ internal object DesktopAppearanceSettings {
 
     fun setLiquidGlass(value: Boolean) = write(KEY_LIQUID_GLASS, value, _liquidGlass)
 
-    fun setAppleFullscreenControls(value: Boolean) =
-        write(KEY_APPLE_FULLSCREEN_CONTROLS, value, _appleFullscreenControls)
+    fun setUseOldFullscreenControls(value: Boolean) =
+        write(KEY_USE_OLD_FULLSCREEN_CONTROLS, value, _useOldFullscreenControls)
 
     fun setPerformanceProfile(profile: DesktopPerformanceProfile) {
         DesktopPersistence().saveString(KEY_PERFORMANCE_PROFILE, profile.name)
@@ -227,7 +227,7 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_REDUCE_DYNAMIC_BLUR = "reduce_dynamic_blur"
     internal const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
     internal const val KEY_LIQUID_GLASS = "liquid_glass"
-    internal const val KEY_APPLE_FULLSCREEN_CONTROLS = "apple_fullscreen_controls"
+    internal const val KEY_USE_OLD_FULLSCREEN_CONTROLS = "use_old_fullscreen_controls"
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"

@@ -161,7 +161,8 @@ internal fun DesktopPlayerSheet(
             useSystemTitleBar = useSystemTitleBar,
         ) + linuxImmersive.trailingInset
         val captionInsetStart = linuxImmersive.leadingInset
-        val appleFullscreenControls by DesktopAppearanceSettings.appleFullscreenControls.collectAsState()
+        val useOldFullscreenControls by DesktopAppearanceSettings.useOldFullscreenControls.collectAsState()
+        val appleFullscreenControls = !useOldFullscreenControls
         val endPad = if (linuxImmersive.active && linuxImmersive.trailingInset > 0.dp) {
             captionInsetEnd
         } else {

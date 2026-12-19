@@ -66,7 +66,7 @@ internal object DesktopPlayerHost : PlayerHost {
 
     @Composable
     override fun appleLiquidGlassPlayerChromeEnabled(): Boolean =
-        DesktopAppearanceSettings.appleFullscreenControls.collectAsState().value
+        !DesktopAppearanceSettings.useOldFullscreenControls.collectAsState().value
     override val desktopOutputLabels: Boolean = true
     override val automixDetailMaxLines: Int = 5
 
