@@ -4,6 +4,7 @@ import com.music.bitchord.data.model.SearchResult
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -273,6 +274,93 @@ class DesktopAddonServerTest {
             assertTrue(!query.get().contains("atmos="), query.get())
         } finally {
             DesktopAddonSettings.dolbyAtmosEnabled = true
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `an addon requiring bitchordAuth is rejected clearly and skipped during search`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val searchHits = AtomicInteger(0)
+            server.json(
+                "/manifest.json",
+                """{"id":"confih","name":"Confih Hi-Res","version":"1.0","resources":["search","stream"],"bitchordAuth":true}""",
+            )
+            server.createContext("/search") { exchange ->
+                searchHits.incrementAndGet()
+                val bytes = """{"error":"unauthorized"}""".toByteArray()
+                exchange.sendResponseHeaders(401, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+
+            val detected = DesktopSourceFormats.identify(base).getOrThrow()
+            assertTrue(detected is DesktopDetectedFormat.Unsupported)
+            assertEquals(BITCHORD_AUTH_UNSUPPORTED_MESSAGE, detected.reason)
+
+            val config = DesktopSourceConfig("addon-auth", DesktopSourceKind.ADDON, baseUrl = base)
+            val health = DesktopAddonSource.health(config)
+            assertTrue(health.isFailure)
+            assertTrue(health.exceptionOrNull() is DesktopAddonAuthRequired)
+            assertEquals(BITCHORD_AUTH_UNSUPPORTED_MESSAGE, health.exceptionOrNull()?.message)
+
+            val rows = DesktopAddonSource.search(config, "hello", 10).getOrThrow()
+            assertTrue(rows.isEmpty())
+            assertEquals(0, searchHits.get())
+        } finally {
+            DesktopAddonSource.forget("addon-auth")
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `an addon returning 401 on search reports auth required from health`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            server.json(
+                "/manifest.json",
+                """{"id":"stealth-auth","name":"Stealth Auth","version":"1.0","resources":["search","stream"]}""",
+            )
+            server.createContext("/search") { exchange ->
+                val bytes = """{"error":"unauthorized"}""".toByteArray()
+                exchange.sendResponseHeaders(401, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+
+            val config = DesktopSourceConfig("addon-401", DesktopSourceKind.ADDON, baseUrl = base)
+            val health = DesktopAddonSource.health(config)
+            assertTrue(health.isFailure)
+            assertTrue(health.exceptionOrNull() is DesktopAddonAuthRequired)
+            assertTrue(health.exceptionOrNull()?.message.orEmpty().contains("HTTP 401"))
+        } finally {
+            DesktopAddonSource.forget("addon-401")
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a healthy addon reports manifest name version and search result count`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            server.json(
+                "/manifest.json",
+                """{"id":"demo","name":"Demo Addon","version":"2.1","resources":["search","stream"]}""",
+            )
+            server.json(
+                "/search",
+                """{"tracks":[{"id":"1","title":"One","artist":"A"},{"id":"2","title":"Two","artist":"B"}]}""",
+            )
+
+            val config = DesktopSourceConfig("addon-ok", DesktopSourceKind.ADDON, baseUrl = base)
+            assertEquals("Demo Addon v2.1 · search works · 2 results", DesktopAddonSource.health(config).getOrThrow())
+        } finally {
+            DesktopAddonSource.forget("addon-ok")
             server.stop(0)
         }
     }
