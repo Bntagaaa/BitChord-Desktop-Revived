@@ -460,7 +460,9 @@ internal fun CenteredMusicVideoLayout(
             val leftContentWidth = ((contentWidth / 2) - inset * 2).coerceAtLeast(1)
 
             // Preliminary audio & video controls widths so we can interpolate smoothly before measuring.
-            val audioStackAreaHeight = (audioAvailableHeight - bottomBarHeight - bottomGap).coerceAtLeast(1)
+            val audioBottomBar = if (appleLiquidGlass) 0 else bottomBarHeight
+            val audioBottomGap = if (appleLiquidGlass) 0 else bottomGap
+            val audioStackAreaHeight = (audioAvailableHeight - audioBottomBar - audioBottomGap).coerceAtLeast(1)
             val prelimArtSize = minOf(
                 leftContentWidth,
                 (audioStackAreaHeight - reservedControlsPx - stackGap).coerceAtLeast(1),
@@ -519,9 +521,9 @@ internal fun CenteredMusicVideoLayout(
                 inset = inset,
                 controlsHeight = controls.height,
                 reservedControlsHeight = reservedControlsPx,
-                bottomBarHeight = if (appleLiquidGlass) 0 else bottomBarHeight,
+                bottomBarHeight = audioBottomBar,
                 stackGap = stackGap,
-                bottomGap = if (appleLiquidGlass) 0 else bottomGap,
+                bottomGap = audioBottomGap,
                 maxContentWidth = maxContentPx,
                 maxArtSize = maxArtPx,
                 minControlsWidth = minControlsPx,
