@@ -2,9 +2,15 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import com.music.bitchord.ui.cursor.handCursor
 import com.music.bitchord.ui.icons.SfStyleIcons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,6 +47,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -47,15 +55,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.sharedui.resources.Res
@@ -160,41 +162,65 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
         preparing -> stringResource(Res.string.karaoke_preparing)
         else -> null
     }
-    Box(
-        modifier = Modifier
-            .size(DISC)
-            .clip(CircleShape)
-            .additiveChrome(chrome)
-            .background(Color.White.copy(alpha = discAlpha))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {
-                    onTouch()
-                    if (unsupported) explaining = true else settings.setKaraokeEnabled(!on)
-                },
-            )
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (preparing) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = tint, strokeWidth = 1.7.dp)
-        } else {
-            Icon(SfStyleIcons.KaraokeMic, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
-        }
-        // In a popup rather than laid out: the column stands over the lyrics, outside the
-        // mic's own slot, and has to take touches there.
-        val shown = remember { MutableTransitionState(false) }
-        shown.targetState = enabled && (on || note != null)
-        if (shown.currentState || shown.targetState) {
-            Popup(
-                popupPositionProvider = remember { AboveAnchor() },
-                properties = PopupProperties(focusable = false, clippingEnabled = false),
+    val shown = remember { MutableTransitionState(false) }
+    shown.targetState = enabled && (on || note != null)
+    Layout(
+        content = {
+            Box(
+                modifier = Modifier
+                    .size(DISC)
+                    .clip(CircleShape)
+                    .handCursor()
+                    .additiveChrome(chrome)
+                    .background(Color.White.copy(alpha = discAlpha))
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            onTouch()
+                            if (unsupported) explaining = true else settings.setKaraokeEnabled(!on)
+                        },
+                    )
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
             ) {
-                AnimatedVisibility(visibleState = shown, enter = fadeIn(), exit = fadeOut()) {
+                if (preparing) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = tint, strokeWidth = 1.7.dp)
+                } else {
+                    Icon(SfStyleIcons.KaraokeMic, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+                }
+            }
+            // Laid out in-tree above the mic rather than in a Popup: a Popup creates a
+            // separate window that ignores parent alpha/translation animations (like closing
+            // the player) and detaches to (0, 0) when the hover footer is collapsed.
+            Box {
+                AnimatedVisibility(
+                    visibleState = shown,
+                    enter = fadeIn(tween(180)) + expandVertically(
+                        animationSpec = tween(200),
+                        expandFrom = Alignment.Bottom,
+                    ),
+                    exit = fadeOut(tween(150)) + shrinkVertically(
+                        animationSpec = tween(160),
+                        shrinkTowards = Alignment.Bottom,
+                    ),
+                ) {
                     StemColumn(stems = on && !unsupported, note = note, onTouch = onTouch)
                 }
+            }
+        },
+    ) { measurables, constraints ->
+        val mic = measurables[0].measure(constraints)
+        val overlay = measurables[1].measure(Constraints())
+        val gap = (mic.height * 0.3f).roundToInt()
+        layout(mic.width, mic.height) {
+            mic.placeRelative(0, 0)
+            if (overlay.width > 0 && overlay.height > 0) {
+                overlay.placeRelative(
+                    x = mic.width - overlay.width,
+                    y = -gap - overlay.height,
+                )
             }
         }
     }
@@ -236,6 +262,14 @@ private fun StemRow(stem: KaraokeStem, saved: Float, onChange: (Float) -> Unit) 
     LaunchedEffect(saved) { level = saved }
     // A muted part's disc brings back the level it had, not full volume.
     var beforeMute by remember { mutableFloatStateOf(1f) }
+    var snapSlider by remember { mutableStateOf(false) }
+    val animatedLevel by animateFloatAsState(
+        targetValue = level,
+        animationSpec = if (snapSlider) snap() else spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+        label = "karaokeStemLevel",
+    )
+    val desktop = PlayerPlatform.host.musicVideoFullscreen != null
+    val chrome = LocalPlayerChrome.current
     val label = stringResource(stem.label)
     val set = { value: Float ->
         level = value.coerceIn(0f, 1f)
@@ -244,10 +278,15 @@ private fun StemRow(stem: KaraokeStem, saved: Float, onChange: (Float) -> Unit) 
     val muted = level <= 0.001f
     Row(verticalAlignment = Alignment.CenterVertically) {
         ThinSlider(
-            value = level,
-            onValueChange = set,
-            idleHeight = 6.dp,
-            activeHeight = 10.dp,
+            value = animatedLevel,
+            onValueChange = {
+                snapSlider = true
+                set(it)
+            },
+            onValueChangeFinished = { snapSlider = false },
+            idleHeight = if (desktop) 4.dp else 6.dp,
+            activeHeight = if (desktop) 8.dp else 10.dp,
+            vibrant = desktopVibrantChromeEnabled(chrome),
             modifier = Modifier
                 .width(SLIDER)
                 .padding(end = 10.dp)
@@ -262,11 +301,14 @@ private fun StemRow(stem: KaraokeStem, saved: Float, onChange: (Float) -> Unit) 
             modifier = Modifier
                 .size(DISC)
                 .clip(CircleShape)
+                .handCursor()
+                .additiveChrome(chrome)
                 .background(Color.White.copy(alpha = if (muted) 0.12f else 0.26f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {
+                        snapSlider = false
                         if (muted) {
                             set(beforeMute.takeIf { it > 0.001f } ?: 1f)
                         } else {
@@ -367,22 +409,6 @@ private fun lineIcon(name: String, draw: PathBuilder.() -> Unit): ImageVector =
         strokeLineJoin = StrokeJoin.Round,
         pathBuilder = draw,
     ).build()
-
-/** Right-aligned with the mic and standing on it; below it where there is no room above. */
-private class AboveAnchor : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val gap = (anchorBounds.height * 0.3f).roundToInt()
-        val x = (anchorBounds.right - popupContentSize.width)
-            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val above = anchorBounds.top - gap - popupContentSize.height
-        return IntOffset(x, if (above >= 0) above else anchorBounds.bottom + gap)
-    }
-}
 
 private val DISC = 34.dp
 private val SLIDER = 132.dp

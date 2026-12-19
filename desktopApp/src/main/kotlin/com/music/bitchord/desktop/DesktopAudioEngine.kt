@@ -1987,7 +1987,11 @@ class DesktopPlaybackEngine internal constructor(
         }
         val posUs = playhead.peek(framesWritten)
         currentKaraokeMasks?.playheadAt(posUs / 1_000_000.0)
-        processor.enabled = true
+        if (!processor.enabled) {
+            val startSample = (posUs * sink.format.sampleRate.coerceAtLeast(1) / 1_000_000L).coerceAtLeast(0L)
+            processor.reset(startSample)
+            processor.enabled = true
+        }
         processor.source = currentKaraokeMasks
         processor.setMix(karaokeMix)
         processor.process(samples, count)
@@ -2534,7 +2538,6 @@ class DesktopPlaybackEngine internal constructor(
             silence = DesktopSilenceSkipper(decoded.channels, decoded.sampleRate)
                 .apply { enabled = skipSilenceEnabled }
             karaokeProcessor = DesktopKaraokeProcessor(decoded.channels, decoded.sampleRate).apply {
-                enabled = karaokeEnabled && !isDspBypassActive() && decoded.channels == 2
                 setMix(karaokeMix)
                 source = currentKaraokeMasks
             }
@@ -2640,7 +2643,6 @@ class DesktopPlaybackEngine internal constructor(
         silence = DesktopSilenceSkipper(sink.format.channels, sink.format.sampleRate)
             .apply { enabled = skipSilenceEnabled }
         karaokeProcessor = DesktopKaraokeProcessor(sink.format.channels, sink.format.sampleRate).apply {
-            enabled = karaokeEnabled && !isDspBypassActive() && sink.format.channels == 2
             setMix(karaokeMix)
             source = currentKaraokeMasks
         }
@@ -3431,9 +3433,10 @@ class DesktopPlaybackEngine internal constructor(
         val currentItem = track?.toKaraokeItem()
         val nextItem = upcoming?.toKaraokeItem()
         val (curMasks, _) = karaokeMasks.follow(currentItem, nextItem)
+        val posUs = playhead.peek(framesWritten)
+        curMasks?.playheadAt(posUs / 1_000_000.0)
         currentKaraokeMasks = curMasks
         karaokeProcessor?.apply {
-            enabled = !isDspBypassActive() && sink.format.channels == 2
             source = curMasks
             setMix(karaokeMix)
         }
