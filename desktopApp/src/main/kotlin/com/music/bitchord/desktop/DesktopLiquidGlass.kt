@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -187,4 +188,65 @@ internal fun Modifier.desktopMicaEdgeGlow(
         onDrawSurface = null,
         backdropScale = LIQUID_RESOLUTION_SCALE,
     )
+}
+
+/**
+ * Shared Apple Music-style dark Liquid Glass material for the fullscreen player chrome,
+ * matching [DesktopAlbumAppleTopBar]'s dark glass parameters while keeping white icons
+ * legible over artwork/mesh/video backdrops regardless of app light/dark theme.
+ */
+@Composable
+internal fun Modifier.desktopApplePlayerLiquidGlass(
+    shape: Shape,
+): Modifier {
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val backdrop = LocalDesktopBackdrop.current
+    if (!allowBlur || !liquidGlassEnabled || backdrop == null || !isRuntimeShaderSupported()) {
+        val fillBrush = Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.13f),
+            1.0f to Color.White.copy(alpha = 0.06f),
+        )
+        val rimBrush = Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.26f),
+            0.5f to Color.White.copy(alpha = 0.12f),
+            1.0f to Color.White.copy(alpha = 0.18f),
+        )
+        return this
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.16f), shape)
+            .background(fillBrush, shape)
+            .border(1.dp, rimBrush, shape)
+    }
+
+    val edgeColor = Color.White.copy(alpha = 0.08f)
+    return this
+        .desktopLiquidGlass(
+            shape = shape,
+            area = DesktopBlurArea.APP_CHROME,
+            blurRadiusDp = 8f,
+            surfaceOpacity = 0.08f,
+            lensMaxDp = 48f,
+            useLens = true,
+            chromaticAberration = true,
+            fallbackColor = Color(0xFF1C1C1E),
+            frostedFallbackAlpha = 0.45f,
+            frostedBlurRadiusDp = 30f,
+            backdropScrim = Color.White.copy(alpha = 0.11f),
+            highlight = {
+                Highlight(
+                    width = 0.5.dp,
+                    blurRadius = 0.5.dp,
+                    alpha = 0.22f,
+                    style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 2.5f),
+                )
+            },
+            shadow = {
+                Shadow.Default.copy(
+                    radius = 12.dp,
+                    color = Color.Black.copy(alpha = 0.22f),
+                )
+            },
+        )
+        .border(0.5.dp, edgeColor, shape)
 }

@@ -19,8 +19,11 @@ import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.dp
 
-/** Horizontal inset reserved at the top-end of the player sheet for desktop PiP/Fullscreen/caption chrome. */
+/** Horizontal inset reserved at the top-end of the player sheet for desktop caption/window chrome. */
 val LocalPlayerSheetTopEndInset = compositionLocalOf { 0.dp }
+
+/** Title bar height on desktop immersive mode so top-right player pills align with top-left buttons; 0.dp uses default 14.dp top padding. */
+val LocalPlayerSheetTopBarHeight = compositionLocalOf { 0.dp }
 
 /** Optional callback so a full-bleed video layout can sync auto-hiding with the desktop sheet's top controls. */
 val LocalPlayerSheetChromeVisibility = compositionLocalOf<((Boolean) -> Unit)?> { null }
@@ -190,17 +193,17 @@ fun Modifier.playerGlassCircle(
         label = "playerGlassActive",
     )
     val fillBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = 0.13f + 0.07f * hoverT + 0.11f * activeT),
-        1.0f to Color.White.copy(alpha = 0.06f + 0.05f * hoverT + 0.08f * activeT),
+        0.0f to Color.White.copy(alpha = 0.14f + 0.06f * hoverT + 0.10f * activeT),
+        1.0f to Color.White.copy(alpha = 0.07f + 0.04f * hoverT + 0.07f * activeT),
     )
     val rimBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = 0.26f + 0.08f * hoverT + 0.12f * activeT),
-        0.5f to Color.White.copy(alpha = 0.12f + 0.06f * hoverT + 0.08f * activeT),
-        1.0f to Color.White.copy(alpha = 0.18f + 0.06f * hoverT + 0.08f * activeT),
+        0.0f to Color.White.copy(alpha = 0.28f + 0.08f * hoverT + 0.10f * activeT),
+        0.45f to Color.White.copy(alpha = 0.10f + 0.04f * hoverT + 0.06f * activeT),
+        1.0f to Color.White.copy(alpha = 0.16f + 0.06f * hoverT + 0.06f * activeT),
     )
     return this
         .clip(CircleShape)
-        .background(Color.Black.copy(alpha = 0.16f - 0.04f * activeT))
+        .background(Color.Black.copy(alpha = 0.14f - 0.04f * activeT))
         .background(fillBrush)
-        .border(1.dp, rimBrush, CircleShape)
+        .border(0.5.dp, rimBrush, CircleShape)
 }

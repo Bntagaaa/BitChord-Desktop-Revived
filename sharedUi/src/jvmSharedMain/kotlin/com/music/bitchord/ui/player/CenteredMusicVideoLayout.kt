@@ -26,6 +26,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -259,6 +260,8 @@ internal fun CenteredMusicVideoLayout(
     transport: @Composable (compact: Boolean) -> Unit,
     volume: (@Composable () -> Unit)?,
     volumeLevel: () -> Float,
+    onVolumeChange: ((Float) -> Unit)? = null,
+    onVolumeChangeFinished: () -> Unit = {},
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -324,25 +327,28 @@ internal fun CenteredMusicVideoLayout(
     ) { if (it) 1f else 0f }
 
     val topEndInset = LocalPlayerSheetTopEndInset.current
+    val topBarHeight = LocalPlayerSheetTopBarHeight.current
+    val appleLiquidGlass = PlayerPlatform.host.appleLiquidGlassPlayerChrome
 
-    CompositionLocalProvider(LocalContentColor provides Color.White) {
-        SubcomposeLayout(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .pointerInput(inVideoFullBleed) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.type == PointerEventType.Move || event.type == PointerEventType.Press) {
-                                if (inVideoFullBleed) {
-                                    controlsShown = true
-                                    touches++
-                                }
-                            }
-                        }
+    val wakeControlsModifier = Modifier.pointerInput(inVideoFullBleed) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Move || event.type == PointerEventType.Press) {
+                    if (inVideoFullBleed) {
+                        controlsShown = true
+                        touches++
                     }
                 }
+            }
+        }
+    }
+
+    @Composable
+    fun PlayerSubcomposeContent(layoutModifier: Modifier) {
+        SubcomposeLayout(
+            modifier = layoutModifier
+                .background(Color.Black)
                 .testTag(if (videoReady) "centered-video-layout" else "centered-landscape-columns"),
         ) { constraints ->
             val width = constraints.maxWidth
@@ -350,9 +356,14 @@ internal fun CenteredMusicVideoLayout(
             val compact = width < 840.dp.roundToPx() || height < 620.dp.roundToPx()
             val inset = (if (compact) 18.dp else 32.dp).roundToPx()
             val cornerInset = (if (compact) 16.dp else 24.dp).roundToPx().coerceAtMost(width / 4)
-            val topChromeHeight = 44.dp.roundToPx()
-            val audioTopOffset = LANDSCAPE_HANDLE_STRIP.roundToPx()
-            val audioBottomPad = (if (compact) 8.dp else 20.dp).roundToPx()
+            val topChromeClearance = if (appleLiquidGlass) {
+                (if (topBarHeight > 0.dp) topBarHeight + 8.dp else 64.dp).roundToPx()
+            } else {
+                LANDSCAPE_HANDLE_STRIP.roundToPx()
+            }
+            val topChromeHeight = if (appleLiquidGlass) topChromeClearance else 44.dp.roundToPx()
+            val audioTopOffset = topChromeClearance
+            val audioBottomPad = (if (appleLiquidGlass) (if (compact) 14.dp else 20.dp) else (if (compact) 8.dp else 20.dp)).roundToPx()
             val stackGap = (if (compact) 10.dp else 20.dp).roundToPx()
             val controlGap = (if (compact) 4.dp else 10.dp).roundToPx()
             val bottomGap = (if (compact) 10.dp else 18.dp).roundToPx()
@@ -376,7 +387,7 @@ internal fun CenteredMusicVideoLayout(
             }.firstOrNull()?.measure(Constraints.fixed(width, height))
 
             val desktopGlass = PlayerPlatform.host.mobileTextChrome
-            val bottomLeft = subcompose(CenteredVideoSlot.BottomLeft) {
+            val bottomLeft = if (appleLiquidGlass) null else subcompose(CenteredVideoSlot.BottomLeft) {
                 Box(
                     Modifier
                         .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
@@ -395,7 +406,7 @@ internal fun CenteredMusicVideoLayout(
                 }
             }.single().measure(Constraints(maxWidth = width / 2, maxHeight = height))
 
-            val bottomRight = subcompose(CenteredVideoSlot.BottomRight) {
+            val bottomRight = if (appleLiquidGlass) null else subcompose(CenteredVideoSlot.BottomRight) {
                 Row(
                     modifier = Modifier
                         .graphicsLayer { alpha = if (inVideoFullBleed) controlsAlpha else 1f }
@@ -427,7 +438,7 @@ internal fun CenteredMusicVideoLayout(
                 }
             }.single().measure(Constraints(maxWidth = width / 2, maxHeight = height))
 
-            val bottomBarHeight = maxOf(bottomLeft.height, bottomRight.height)
+            val bottomBarHeight = if (appleLiquidGlass) 40.dp.roundToPx() else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
             val audioAvailableHeight = (height - audioTopOffset - audioBottomPad).coerceAtLeast(1)
             val reservedControlsPx = (if (compact) 204.dp else 238.dp).roundToPx()
             val contentWidth = minOf(width, maxContentPx)
@@ -657,13 +668,15 @@ internal fun CenteredMusicVideoLayout(
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.34f)),
                         )
-                        DesktopVideoQualityControl(
-                            onClick = onOpenQuality,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 9.dp, end = topEndInset)
-                                .testTag("centered-video-quality"),
-                        )
+                        if (!appleLiquidGlass) {
+                            DesktopVideoQualityControl(
+                                onClick = onOpenQuality,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 9.dp, end = topEndInset)
+                                    .testTag("centered-video-quality"),
+                            )
+                        }
                     }
                 }
             }.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height))
@@ -730,7 +743,7 @@ internal fun CenteredMusicVideoLayout(
                 }
             }.single().measure(Constraints.fixed(geom.rightPaneWidth.coerceAtLeast(1), height))
 
-            val volumePopup = subcompose(CenteredVideoSlot.VolumePopup) {
+            val volumePopup = if (appleLiquidGlass) null else subcompose(CenteredVideoSlot.VolumePopup) {
                 Box {
                     AnimatedVisibility(
                         visible = volume != null && volumeOpen,
@@ -770,13 +783,13 @@ internal fun CenteredMusicVideoLayout(
                 if (!inVideoFullBleed || controlsAlpha > 0.01f) {
                     topChrome?.placeRelative(0, 0)
                     controls.placeRelative(geom.controlsLeft, geom.controlsTop)
-                    bottomLeft.placeRelative(cornerInset, geom.bottomBarTop)
-                    bottomRight.placeRelative(
+                    bottomLeft?.placeRelative(cornerInset, geom.bottomBarTop)
+                    bottomRight?.placeRelative(
                         (width - cornerInset - bottomRight.width).coerceAtLeast(0),
                         geom.bottomBarTop,
                     )
                 }
-                if (volume != null && volumeOpen && volumePopup.width > 0) {
+                if (volume != null && volumeOpen && volumePopup != null && volumePopup.width > 0) {
                     val popupGap = 10.dp.roundToPx()
                     volumePopup.placeRelative(
                         (width - cornerInset - volumePopup.width).coerceAtLeast(cornerInset),
@@ -784,6 +797,68 @@ internal fun CenteredMusicVideoLayout(
                     )
                 }
             }
+        }
+    }
+
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        if (appleLiquidGlass) {
+            PlayerPlatform.host.ProvidePlayerGlassBackdrop { captureModifier ->
+                BoxWithConstraints(modifier.fillMaxSize().then(wakeControlsModifier)) {
+                    val compactChrome = maxWidth < 840.dp || maxHeight < 620.dp
+                    val cornerInsetDp = if (compactChrome) 14.dp else 20.dp
+                    val chromeAlpha = if (inVideoFullBleed) controlsAlpha else 1f
+
+                    PlayerSubcomposeContent(Modifier.fillMaxSize().then(captureModifier))
+
+                    if (chromeAlpha > 0.01f) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .then(
+                                    if (topBarHeight > 0.dp) {
+                                        Modifier.padding(end = topEndInset.coerceAtLeast(14.dp)).height(topBarHeight)
+                                    } else {
+                                        Modifier.padding(top = 14.dp, end = topEndInset.coerceAtLeast(14.dp))
+                                    },
+                                )
+                                .graphicsLayer { alpha = chromeAlpha },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (videoFraction > 0.01f) {
+                                DesktopVideoQualityControl(
+                                    onClick = onOpenQuality,
+                                    modifier = Modifier
+                                        .graphicsLayer { alpha = videoFraction }
+                                        .testTag("centered-video-quality"),
+                                )
+                            }
+                            AppleMusicTopRightPill(
+                                audioOutputOpen = audioOutputOpen,
+                                onOpenOutput = onOpenOutput,
+                                volumeAvailable = volume != null,
+                                volumeLevel = volumeLevel,
+                                onVolumeChange = onVolumeChange,
+                                onVolumeChangeFinished = onVolumeChangeFinished,
+                            )
+                        }
+
+                        AppleMusicBottomRightPill(
+                            pane = pane,
+                            lyricsEnabled = true,
+                            queueButtonVisible = true,
+                            onToggleLyrics = onToggleLyrics,
+                            onToggleQueue = onToggleQueue,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = cornerInsetDp, bottom = cornerInsetDp)
+                                .graphicsLayer { alpha = chromeAlpha },
+                        )
+                    }
+                }
+            }
+        } else {
+            PlayerSubcomposeContent(modifier.fillMaxSize().then(wakeControlsModifier))
         }
     }
 }
