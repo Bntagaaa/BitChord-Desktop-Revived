@@ -200,6 +200,7 @@ internal fun blendedCenteredMediaGeometry(
     windowHeight: Int = 0,
     appleCenteredVertical: Boolean = false,
     minBottomClearance: Int = 0,
+    opticalLiftPx: Int = 0,
 ): CenteredVideoGeometry {
     val p = paneFraction.coerceIn(0f, 1f)
     val v = videoFraction.coerceIn(0f, 1f)
@@ -208,7 +209,7 @@ internal fun blendedCenteredMediaGeometry(
     val audioArtLeft = audioStackX + (audio.stackWidth - audio.artworkSize) / 2f
     val audioArtTop = if (appleCenteredVertical && windowHeight > 0) {
         val totalStackHeight = audio.artworkSize + audioStackGap + audioControlsHeight
-        val idealTop = (windowHeight - totalStackHeight) / 2f
+        val idealTop = (windowHeight - totalStackHeight) / 2f - opticalLiftPx
         val minTop = audioTopOffset.toFloat()
         val maxTop = (windowHeight - minBottomClearance - totalStackHeight).coerceAtLeast(audioTopOffset).toFloat()
         idealTop.coerceIn(minTop, maxTop)
@@ -554,6 +555,7 @@ internal fun CenteredMusicVideoLayout(
                 windowHeight = height,
                 appleCenteredVertical = appleLiquidGlass,
                 minBottomClearance = audioBottomPad,
+                opticalLiftPx = (if (compact) 16.dp else 26.dp).roundToPx(),
             )
 
             val mediaShape = RoundedCornerShape(geom.videoCornerDp.dp)

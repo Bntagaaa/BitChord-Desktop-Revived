@@ -211,7 +211,7 @@ internal fun CenteredLandscapePlayerLayout(
                             .fillMaxSize()
                             .padding(
                                 top = topClearance,
-                                bottom = topClearance,
+                                bottom = topClearance + (if (shellCompact) 24.dp else 44.dp),
                             ),
                     )
                 }
