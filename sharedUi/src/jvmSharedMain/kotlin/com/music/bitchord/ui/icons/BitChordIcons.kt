@@ -365,6 +365,41 @@ object BitChordIcons {
         }.build()
     }
 
+    /** AutoMix's overlapping discs glyph matching Apple Music. */
+    val AutoMix: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "bc_automix",
+            defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f,
+        ).apply {
+            // Left filled disc with small center hole
+            path(
+                fill = stroke,
+                pathFillType = PathFillType.EvenOdd,
+            ) {
+                moveTo(8.8f, 6.2f)
+                arcToRelative(5.8f, 5.8f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0f, 11.6f)
+                arcToRelative(5.8f, 5.8f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0f, -11.6f)
+                close()
+                moveTo(8.8f, 10.6f)
+                arcToRelative(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 0f, 2.8f)
+                arcToRelative(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 0f, -2.8f)
+                close()
+            }
+            // Right overlapping disc ring
+            path(
+                stroke = stroke,
+                strokeLineWidth = STROKE,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(15.2f, 6.8f)
+                arcToRelative(5.2f, 5.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0.01f, 0f)
+                close()
+            }
+        }.build()
+    }
+
     /** Beamed pair of notes, for instrumental stretches in the lyrics. */
     val MusicNote: ImageVector by lazy {
         ImageVector.Builder(

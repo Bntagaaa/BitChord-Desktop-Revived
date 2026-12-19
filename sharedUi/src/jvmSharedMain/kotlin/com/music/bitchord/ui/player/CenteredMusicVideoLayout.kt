@@ -197,13 +197,24 @@ internal fun blendedCenteredMediaGeometry(
     video: CenteredVideoGeometry,
     paneFraction: Float,
     videoFraction: Float,
+    windowHeight: Int = 0,
+    appleCenteredVertical: Boolean = false,
+    minBottomClearance: Int = 0,
 ): CenteredVideoGeometry {
     val p = paneFraction.coerceIn(0f, 1f)
     val v = videoFraction.coerceIn(0f, 1f)
 
     val audioStackX = lerpFloat(audio.centeredStackX.toFloat(), audio.leftStackX.toFloat(), p)
     val audioArtLeft = audioStackX + (audio.stackWidth - audio.artworkSize) / 2f
-    val audioArtTop = (audioTopOffset + audio.stackTop).toFloat()
+    val audioArtTop = if (appleCenteredVertical && windowHeight > 0) {
+        val totalStackHeight = audio.artworkSize + audioStackGap + audioControlsHeight
+        val idealTop = (windowHeight - totalStackHeight) / 2f
+        val minTop = audioTopOffset.toFloat()
+        val maxTop = (windowHeight - minBottomClearance - totalStackHeight).coerceAtLeast(audioTopOffset).toFloat()
+        idealTop.coerceIn(minTop, maxTop)
+    } else {
+        (audioTopOffset + audio.stackTop).toFloat()
+    }
     val audioControlsTop = audioArtTop + audio.artworkSize + audioStackGap
 
     return CenteredVideoGeometry(
@@ -328,7 +339,7 @@ internal fun CenteredMusicVideoLayout(
 
     val topEndInset = LocalPlayerSheetTopEndInset.current
     val topBarHeight = LocalPlayerSheetTopBarHeight.current
-    val appleLiquidGlass = PlayerPlatform.host.appleLiquidGlassPlayerChrome
+    val appleLiquidGlass = PlayerPlatform.host.appleLiquidGlassPlayerChromeEnabled()
 
     val wakeControlsModifier = Modifier.pointerInput(inVideoFullBleed) {
         awaitPointerEventScope {
@@ -363,7 +374,11 @@ internal fun CenteredMusicVideoLayout(
             }
             val topChromeHeight = if (appleLiquidGlass) topChromeClearance else 44.dp.roundToPx()
             val audioTopOffset = topChromeClearance
-            val audioBottomPad = (if (appleLiquidGlass) (if (compact) 14.dp else 20.dp) else (if (compact) 8.dp else 20.dp)).roundToPx()
+            val audioBottomPad = if (appleLiquidGlass) {
+                topChromeClearance
+            } else {
+                (if (compact) 8.dp else 20.dp).roundToPx()
+            }
             val stackGap = (if (compact) 10.dp else 20.dp).roundToPx()
             val controlGap = (if (compact) 4.dp else 10.dp).roundToPx()
             val bottomGap = (if (compact) 10.dp else 18.dp).roundToPx()
@@ -504,9 +519,9 @@ internal fun CenteredMusicVideoLayout(
                 inset = inset,
                 controlsHeight = controls.height,
                 reservedControlsHeight = reservedControlsPx,
-                bottomBarHeight = bottomBarHeight,
+                bottomBarHeight = if (appleLiquidGlass) 0 else bottomBarHeight,
                 stackGap = stackGap,
-                bottomGap = bottomGap,
+                bottomGap = if (appleLiquidGlass) 0 else bottomGap,
                 maxContentWidth = maxContentPx,
                 maxArtSize = maxArtPx,
                 minControlsWidth = minControlsPx,
@@ -534,6 +549,9 @@ internal fun CenteredMusicVideoLayout(
                 video = videoGeom,
                 paneFraction = paneFraction,
                 videoFraction = videoFraction,
+                windowHeight = height,
+                appleCenteredVertical = appleLiquidGlass,
+                minBottomClearance = audioBottomPad,
             )
 
             val mediaShape = RoundedCornerShape(geom.videoCornerDp.dp)

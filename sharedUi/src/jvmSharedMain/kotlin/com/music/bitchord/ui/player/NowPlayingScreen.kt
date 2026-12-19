@@ -2293,6 +2293,7 @@ fun NowPlayingScreen(
                         onClear = onClearQueue,
                         isPlaying = isPlaying.takeIf { LocalDesktopCompactHeadings.current },
                         onDragActiveChange = onQueueDragActiveChange,
+                        showFourButtonControls = selectedPlayerLayout == PlayerLayout.CLASSIC,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

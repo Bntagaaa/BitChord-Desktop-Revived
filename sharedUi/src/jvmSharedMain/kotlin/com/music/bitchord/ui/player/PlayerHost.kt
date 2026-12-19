@@ -46,6 +46,10 @@ interface PlayerHost {
     /** Enable Apple Music-style Liquid Glass pills in the desktop fullscreen centered player. */
     val appleLiquidGlassPlayerChrome: Boolean get() = false
 
+    /** Live reactive check for Apple Music-style Liquid Glass pills in the fullscreen player. */
+    @Composable
+    fun appleLiquidGlassPlayerChromeEnabled(): Boolean = appleLiquidGlassPlayerChrome
+
     /**
      * Records the player layer (artwork, gradient, video, scrolled panes) behind floating
      * liquid glass pills so buttons refract live pixels with zero recursion.

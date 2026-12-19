@@ -88,7 +88,9 @@ import com.music.bitchord.ui.player.MixViewOverlay
 import com.music.bitchord.ui.player.MixViewRequest
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.QueueSidePanel
+import com.music.bitchord.ui.player.DesktopQueueControls
 import com.music.bitchord.ui.player.LocalDesktopQueueAutoplaySwitch
+import com.music.bitchord.ui.player.LocalDesktopQueueControls
 import com.music.bitchord.ui.player.PlayerBack
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.rememberMixPulse
@@ -4402,6 +4404,31 @@ internal fun BitChordDesktopApp(
                     thumbOpacity = if (translucent) 0.92f else 1f,
                 )
             },
+            LocalDesktopQueueControls provides DesktopQueueControls(
+                autoplayEnabled = DesktopAutoplay.enabled(partyState, autoplay),
+                onToggleAutoplay = { setAutoplay(!DesktopAutoplay.enabled(partyState, autoplay)) },
+                automixEnabled = automix,
+                onToggleAutomix = {
+                    automix = !automix
+                    persistence.saveBoolean("automix", automix)
+                },
+                shuffleEnabled = shuffle,
+                onToggleShuffle = { setShuffle(!shuffle) },
+                repeatMode = when (repeatMode) {
+                    DesktopRepeatMode.OFF -> RepeatModes.OFF
+                    DesktopRepeatMode.ONE -> RepeatModes.ONE
+                    DesktopRepeatMode.ALL -> RepeatModes.ALL
+                },
+                onCycleRepeat = {
+                    repeatMode = when (repeatMode) {
+                        DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
+                        DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
+                        DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
+                    }
+                    persistence.saveString("repeat_mode", repeatMode.name)
+                },
+                controlsLocked = partyState.controlsLocked,
+            ),
             LocalDesktopModalPortal provides remember { DesktopModalPortalState() },
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,

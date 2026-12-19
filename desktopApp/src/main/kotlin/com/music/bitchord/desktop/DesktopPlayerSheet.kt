@@ -61,6 +61,7 @@ import com.music.bitchord.ui.player.LocalCenteredLyrics
 import com.music.bitchord.ui.player.LocalPlayerSheetChromeVisibility
 import com.music.bitchord.ui.player.LocalPlayerSheetTopBarHeight
 import com.music.bitchord.ui.player.LocalPlayerSheetTopEndInset
+import com.music.bitchord.ui.player.playerGlassCircle
 import kotlinx.coroutines.launch
 
 /** Interpolated smooth sheet curves for the floating-player open/close transition. */
@@ -160,12 +161,17 @@ internal fun DesktopPlayerSheet(
             useSystemTitleBar = useSystemTitleBar,
         ) + linuxImmersive.trailingInset
         val captionInsetStart = linuxImmersive.leadingInset
+        val appleFullscreenControls by DesktopAppearanceSettings.appleFullscreenControls.collectAsState()
         val endPad = if (linuxImmersive.active && linuxImmersive.trailingInset > 0.dp) {
             captionInsetEnd
         } else {
             14.dp + captionInsetEnd
         }
-        val topEndChromeInset = endPad
+        val topEndChromeInset = if (appleFullscreenControls) {
+            endPad
+        } else {
+            endPad + (if (onOpenPip != null) 34.dp + 8.dp else 0.dp) + 34.dp + 8.dp
+        }
         val topBarHeight = if (linuxImmersive.active) linuxImmersive.titleBarHeight else 0.dp
         val chromeAlpha by animateFloatAsState(
             targetValue = if (chromeVisible) 1f else 0f,
@@ -174,7 +180,7 @@ internal fun DesktopPlayerSheet(
         )
         val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
         val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
-        val useLiveGlassBackdrop = allowBlur && liquidGlassEnabled && isRuntimeShaderSupported()
+        val useLiveGlassBackdrop = appleFullscreenControls && allowBlur && liquidGlassEnabled && isRuntimeShaderSupported()
         val sheetBackdrop = if (useLiveGlassBackdrop) rememberLayerBackdrop() else null
         val pillShape = RoundedCornerShape(percent = 50)
 
@@ -192,7 +198,87 @@ internal fun DesktopPlayerSheet(
                     LocalPlayerSheetChromeVisibility provides { show -> chromeVisible = show },
                 ) { content(windowWidth, windowHeight) }
             }
-            if (chromeAlpha > 0.01f) {
+            if (chromeAlpha > 0.01f && !appleFullscreenControls) {
+                val startPad = if (linuxImmersive.active && captionInsetStart > 0.dp) {
+                    captionInsetStart
+                } else {
+                    14.dp + captionInsetStart
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .then(
+                            if (linuxImmersive.active) {
+                                Modifier.padding(start = startPad).height(linuxImmersive.titleBarHeight)
+                            } else {
+                                Modifier.padding(start = startPad, top = 14.dp, bottom = 14.dp, end = 14.dp)
+                            },
+                        )
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .registerTitleBarInteractive("player_sheet_dismiss"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val dismissInteraction = remember { MutableInteractionSource() }
+                    val dismissHovered by dismissInteraction.collectIsHoveredAsState()
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .playerGlassCircle(hovered = dismissHovered)
+                            .hoverable(dismissInteraction)
+                            .plainClickable(
+                                interactionSource = dismissInteraction,
+                                indication = null,
+                                onClick = onDismiss,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            DesktopIcons.Window.ExpandMore,
+                            "Minimize player",
+                            tint = Color.White.copy(alpha = if (dismissHovered) 0.98f else 0.90f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .then(
+                            if (linuxImmersive.active) {
+                                Modifier.padding(start = 8.dp, end = endPad).height(linuxImmersive.titleBarHeight)
+                            } else {
+                                Modifier.padding(top = 14.dp, bottom = 8.dp, start = 8.dp, end = endPad)
+                            },
+                        )
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .registerTitleBarInteractive("player_sheet_actions"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onOpenPip != null) DesktopPipLauncher(onOpenPip, tint = Color.White, iconSize = 18.dp, glass = true)
+                    val fsInteraction = remember { MutableInteractionSource() }
+                    val fsHovered by fsInteraction.collectIsHoveredAsState()
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .playerGlassCircle(hovered = fsHovered)
+                            .hoverable(fsInteraction)
+                            .plainClickable(
+                                interactionSource = fsInteraction,
+                                indication = null,
+                                onClick = { DesktopWindowMode.toggle() },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (fullscreen) DesktopIcons.Window.ExitFullscreen else DesktopIcons.Window.Fullscreen,
+                            "Toggle fullscreen",
+                            tint = Color.White.copy(alpha = if (fsHovered) 0.98f else 0.90f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            } else if (chromeAlpha > 0.01f) {
                 val startPad = if (linuxImmersive.active && captionInsetStart > 0.dp) {
                     captionInsetStart
                 } else {

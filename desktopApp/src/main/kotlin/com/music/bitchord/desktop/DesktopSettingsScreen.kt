@@ -739,6 +739,14 @@ internal fun DesktopSettingsScreen(
                 icon = DesktopIcons.Settings.Appearance,
             )
         }
+        val appleFullscreenControls by DesktopAppearanceSettings.appleFullscreenControls.collectAsState()
+        toggle(
+            "Apple Music fullscreen controls",
+            "Use Apple Music–style Liquid Glass pills in the fullscreen player. Turn off to restore the previous corner button layout. Queue redesign remains active.",
+            appleFullscreenControls,
+            DesktopAppearanceSettings::setAppleFullscreenControls,
+            icon = DesktopIcons.Settings.Appearance,
+        )
     }
 
     sections.section(WINDOW_SYSTEM) {

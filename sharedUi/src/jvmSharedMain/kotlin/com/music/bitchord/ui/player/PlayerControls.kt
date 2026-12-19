@@ -845,7 +845,7 @@ internal fun PlayerActionRow(
 ) {
     val badge = rememberPartyBadge()
     val mode = when {
-        queueOpen -> ActionRowMode.QUEUE
+        queueOpen && !PlayerPlatform.host.mobileTextChrome -> ActionRowMode.QUEUE
         badge.inParty -> ActionRowMode.PARTY
         else -> ActionRowMode.OUTPUT
     }

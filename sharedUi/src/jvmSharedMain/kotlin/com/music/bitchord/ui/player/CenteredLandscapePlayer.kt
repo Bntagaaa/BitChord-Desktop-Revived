@@ -170,7 +170,7 @@ internal fun CenteredLandscapePlayerLayout(
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val appleLiquidGlass = PlayerPlatform.host.appleLiquidGlassPlayerChrome
+    val appleLiquidGlass = PlayerPlatform.host.appleLiquidGlassPlayerChromeEnabled()
     if (appleLiquidGlass) {
         val topEndInset = LocalPlayerSheetTopEndInset.current
         val topBarHeight = LocalPlayerSheetTopBarHeight.current
@@ -211,7 +211,7 @@ internal fun CenteredLandscapePlayerLayout(
                             .fillMaxSize()
                             .padding(
                                 top = topClearance,
-                                bottom = cornerInset,
+                                bottom = topClearance,
                             ),
                     )
                 }
@@ -327,6 +327,7 @@ internal fun AppleMusicTopRightPill(
             contentDescription = stringResource(Res.string.audio_output),
             iconSize = 20.dp,
             active = audioOutputOpen,
+            useActiveMask = false,
             onClick = { onOpenOutput(outputBounds) },
             modifier = Modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() },
         )
@@ -423,6 +424,7 @@ private fun AppleGlassPillIconButton(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    useActiveMask: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -431,7 +433,7 @@ private fun AppleGlassPillIconButton(
             .size(34.dp)
             .clip(CircleShape)
             .then(
-                if (active) {
+                if (active && useActiveMask) {
                     Modifier
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {
@@ -441,6 +443,8 @@ private fun AppleGlassPillIconButton(
                                 blendMode = BlendMode.SrcOut,
                             )
                         }
+                } else if (active) {
+                    Modifier.background(Color.White.copy(alpha = 0.16f))
                 } else if (hovered) {
                     Modifier.background(Color.White.copy(alpha = 0.14f))
                 } else {
@@ -595,7 +599,7 @@ internal fun CenteredLandscapePlayerColumns(
         val leftContentWidth = (mainLeftWidth - inset * 2).coerceAtLeast(0)
         val stackGap = (if (compact) 10.dp else 22.dp).roundToPx()
         val controlGap = (if (compact) 4.dp else 10.dp).roundToPx()
-        val bottomGap = (if (compact) 8.dp else 16.dp).roundToPx()
+        val bottomGap = if (appleLiquidGlassChrome) 0 else (if (compact) 8.dp else 16.dp).roundToPx()
         val maxArtPx = CENTERED_MAX_ART_SIZE.roundToPx()
         val minControlsWidthPx = CENTERED_MIN_CONTROLS_WIDTH.roundToPx()
 
@@ -649,7 +653,7 @@ internal fun CenteredLandscapePlayerColumns(
             }
         }.single().measure(Constraints(maxWidth = contentWidth - mainLeftWidth, maxHeight = height))
 
-        val bottomBarHeight = if (appleLiquidGlassChrome) 40.dp.roundToPx() else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
+        val bottomBarHeight = if (appleLiquidGlassChrome) 0 else maxOf(bottomLeft?.height ?: 0, bottomRight?.height ?: 0)
         val stackAreaHeight = (height - bottomBarHeight - bottomGap).coerceAtLeast(0)
         val reservedControlsPx = (if (compact) 204.dp else 238.dp).roundToPx()
         val prelimArtSize = minOf(
