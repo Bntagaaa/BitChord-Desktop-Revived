@@ -193,17 +193,17 @@ fun Modifier.playerGlassCircle(
         label = "playerGlassActive",
     )
     val fillBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = 0.13f + 0.07f * hoverT + 0.11f * activeT),
-        1.0f to Color.White.copy(alpha = 0.06f + 0.05f * hoverT + 0.08f * activeT),
+        0.0f to Color.White.copy(alpha = 0.14f + 0.06f * hoverT + 0.10f * activeT),
+        1.0f to Color.White.copy(alpha = 0.07f + 0.04f * hoverT + 0.07f * activeT),
     )
     val rimBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = 0.26f + 0.08f * hoverT + 0.12f * activeT),
-        0.5f to Color.White.copy(alpha = 0.12f + 0.06f * hoverT + 0.08f * activeT),
-        1.0f to Color.White.copy(alpha = 0.18f + 0.06f * hoverT + 0.08f * activeT),
+        0.0f to Color.White.copy(alpha = 0.28f + 0.08f * hoverT + 0.10f * activeT),
+        0.45f to Color.White.copy(alpha = 0.10f + 0.04f * hoverT + 0.06f * activeT),
+        1.0f to Color.White.copy(alpha = 0.16f + 0.06f * hoverT + 0.06f * activeT),
     )
     return this
         .clip(CircleShape)
-        .background(Color.Black.copy(alpha = 0.16f - 0.04f * activeT))
+        .background(Color.Black.copy(alpha = 0.14f - 0.04f * activeT))
         .background(fillBrush)
-        .border(1.dp, rimBrush, CircleShape)
+        .border(0.5.dp, rimBrush, CircleShape)
 }

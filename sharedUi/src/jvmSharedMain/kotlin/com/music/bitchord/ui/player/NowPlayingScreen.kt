@@ -2394,6 +2394,8 @@ fun NowPlayingScreen(
                             },
                             volume = landscapeVolume,
                             volumeLevel = { volume.level.value },
+                            onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
+                            onVolumeChangeFinished = onVolumeChangeFinished,
                             lyricsPane = landscapeLyricsPane,
                             queuePane = landscapeQueuePane,
                         )

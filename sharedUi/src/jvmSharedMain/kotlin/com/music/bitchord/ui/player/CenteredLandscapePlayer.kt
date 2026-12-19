@@ -170,14 +170,6 @@ internal fun CenteredLandscapePlayerLayout(
     if (appleLiquidGlass) {
         val topEndInset = LocalPlayerSheetTopEndInset.current
         val topBarHeight = LocalPlayerSheetTopBarHeight.current
-        val pillShape = RoundedCornerShape(percent = 50)
-        var lastNonZeroVolume by remember { mutableFloatStateOf(volumeLevel().takeIf { it > 0.01f } ?: 0.7f) }
-        val currentVolume = volumeLevel().coerceIn(0f, 1f)
-        LaunchedEffect(currentVolume) {
-            if (currentVolume > 0.01f) lastNonZeroVolume = currentVolume
-        }
-        val output = rememberAudioOutputGlyph()
-        var outputBounds by remember { mutableStateOf<Rect?>(null) }
 
         PlayerPlatform.host.ProvidePlayerGlassBackdrop { captureModifier ->
             BoxWithConstraints(modifier.fillMaxSize()) {
@@ -233,97 +225,27 @@ internal fun CenteredLandscapePlayerLayout(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .then(PlayerPlatform.host.playerLiquidGlassModifier(pillShape))
-                            .padding(horizontal = 4.dp)
-                            .testTag("centered-apple-top-right-pill"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        AppleGlassPillIconButton(
-                            icon = if (audioOutputOpen && output.icon == BitChordIcons.AirPlay) {
-                                BitChordIcons.AirPlayFilled
-                            } else {
-                                output.icon
-                            },
-                            contentDescription = stringResource(Res.string.audio_output),
-                            iconSize = 18.dp,
-                            active = audioOutputOpen,
-                            onClick = { onOpenOutput(outputBounds) },
-                            modifier = Modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() },
-                        )
-                        if (volume != null && onVolumeChange != null) {
-                            AppleGlassVolumeSlider(
-                                value = currentVolume,
-                                onValueChange = { level ->
-                                    if (level > 0.01f) lastNonZeroVolume = level
-                                    onVolumeChange(level)
-                                },
-                                onValueChangeFinished = onVolumeChangeFinished,
-                                modifier = Modifier
-                                    .width(104.dp)
-                                    .padding(horizontal = 4.dp),
-                            )
-                            val muted = currentVolume <= 0.001f
-                            AppleGlassPillIconButton(
-                                icon = if (muted) SfStyleIcons.VolumeOff else SfStyleIcons.VolumeUp,
-                                contentDescription = "Volume",
-                                iconSize = 18.dp,
-                                active = false,
-                                onClick = {
-                                    if (muted) {
-                                        onVolumeChange(lastNonZeroVolume.coerceIn(0.05f, 1f))
-                                    } else {
-                                        lastNonZeroVolume = currentVolume
-                                        onVolumeChange(0f)
-                                    }
-                                    onVolumeChangeFinished()
-                                },
-                            )
-                        }
-                    }
+                    AppleMusicTopRightPill(
+                        audioOutputOpen = audioOutputOpen,
+                        onOpenOutput = onOpenOutput,
+                        volumeAvailable = volume != null,
+                        volumeLevel = volumeLevel,
+                        onVolumeChange = onVolumeChange,
+                        onVolumeChangeFinished = onVolumeChangeFinished,
+                    )
                 }
 
                 // Bottom-right Apple Music liquid glass pill: Lyrics + Queue
-                if (lyricsEnabled || queueButtonVisible) {
-                    val onlyOne = lyricsEnabled != queueButtonVisible
-                    val shape = if (onlyOne) CircleShape else pillShape
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = cornerInset, bottom = bottomPad)
-                            .height(36.dp)
-                            .then(if (onlyOne) Modifier.width(36.dp) else Modifier)
-                            .then(PlayerPlatform.host.playerLiquidGlassModifier(shape))
-                            .then(if (onlyOne) Modifier else Modifier.padding(horizontal = 4.dp))
-                            .testTag("centered-apple-bottom-right-pill"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
-                    ) {
-                        if (lyricsEnabled) {
-                            AppleGlassPillIconButton(
-                                icon = if (pane == PlayerPane.Lyrics) BitChordIcons.LyricsQuoteFilled else BitChordIcons.LyricsQuote,
-                                contentDescription = stringResource(
-                                    if (pane == PlayerPane.Lyrics) Res.string.close_lyrics else Res.string.open_lyrics,
-                                ),
-                                iconSize = 18.dp,
-                                active = pane == PlayerPane.Lyrics,
-                                onClick = onToggleLyrics,
-                            )
-                        }
-                        if (queueButtonVisible) {
-                            AppleGlassPillIconButton(
-                                icon = if (pane == PlayerPane.Queue) BitChordIcons.QueueFilled else BitChordIcons.Queue,
-                                contentDescription = stringResource(Res.string.up_next),
-                                iconSize = 18.dp,
-                                active = pane == PlayerPane.Queue,
-                                onClick = onToggleQueue,
-                            )
-                        }
-                    }
-                }
+                AppleMusicBottomRightPill(
+                    pane = pane,
+                    lyricsEnabled = lyricsEnabled,
+                    queueButtonVisible = queueButtonVisible,
+                    onToggleLyrics = onToggleLyrics,
+                    onToggleQueue = onToggleQueue,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = cornerInset, bottom = bottomPad),
+                )
             }
         }
     } else {
@@ -359,6 +281,124 @@ internal fun CenteredLandscapePlayerLayout(
                         top = LANDSCAPE_HANDLE_STRIP,
                         bottom = if (compact) 8.dp else 20.dp,
                     ),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AppleMusicTopRightPill(
+    audioOutputOpen: Boolean,
+    onOpenOutput: (Rect?) -> Unit,
+    volumeAvailable: Boolean,
+    volumeLevel: () -> Float,
+    onVolumeChange: ((Float) -> Unit)?,
+    onVolumeChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pillShape = RoundedCornerShape(percent = 50)
+    var lastNonZeroVolume by remember { mutableFloatStateOf(volumeLevel().takeIf { it > 0.01f } ?: 0.7f) }
+    val currentVolume = volumeLevel().coerceIn(0f, 1f)
+    LaunchedEffect(currentVolume) {
+        if (currentVolume > 0.01f) lastNonZeroVolume = currentVolume
+    }
+    val output = rememberAudioOutputGlyph()
+    var outputBounds by remember { mutableStateOf<Rect?>(null) }
+
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .then(PlayerPlatform.host.playerLiquidGlassModifier(pillShape))
+            .padding(horizontal = 4.dp)
+            .testTag("centered-apple-top-right-pill"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        AppleGlassPillIconButton(
+            icon = if (audioOutputOpen && output.icon == BitChordIcons.AirPlay) {
+                BitChordIcons.AirPlayFilled
+            } else {
+                output.icon
+            },
+            contentDescription = stringResource(Res.string.audio_output),
+            iconSize = 18.dp,
+            active = audioOutputOpen,
+            onClick = { onOpenOutput(outputBounds) },
+            modifier = Modifier.onGloballyPositioned { outputBounds = it.boundsInRoot() },
+        )
+        if (volumeAvailable && onVolumeChange != null) {
+            AppleGlassVolumeSlider(
+                value = currentVolume,
+                onValueChange = { level ->
+                    if (level > 0.01f) lastNonZeroVolume = level
+                    onVolumeChange(level)
+                },
+                onValueChangeFinished = onVolumeChangeFinished,
+                modifier = Modifier
+                    .width(104.dp)
+                    .padding(horizontal = 4.dp),
+            )
+            val muted = currentVolume <= 0.001f
+            AppleGlassPillIconButton(
+                icon = if (muted) SfStyleIcons.VolumeOff else SfStyleIcons.VolumeUp,
+                contentDescription = "Volume",
+                iconSize = 18.dp,
+                active = false,
+                onClick = {
+                    if (muted) {
+                        onVolumeChange(lastNonZeroVolume.coerceIn(0.05f, 1f))
+                    } else {
+                        lastNonZeroVolume = currentVolume
+                        onVolumeChange(0f)
+                    }
+                    onVolumeChangeFinished()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AppleMusicBottomRightPill(
+    pane: PlayerPane,
+    lyricsEnabled: Boolean,
+    queueButtonVisible: Boolean,
+    onToggleLyrics: () -> Unit,
+    onToggleQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!lyricsEnabled && !queueButtonVisible) return
+    val pillShape = RoundedCornerShape(percent = 50)
+    val onlyOne = lyricsEnabled != queueButtonVisible
+    val shape = if (onlyOne) CircleShape else pillShape
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .then(if (onlyOne) Modifier.width(36.dp) else Modifier)
+            .then(PlayerPlatform.host.playerLiquidGlassModifier(shape))
+            .then(if (onlyOne) Modifier else Modifier.padding(horizontal = 4.dp))
+            .testTag("centered-apple-bottom-right-pill"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+    ) {
+        if (lyricsEnabled) {
+            AppleGlassPillIconButton(
+                icon = if (pane == PlayerPane.Lyrics) BitChordIcons.LyricsQuoteFilled else BitChordIcons.LyricsQuote,
+                contentDescription = stringResource(
+                    if (pane == PlayerPane.Lyrics) Res.string.close_lyrics else Res.string.open_lyrics,
+                ),
+                iconSize = 18.dp,
+                active = pane == PlayerPane.Lyrics,
+                onClick = onToggleLyrics,
+            )
+        }
+        if (queueButtonVisible) {
+            AppleGlassPillIconButton(
+                icon = if (pane == PlayerPane.Queue) BitChordIcons.QueueFilled else BitChordIcons.Queue,
+                contentDescription = stringResource(Res.string.up_next),
+                iconSize = 18.dp,
+                active = pane == PlayerPane.Queue,
+                onClick = onToggleQueue,
             )
         }
     }
