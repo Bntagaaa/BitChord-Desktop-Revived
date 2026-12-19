@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -389,8 +390,8 @@ internal fun DesktopSongMenu(
                 // Mobile's three horizontal actions, using the native BitChord star glyphs.
                 // Ratings stay open so a change can be reverted in the same menu.
                 if (!isOffline) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 1.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (signedIn) {
                             DesktopMenuQuickAction(
                                 if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,
@@ -901,6 +902,8 @@ internal fun DesktopMenuSurface(
     modifier: Modifier = Modifier,
     anchor: Rect? = null,
     maxHeight: Dp = 520.dp,
+    minWidth: Dp = 216.dp,
+    maxWidth: Dp = 248.dp,
     overlayAnchor: Boolean = false,
     anchorId: Any? = null,
     content: @Composable () -> Unit,
@@ -914,8 +917,8 @@ internal fun DesktopMenuSurface(
     val pressAnchor = remember(owner) { portal?.recentPress() }
     val latestContent = rememberUpdatedState(content)
     val latestDismiss = rememberUpdatedState(onDismiss)
-    val menuContent: @Composable () -> Unit = remember(owner, modifier, maxHeight) {
-        { MenuCard(menuScrollState, modifier, maxHeight) { latestContent.value() } }
+    val menuContent: @Composable () -> Unit = remember(owner, modifier, maxHeight, minWidth, maxWidth) {
+        { MenuCard(menuScrollState, modifier, maxHeight, minWidth, maxWidth) { latestContent.value() } }
     }
     if (portal != null) {
         Spacer(Modifier.size(1.dp).onGloballyPositioned {
@@ -1001,7 +1004,7 @@ private fun MenuCardContentColumn(
             // A menu with every optional row on it is taller than a small window; capped and
             // scrolled rather than run off the screen.
             .heightIn(max = maxHeight)
-            .padding(vertical = 6.dp)
+            .padding(vertical = 5.dp)
             .desktopTopScrollFade(menuScrollState)
             .verticalScroll(menuScrollState),
     ) {
@@ -1014,6 +1017,8 @@ private fun MenuCard(
     menuScrollState: androidx.compose.foundation.ScrollState,
     modifier: Modifier,
     maxHeight: Dp,
+    minWidth: Dp,
+    maxWidth: Dp,
     content: @Composable () -> Unit,
 ) {
     val morph = LocalDesktopMenuMorph.current
@@ -1022,7 +1027,7 @@ private fun MenuCard(
         val shape = RoundedCornerShape(DesktopMenuMotion.MENU_CORNER_RADIUS_DP.dp)
         Box(
             modifier
-                .widthIn(min = 276.dp, max = 306.dp)
+                .widthIn(min = minWidth, max = maxWidth)
                 .desktopMenuGlass(shape)
                 .animateContentSize(
                     animationSpec = if (reduceAnimation) snap()
@@ -1050,7 +1055,7 @@ private fun MenuCard(
             val settled = morph.settled && !morph.isClosing
             Box(
                 Modifier
-                    .widthIn(min = 276.dp, max = 306.dp)
+                    .widthIn(min = minWidth, max = maxWidth)
                     .then(
                         if (settled) {
                             Modifier.animateContentSize(
@@ -1159,24 +1164,24 @@ private fun DesktopMenuHeader(title: String, onBack: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp)
+            .padding(horizontal = 5.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(fill)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onBack)
-            .heightIn(min = 34.dp)
-            .padding(horizontal = 10.dp),
+            .heightIn(min = 28.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"], tint = DesktopSecondary, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(8.dp))
+        Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"], tint = DesktopSecondary, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
             title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
             fontWeight = FontWeight.SemiBold,
             color = DesktopForeground,
         )
@@ -1186,7 +1191,7 @@ private fun DesktopMenuHeader(title: String, onBack: () -> Unit) {
 @Composable
 private fun DesktopMenuDivider() {
     HorizontalDivider(
-        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
         thickness = 0.5.dp,
         color = DesktopBarEdge,
     )
@@ -1225,19 +1230,19 @@ private fun DesktopMenuQuickAction(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(hoverFill)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .heightIn(min = 50.dp)
-            .padding(vertical = 5.dp),
+            .heightIn(min = 38.dp)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Icon(icon, label, tint = if (selected) DesktopAccent else DesktopForeground,
-            modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold, color = DesktopForeground,
+            modifier = Modifier.size(16.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 13.sp),
+            fontWeight = FontWeight.Medium, color = DesktopForeground,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1277,50 +1282,51 @@ private fun DesktopMenuRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp)
+            .padding(horizontal = 5.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(hoverColor)
             .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .heightIn(min = 36.dp)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .heightIn(min = 28.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(14.dp), color = DesktopAccent, strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(13.dp), color = DesktopAccent, strokeWidth = 1.75.dp)
         } else {
             Icon(
                 icon,
                 null,
                 tint = tint ?: if (enabled) DesktopForeground.copy(alpha = 0.82f) else DesktopSecondary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = tint ?: if (enabled) DesktopForeground else DesktopSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             description?.takeIf(String::isNotBlank)?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall,
+                Text(it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 13.sp),
                     color = DesktopSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (value.isNotBlank()) {
-            Text(value, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
+            Spacer(Modifier.width(6.dp))
+            Text(value, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 13.sp), color = DesktopSecondary)
         }
         if (selected) {
-            Spacer(Modifier.width(8.dp))
-            Icon(BitChordIcons.Check, null, tint = DesktopAccent, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Icon(BitChordIcons.Check, null, tint = DesktopAccent, modifier = Modifier.size(13.dp))
         }
     }
 }
