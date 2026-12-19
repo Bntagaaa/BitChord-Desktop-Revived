@@ -273,131 +273,81 @@ object BitChordIcons {
         }.build()
     }
 
-    val Shuffle: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "bc_shuffle",
-            defaultWidth = 24.dp, defaultHeight = 24.dp,
-            viewportWidth = 24f, viewportHeight = 24f,
+    private fun sfSymbolIcon(
+        name: String,
+        viewW: Float,
+        viewH: Float,
+        pathData: String,
+        fillType: PathFillType = PathFillType.NonZero,
+    ): ImageVector {
+        val side = maxOf(viewW, viewH)
+        return ImageVector.Builder(
+            name = name,
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = side,
+            viewportHeight = side,
         ).apply {
-            path(
-                stroke = stroke,
-                strokeLineWidth = STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
+            group(
+                translationX = (side - viewW) / 2f,
+                translationY = (side - viewH) / 2f,
             ) {
-                // Strand that crosses downwards, with its arrow head
-                moveTo(3.4f, 7.4f); lineTo(7f, 7.4f); lineTo(16.6f, 16.6f); lineTo(20.6f, 16.6f)
-                moveTo(18.1f, 14.1f); lineTo(20.6f, 16.6f); lineTo(18.1f, 19.1f)
-                // Strand that crosses upwards, broken around the intersection
-                moveTo(3.4f, 16.6f); lineTo(7f, 16.6f); lineTo(9.8f, 13.9f)
-                moveTo(13.9f, 10.1f); lineTo(16.6f, 7.4f); lineTo(20.6f, 7.4f)
-                moveTo(18.1f, 4.9f); lineTo(20.6f, 7.4f); lineTo(18.1f, 9.9f)
+                addPath(
+                    pathData = PathParser().parsePathString(pathData).toNodes(),
+                    fill = stroke,
+                    pathFillType = fillType,
+                )
             }
         }.build()
     }
 
-    val Repeat: ImageVector by lazy { repeatLoop("bc_repeat") }
+    val Shuffle: ImageVector by lazy {
+        sfSymbolIcon(
+            name = "bc_shuffle",
+            viewW = 2298f,
+            viewH = 1812f,
+            pathData = "M1780 62V696C1780 736 1803 759 1844 759C1863 759 1881 752 1896 740L2274 427C2306 401 2306 360 2274 332L1896 18C1881 6 1863 0 1844 0C1803 0 1780 22 1780 62ZM0 1418C0 1468 37 1501 92 1501H320C486 1501 581 1454 702 1314L1308 607C1394 507 1466 470 1576 470H1927C1973 470 2011 432 2011 387C2011 341 1973 303 1927 303H1571C1404 303 1308 350 1188 490L583 1197C496 1298 427 1335 325 1335H92C38 1335 0 1368 0 1418ZM1780 1750C1780 1790 1803 1812 1844 1812C1863 1812 1881 1806 1896 1794L2274 1480C2306 1452 2306 1411 2274 1385L1896 1072C1881 1060 1863 1053 1844 1053C1803 1053 1780 1076 1780 1116ZM0 394C0 444 38 477 92 477H325C427 477 496 514 583 615L1188 1322C1308 1462 1404 1509 1571 1509H1927C1973 1509 2011 1471 2011 1425C2011 1380 1973 1342 1927 1342H1576C1466 1342 1394 1305 1308 1205L702 498C581 358 486 311 320 311H92C37 311 0 344 0 394Z",
+        )
+    }
 
-    val RepeatOne: ImageVector by lazy { repeatLoop("bc_repeat_one", withOne = true) }
+    val Repeat: ImageVector by lazy {
+        sfSymbolIcon(
+            name = "bc_repeat",
+            viewW = 2134f,
+            viewH = 1779f,
+            pathData = "M1248 63V696C1248 736 1271 759 1312 759C1331 759 1349 752 1364 740L1742 427C1774 401 1776 360 1742 332L1364 18C1349 6 1331 0 1312 0C1271 0 1248 22 1248 63ZM84 925C132 925 169 888 169 840V745C169 574 287 461 468 461H1396C1441 461 1479 424 1479 378C1479 333 1441 295 1396 295H484C187 295 0 463 0 733V840C0 888 37 925 84 925ZM886 1716V1083C886 1042 863 1020 822 1020C803 1020 785 1026 770 1038L392 1351C361 1378 359 1419 392 1446L770 1760C785 1772 803 1779 822 1779C863 1779 886 1756 886 1716ZM2050 854C2002 854 1966 891 1966 939V1034C1966 1205 1847 1317 1666 1317H739C693 1317 655 1355 655 1400C655 1446 693 1484 739 1484H1650C1948 1484 2134 1315 2134 1046V939C2134 891 2098 854 2050 854Z",
+        )
+    }
 
-    /**
-     * Two straight runs joined by semicircles, with the arrow heads lying flat
-     * at the ends of the straights. Putting them on the curves instead — as a
-     * first pass did — makes the glyph read as a refresh/sync symbol.
-     */
-    private fun repeatLoop(name: String, withOne: Boolean = false): ImageVector =
-        ImageVector.Builder(
-            name = name,
-            defaultWidth = 24.dp, defaultHeight = 24.dp,
-            viewportWidth = 24f, viewportHeight = 24f,
-        ).apply {
-            path(
-                stroke = stroke,
-                strokeLineWidth = STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(8.6f, 7.6f)
-                lineTo(15.4f, 7.6f)
-                arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, 8.8f)
-                lineTo(8.6f, 16.4f)
-                arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, -8.8f)
-                close()
-                // Direction of travel: right along the top, left along the bottom.
-                moveTo(13.5f, 5.7f); lineTo(15.4f, 7.6f); lineTo(13.5f, 9.5f)
-                moveTo(10.5f, 14.5f); lineTo(8.6f, 16.4f); lineTo(10.5f, 18.3f)
-            }
-            if (withOne) {
-                path(
-                    stroke = stroke,
-                    strokeLineWidth = 1.8f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(11.1f, 10.7f)
-                    lineTo(12.2f, 9.9f)
-                    lineTo(12.2f, 14.1f)
-                }
-            }
-        }.build()
+    val RepeatOne: ImageVector by lazy {
+        sfSymbolIcon(
+            name = "bc_repeat_one",
+            viewW = 2139f,
+            viewH = 1808f,
+            pathData = "M1034 92V725C1034 765 1057 788 1098 788C1116 788 1135 781 1150 769L1528 456C1559 430 1561 389 1528 361L1150 47C1135 35 1116 29 1098 29C1057 29 1034 51 1034 92ZM84 954C132 954 169 917 169 869V774C169 603 287 490 468 490H1181C1227 490 1265 453 1265 407C1265 362 1227 324 1181 324H484C187 324 0 492 0 762V869C0 917 37 954 84 954ZM886 1745V1112C886 1071 863 1049 822 1049C803 1049 785 1055 770 1067L392 1380C361 1407 359 1448 392 1475L770 1789C785 1801 803 1808 822 1808C863 1808 886 1785 886 1745ZM2050 883C2002 883 1966 920 1966 968V1063C1966 1234 1847 1346 1666 1346H739C693 1346 655 1384 655 1429C655 1475 693 1513 739 1513H1650C1948 1513 2134 1344 2134 1075V968C2134 920 2098 883 2050 883ZM2051 667C2106 667 2139 633 2139 577V111C2139 44 2095 0 2031 0C1979 0 1947 17 1906 49L1772 151C1751 168 1745 183 1745 203C1745 233 1768 256 1803 256C1817 256 1831 252 1844 241L1951 156H1961V577C1961 633 1995 667 2051 667Z",
+        )
+    }
 
     /** AutoPlay's lemniscate. */
     val Infinity: ImageVector by lazy {
-        ImageVector.Builder(
+        sfSymbolIcon(
             name = "bc_infinity",
-            defaultWidth = 24.dp, defaultHeight = 24.dp,
-            viewportWidth = 24f, viewportHeight = 24f,
-        ).apply {
-            path(
-                stroke = stroke,
-                strokeLineWidth = STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(12f, 12f)
-                curveTo(10.1f, 9.1f, 8.7f, 8f, 7.1f, 8f)
-                arcToRelative(4f, 4f, 0f, isMoreThanHalf = false, isPositiveArc = false, 0f, 8f)
-                curveTo(8.7f, 16f, 10.1f, 14.9f, 12f, 12f)
-                curveTo(13.9f, 9.1f, 15.3f, 8f, 16.9f, 8f)
-                arcToRelative(4f, 4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, 8f)
-                curveTo(15.3f, 16f, 13.9f, 14.9f, 12f, 12f)
-            }
-        }.build()
+            viewW = 2607f,
+            viewH = 1192f,
+            pathData = "M0 596C0 958 227 1192 560 1192C741 1192 891 1115 1056 956L1304 718L1551 956C1717 1115 1867 1192 2047 1192C2380 1192 2607 958 2607 596C2607 234 2380 0 2047 0C1867 0 1717 77 1551 236L1304 474L1056 236C891 77 741 0 560 0C227 0 0 234 0 596ZM181 596C181 343 336 181 560 181C688 181 800 243 929 364L1177 596L928 828C799 948 688 1011 560 1011C336 1011 181 849 181 596ZM1430 596 1678 364C1807 243 1919 181 2047 181C2272 181 2426 343 2426 596C2426 849 2272 1011 2047 1011C1919 1011 1808 948 1679 828Z",
+            fillType = PathFillType.EvenOdd,
+        )
     }
 
     /** AutoMix's overlapping discs glyph matching Apple Music. */
     val AutoMix: ImageVector by lazy {
-        ImageVector.Builder(
+        sfSymbolIcon(
             name = "bc_automix",
-            defaultWidth = 24.dp, defaultHeight = 24.dp,
-            viewportWidth = 24f, viewportHeight = 24f,
-        ).apply {
-            // Left filled disc with small center hole
-            path(
-                fill = stroke,
-                pathFillType = PathFillType.EvenOdd,
-            ) {
-                moveTo(8.8f, 6.2f)
-                arcToRelative(5.8f, 5.8f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0f, 11.6f)
-                arcToRelative(5.8f, 5.8f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0f, -11.6f)
-                close()
-                moveTo(8.8f, 10.6f)
-                arcToRelative(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 0f, 2.8f)
-                arcToRelative(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 0f, -2.8f)
-                close()
-            }
-            // Right overlapping disc ring
-            path(
-                stroke = stroke,
-                strokeLineWidth = STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(15.2f, 6.8f)
-                arcToRelative(5.2f, 5.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0.01f, 0f)
-                close()
-            }
-        }.build()
+            viewW = 1976f,
+            viewH = 1192f,
+            pathData = "M 988.0 147.1 A 596.0 596.0 0 1 0 988.0 1044.9 A 596.0 596.0 0 0 1 871.3 906.5 A 415.0 415.0 0 1 1 871.3 285.5 A 596.0 596.0 0 0 1 988.0 147.1 ZM 784.0 596.0 A 596.0 596.0 0 1 1 1976.0 596.0 A 596.0 596.0 0 1 1 784.0 596.0 ZM 1190.0 596.0 A 190.0 190.0 0 1 0 1570.0 596.0 A 190.0 190.0 0 1 0 1190.0 596.0 Z",
+            fillType = PathFillType.EvenOdd,
+        )
     }
 
     /** Beamed pair of notes, for instrumental stretches in the lyrics. */
