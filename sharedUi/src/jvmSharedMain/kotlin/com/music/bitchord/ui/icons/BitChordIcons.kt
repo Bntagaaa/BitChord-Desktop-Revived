@@ -280,7 +280,7 @@ object BitChordIcons {
         pathData: String,
         fillType: PathFillType = PathFillType.NonZero,
     ): ImageVector {
-        val side = maxOf(viewW, viewH)
+        val side = maxOf(viewW, viewH) * 1.28f
         return ImageVector.Builder(
             name = name,
             defaultWidth = 24.dp,

@@ -623,9 +623,9 @@ internal fun CenteredTransportRow(
     compact: Boolean = false,
 ) {
     val playSize = if (compact) 44.dp else 52.dp
-    val playTouch = if (compact) 56.dp else 64.dp
+    val playTouch = if (compact) 48.dp else 54.dp
     val skipSize = if (compact) 34.dp else 40.dp
-    val skipTouch = if (compact) 42.dp else 48.dp
+    val skipTouch = if (compact) 38.dp else 44.dp
     val reduceAnimation = LocalPlayerReduceMotion.current
     val animationsActive = LocalPlayerTransportMotionActive.current
     val previousMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
@@ -652,53 +652,48 @@ internal fun CenteredTransportRow(
             tapWindowMs = SHUFFLE_TAP_WINDOW_MS,
             onClick = onToggleShuffle,
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TransportGlyph(
-                icon = Res.drawable.ic_player_previous,
-                contentDescription = stringResource(Res.string.widget_previous),
-                size = skipSize,
-                touchSize = skipTouch,
-                heightScale = PLAYER_SKIP_HEIGHT_SCALE,
-                onClick = onPrevious,
-                enabled = previousEnabled,
-                haptic = Haptic.SkipPrevious,
-                skipMotion = previousMotion,
-                skipPrevious = true,
-            )
-            if (isLoading) {
-                Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(if (compact) 28.dp else 34.dp),
-                    )
-                }
-            } else {
-                TransportGlyph(
-                    icon = if (isPlaying) Res.drawable.ic_player_pause else Res.drawable.ic_player_play,
-                    contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
-                    size = playSize,
-                    touchSize = playTouch,
-                    onClick = onPlayPause,
-                    haptic = if (isPlaying) Haptic.Pause else Haptic.Resume,
-                    playPauseMotion = playPauseMotion,
+        TransportGlyph(
+            icon = Res.drawable.ic_player_previous,
+            contentDescription = stringResource(Res.string.widget_previous),
+            size = skipSize,
+            touchSize = skipTouch,
+            heightScale = PLAYER_SKIP_HEIGHT_SCALE,
+            onClick = onPrevious,
+            enabled = previousEnabled,
+            haptic = Haptic.SkipPrevious,
+            skipMotion = previousMotion,
+            skipPrevious = true,
+        )
+        if (isLoading) {
+            Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(if (compact) 28.dp else 34.dp),
                 )
             }
+        } else {
             TransportGlyph(
-                icon = Res.drawable.ic_player_next,
-                contentDescription = stringResource(Res.string.widget_next),
-                size = skipSize,
-                touchSize = skipTouch,
-                heightScale = PLAYER_SKIP_HEIGHT_SCALE,
-                onClick = onNext,
-                enabled = nextEnabled,
-                haptic = Haptic.SkipNext,
-                skipMotion = nextMotion,
+                icon = if (isPlaying) Res.drawable.ic_player_pause else Res.drawable.ic_player_play,
+                contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
+                size = playSize,
+                touchSize = playTouch,
+                onClick = onPlayPause,
+                haptic = if (isPlaying) Haptic.Pause else Haptic.Resume,
+                playPauseMotion = playPauseMotion,
             )
         }
+        TransportGlyph(
+            icon = Res.drawable.ic_player_next,
+            contentDescription = stringResource(Res.string.widget_next),
+            size = skipSize,
+            touchSize = skipTouch,
+            heightScale = PLAYER_SKIP_HEIGHT_SCALE,
+            onClick = onNext,
+            enabled = nextEnabled,
+            haptic = Haptic.SkipNext,
+            skipMotion = nextMotion,
+        )
         TransportModeGlyph(
             icon = if (repeatMode == RepeatModes.ONE) BitChordIcons.RepeatOne else BitChordIcons.Repeat,
             contentDescription = when (repeatMode) {
@@ -757,7 +752,7 @@ private fun TransportModeGlyph(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
