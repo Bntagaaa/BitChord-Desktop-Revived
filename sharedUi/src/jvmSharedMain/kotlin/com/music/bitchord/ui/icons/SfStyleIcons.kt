@@ -1291,4 +1291,76 @@ object SfStyleIcons {
             }
         }
     }
+
+    val Mic: ImageVector by lazy {
+        vector("sf_mic") {
+            strokePath {
+                moveTo(12f, 2f)
+                curveTo(10.34f, 2f, 9f, 3.34f, 9f, 5f)
+                verticalLineTo(12f)
+                curveTo(9f, 13.66f, 10.34f, 15f, 12f, 15f)
+                curveTo(13.66f, 15f, 15f, 13.66f, 15f, 12f)
+                verticalLineTo(5f)
+                curveTo(15f, 3.34f, 13.66f, 2f, 12f, 2f)
+                close()
+                moveTo(19f, 10f)
+                verticalLineTo(12f)
+                curveTo(19f, 15.87f, 15.87f, 19f, 12f, 19f)
+                curveTo(8.13f, 19f, 5f, 15.87f, 5f, 12f)
+                verticalLineTo(10f)
+                moveTo(12f, 19f)
+                verticalLineTo(22f)
+            }
+        }
+    }
+
+    val KaraokeMic: ImageVector by lazy {
+        vector("sf_karaoke_mic") {
+            strokePath {
+                // Angled stage microphone + sparkle accent for Karaoke mode.
+                moveTo(14.5f, 5.5f)
+                curveTo(15.6f, 4.4f, 17.4f, 4.4f, 18.5f, 5.5f)
+                curveTo(19.6f, 6.6f, 19.6f, 8.4f, 18.5f, 9.5f)
+                curveTo(17.4f, 10.6f, 15.6f, 10.6f, 14.5f, 9.5f)
+                curveTo(13.4f, 8.4f, 13.4f, 6.6f, 14.5f, 5.5f)
+                close()
+                moveTo(14f, 10f)
+                lineTo(6.5f, 17.5f)
+                lineTo(8.5f, 19.5f)
+                lineTo(16f, 12f)
+                moveTo(6.5f, 19.5f)
+                lineTo(4.5f, 21.5f)
+                moveTo(7f, 5f)
+                lineTo(7f, 8f)
+                moveTo(5.5f, 6.5f)
+                lineTo(8.5f, 6.5f)
+            }
+        }
+    }
+
+    val Piano: ImageVector by lazy {
+        vector("sf_piano") {
+            strokePath {
+                moveTo(18.5f, 8f)
+                curveTo(18.5f, 8f, 15.5f, 8f, 14.5f, 6.5f)
+                curveTo(13.5f, 5f, 13f, 3f, 10f, 3f)
+                curveTo(6.5f, 3f, 4f, 5.5f, 4f, 9f)
+                verticalLineTo(19f)
+                curveTo(4f, 20.1f, 4.9f, 21f, 6f, 21f)
+                horizontalLineTo(18f)
+                curveTo(19.1f, 21f, 20f, 20.1f, 20f, 19f)
+                verticalLineTo(9.5f)
+                curveTo(20f, 8.7f, 19.3f, 8f, 18.5f, 8f)
+                close()
+                moveTo(4f, 14f)
+                horizontalLineTo(20f)
+                moveTo(8f, 14f)
+                verticalLineTo(21f)
+                moveTo(12f, 14f)
+                verticalLineTo(21f)
+                moveTo(16f, 14f)
+                verticalLineTo(21f)
+            }
+        }
+    }
 }

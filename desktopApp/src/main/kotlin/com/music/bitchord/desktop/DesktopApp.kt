@@ -2256,6 +2256,17 @@ internal fun BitChordDesktopApp(
         playbackEngine.setSkipSilence(skipSilence)
         playbackEngine.setOutputPrecision(outputPrecision)
     }
+    val karaokeOn by DesktopPlayerSettings.karaokeEnabled.collectAsState()
+    val karaokeMix by DesktopPlayerSettings.karaokeMix.collectAsState()
+    LaunchedEffect(karaokeOn) {
+        playbackEngine.setKaraokeEnabled(karaokeOn)
+    }
+    LaunchedEffect(karaokeMix) {
+        playbackEngine.setKaraokeMix(karaokeMix)
+    }
+    LaunchedEffect(playbackEngine) {
+        playbackEngine.karaokeStatus.collect { DesktopPlayerSettings.karaokeStatus.value = it }
+    }
     // Not while listening together, exactly as on the phone: a blend starts the next track early,
     // by a length this computer decides from its own copy of the audio, so every member would begin
     // the next song at a different moment and be dragged back by a correcting seek. The transition a

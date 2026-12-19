@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">מעבר לתצוגת רשת</string>
     <string name="switch_to_list_view">מעבר לתצוגת רשימה</string>
+    <string name="automix_stopped_karaoke">Automix: מושהה כל עוד הקריוקי פועל</string>
+    <string name="karaoke_start">לשיר יחד: הנמכת השירה</string>
+    <string name="karaoke_stop">הפסקת השירה</string>
+    <string name="karaoke_preparing">מכין את השירה</string>
+    <string name="karaoke_not_on_output">קריוקי לא יכול לשנות את השמע ביציאה הזו</string>
+    <string name="karaoke_failed">קריוקי לא הצליח לקרוא את השיר הזה</string>
+    <string name="karaoke_stem_vocals">שירה</string>
+    <string name="karaoke_stem_drums">תופים</string>
+    <string name="karaoke_stem_bass">בס</string>
+    <string name="karaoke_stem_other">כלים</string>
+    <string name="karaoke_device_too_slow">קריוקי דורש טלפון בעל ביצועים גבוהים. הטלפון הזה לא מהיר מספיק כדי להפעיל אותו בצורה חלקה.</string>
 </resources>

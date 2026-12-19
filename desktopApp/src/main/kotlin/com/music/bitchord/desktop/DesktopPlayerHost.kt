@@ -22,6 +22,9 @@ import com.music.bitchord.ui.player.AudioOutputDevice
 import com.music.bitchord.ui.player.AudioOutputKind
 import com.music.bitchord.ui.player.BluetoothForm
 import com.music.bitchord.ui.player.CanvasVideoSpec
+import com.music.bitchord.ui.player.KaraokeMix
+import com.music.bitchord.ui.player.KaraokeStatus
+import com.music.bitchord.ui.player.KaraokeStem
 import com.music.bitchord.ui.player.LyricsRomanizationResult
 import com.music.bitchord.ui.player.LyricsTranslationResult
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
@@ -306,6 +309,18 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val syncedLyrics = MutableStateFlow(true)
     override val translationLanguage: StateFlow<String> = DesktopTranslationSetting.language
     override val versionAlignmentInProgress = MutableStateFlow(false)
+    override val karaokeFeature = MutableStateFlow(persistence.boolean(KEY_KARAOKE_FEATURE, true))
+    override val karaokeEnabled = MutableStateFlow(false)
+    override val karaokeMix = MutableStateFlow(
+        KaraokeMix(
+            vocals = persistence.float(KEY_KARAOKE_VOCALS, 0.2f).coerceIn(0f, 1f),
+            drums = persistence.float(KEY_KARAOKE_DRUMS, 1f).coerceIn(0f, 1f),
+            bass = persistence.float(KEY_KARAOKE_BASS, 1f).coerceIn(0f, 1f),
+            other = persistence.float(KEY_KARAOKE_OTHER, 1f).coerceIn(0f, 1f),
+        ),
+    )
+    override val karaokeStatus = MutableStateFlow(KaraokeStatus.Off)
+    override val karaokeUnsupported = MutableStateFlow(false)
 
     override fun setLastPlayerScreen(value: LastPlayerScreen) {
         lastPlayerScreen.value = value
@@ -318,8 +333,36 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
         persistence.saveInt(KEY_LYRICS_OFFSET, clamped)
     }
 
+    override fun setKaraokeEnabled(on: Boolean) {
+        karaokeEnabled.value = on
+        if (!on) karaokeStatus.value = KaraokeStatus.Off
+    }
+
+    override fun setKaraokeLevel(stem: KaraokeStem, value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        karaokeMix.value = karaokeMix.value.with(stem, clamped)
+        val key = when (stem) {
+            KaraokeStem.Vocals -> KEY_KARAOKE_VOCALS
+            KaraokeStem.Drums -> KEY_KARAOKE_DRUMS
+            KaraokeStem.Bass -> KEY_KARAOKE_BASS
+            KaraokeStem.Other -> KEY_KARAOKE_OTHER
+        }
+        persistence.saveFloat(key, clamped)
+    }
+
+    fun setKaraokeFeature(on: Boolean) {
+        karaokeFeature.value = on
+        persistence.saveBoolean(KEY_KARAOKE_FEATURE, on)
+        if (!on) setKaraokeEnabled(false)
+    }
+
     private const val KEY_LAST_SCREEN = "last_player_screen"
     private const val KEY_LYRICS_OFFSET = "lyrics_offset_ms"
+    private const val KEY_KARAOKE_FEATURE = "karaoke_feature"
+    private const val KEY_KARAOKE_VOCALS = "karaoke_vocals"
+    private const val KEY_KARAOKE_DRUMS = "karaoke_drums"
+    private const val KEY_KARAOKE_BASS = "karaoke_bass"
+    private const val KEY_KARAOKE_OTHER = "karaoke_other"
 }
 
 /**

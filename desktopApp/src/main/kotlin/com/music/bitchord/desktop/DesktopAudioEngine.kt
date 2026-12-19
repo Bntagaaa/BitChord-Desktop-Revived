@@ -1187,6 +1187,7 @@ class DesktopPlaybackEngine internal constructor(
         waveformJob?.cancel()
         DesktopPlayerHost.mixViewOpen = {}
         analyzer.release()
+        karaokeMasks.stop()
         resolveJob?.cancel()
         nextResolveJob?.cancel()
         upgradeJob?.cancel()
@@ -1243,6 +1244,9 @@ class DesktopPlaybackEngine internal constructor(
      */
     private var equalizer = DesktopEqualizer()
     private var equalizerIncoming = DesktopEqualizer()
+    private var karaokeProcessor: DesktopKaraokeProcessor? = null
+    private val karaokeMasks = DesktopKaraokeMasks()
+    @Volatile private var currentKaraokeMasks: com.music.bitchord.playback.karaoke.TrackMasks? = null
     private var silence: DesktopSilenceSkipper? = null
 
     /** The playing track's heard position, on the sink's played-frame count; see [play]. */
@@ -1606,6 +1610,8 @@ class DesktopPlaybackEngine internal constructor(
     private fun blend(track: Track, block: FloatArray, count: Int): Pair<FloatArray, Int> {
         if (isDspBypassActive()) return block to count
         val incoming = upcoming
+        // Karaoke cuts vocals first on the outgoing track, before spatial widening and EQ.
+        karaoke(track, block, count)
         // Widened first, whether or not a mix is running, then equalised.
         widen(spatial, track, block, count)
         equalise(equalizer, block, count)
@@ -1973,6 +1979,24 @@ class DesktopPlaybackEngine internal constructor(
         processor.process(samples, count)
     }
 
+    private fun karaoke(track: Track, samples: FloatArray, count: Int) {
+        val processor = karaokeProcessor ?: return
+        if (!karaokeEnabled || isDspBypassActive() || sink.format.channels != 2) {
+            processor.enabled = false
+            return
+        }
+        val posUs = playhead.peek(framesWritten)
+        currentKaraokeMasks?.playheadAt(posUs / 1_000_000.0)
+        if (!processor.enabled) {
+            val startSample = (posUs * sink.format.sampleRate.coerceAtLeast(1) / 1_000_000L).coerceAtLeast(0L)
+            processor.reset(startSample)
+            processor.enabled = true
+        }
+        processor.source = currentKaraokeMasks
+        processor.setMix(karaokeMix)
+        processor.process(samples, count)
+    }
+
     private fun stretch(samples: FloatArray, count: Int): Pair<FloatArray, Int> {
         if (isDspBypassActive()) return samples to count
         val processor = speedProcessor ?: return samples to count
@@ -2063,6 +2087,8 @@ class DesktopPlaybackEngine internal constructor(
         nextSong = null
         fadeRemaining = 0
         speedProcessor?.reset()
+        karaokeProcessor?.reset(0L)
+        updateKaraokeState(incoming)
         // Where the incoming track really is, not where it starts. Published as
         // its start left the scrubber and the lyrics a whole fade behind the
         // audio, which only a manual seek could put right.
@@ -2511,6 +2537,11 @@ class DesktopPlaybackEngine internal constructor(
             equalizerIncoming.configure(decoded.channels, decoded.sampleRate)
             silence = DesktopSilenceSkipper(decoded.channels, decoded.sampleRate)
                 .apply { enabled = skipSilenceEnabled }
+            karaokeProcessor = DesktopKaraokeProcessor(decoded.channels, decoded.sampleRate).apply {
+                setMix(karaokeMix)
+                source = currentKaraokeMasks
+            }
+            updateKaraokeState(track)
             outgoingFilter.configure(decoded.channels, decoded.sampleRate)
             incomingFilter.configure(decoded.channels, decoded.sampleRate)
             playhead.reset(0L, track.startUs, 1_000_000.0 / decoded.sampleRate.coerceAtLeast(1) * deckRate(track))
@@ -2611,6 +2642,11 @@ class DesktopPlaybackEngine internal constructor(
         equalizerIncoming.configure(sink.format.channels, sink.format.sampleRate)
         silence = DesktopSilenceSkipper(sink.format.channels, sink.format.sampleRate)
             .apply { enabled = skipSilenceEnabled }
+        karaokeProcessor = DesktopKaraokeProcessor(sink.format.channels, sink.format.sampleRate).apply {
+            setMix(karaokeMix)
+            source = currentKaraokeMasks
+        }
+        updateKaraokeState(current)
         outgoingFilter.configure(sink.format.channels, sink.format.sampleRate)
         incomingFilter.configure(sink.format.channels, sink.format.sampleRate)
     }
@@ -2679,6 +2715,8 @@ class DesktopPlaybackEngine internal constructor(
         equalizer.reset()
         equalizerIncoming.reset()
         silence?.reset()
+        karaokeProcessor?.reset(millis * sink.format.sampleRate.coerceAtLeast(1) / 1_000L)
+        currentKaraokeMasks?.playheadAt(millis / 1_000.0)
         pausedPositionUs = millis * 1_000
         reopenNeedsDecoderSeek = false
         resetPlayhead(track, millis * 1_000)
@@ -2749,7 +2787,12 @@ class DesktopPlaybackEngine internal constructor(
             }
             return
         }
-        val positionMs = (playhead.at(sink.framesPlayed()) / 1_000).coerceAtLeast(0)
+        val latencyMs = (karaokeProcessor?.latencyUs ?: 0L) / 1_000L
+        val positionMs = ((playhead.at(sink.framesPlayed()) / 1_000) - latencyMs).coerceAtLeast(0)
+        if (karaokeEnabled) {
+            currentKaraokeMasks?.playheadAt(positionMs / 1_000.0)
+            refreshKaraokeStatus()
+        }
         // Taken with the reading, here on the audio thread: see DesktopPlaybackState.
         val sampledAt = System.nanoTime()
         if (_state.value.song?.videoId != track.song.videoId) return
@@ -2803,7 +2846,7 @@ class DesktopPlaybackEngine internal constructor(
     )
 
     private fun maybeStartCrossfade(track: Track, count: Int): Int {
-        if (fadeRemaining > 0 || loopRuntime != null) return 0
+        if (karaokeEnabled || fadeRemaining > 0 || loopRuntime != null) return 0
         val positionUs = playhead.peek(framesWritten)
         val positionMs = positionUs / 1_000
         val duration = (track.decoder.durationUs ?: return 0) / 1_000
@@ -3285,6 +3328,10 @@ class DesktopPlaybackEngine internal constructor(
 
     @Volatile private var equalizerBalance = 0f
     @Volatile private var skipSilenceEnabled = false
+    @Volatile private var karaokeEnabled = false
+    @Volatile private var karaokeMix = com.music.bitchord.ui.player.KaraokeMix()
+    private val _karaokeStatus = kotlinx.coroutines.flow.MutableStateFlow(com.music.bitchord.ui.player.KaraokeStatus.Off)
+    val karaokeStatus: kotlinx.coroutines.flow.StateFlow<com.music.bitchord.ui.player.KaraokeStatus> = _karaokeStatus.asStateFlow()
     @Volatile private var automixPerformance = AutomixPerformanceMode.BALANCED
 
     @Volatile private var outputMode = DesktopAudioOutputSettings.currentMode()
@@ -3360,6 +3407,72 @@ class DesktopPlaybackEngine internal constructor(
         skipSilenceEnabled = enabled
         if (thread != null) commands += Command.TransitionSettingsChanged
         if (!enabled) silence?.reset()
+    }
+
+    fun setKaraokeEnabled(enabled: Boolean) {
+        if (karaokeEnabled == enabled) return
+        karaokeEnabled = enabled
+        updateKaraokeState(current)
+    }
+
+    fun setKaraokeMix(mix: com.music.bitchord.ui.player.KaraokeMix) {
+        karaokeMix = mix
+        karaokeProcessor?.setMix(mix)
+    }
+
+    private fun updateKaraokeState(track: Track?) {
+        if (!karaokeEnabled) {
+            karaokeProcessor?.enabled = false
+            karaokeProcessor?.source = null
+            currentKaraokeMasks = null
+            karaokeMasks.stop()
+            _karaokeStatus.value = com.music.bitchord.ui.player.KaraokeStatus.Off
+            return
+        }
+        DesktopKaraokeModels.inspect()
+        val currentItem = track?.toKaraokeItem()
+        val nextItem = upcoming?.toKaraokeItem()
+        val (curMasks, _) = karaokeMasks.follow(currentItem, nextItem)
+        val posUs = playhead.peek(framesWritten)
+        curMasks?.playheadAt(posUs / 1_000_000.0)
+        currentKaraokeMasks = curMasks
+        karaokeProcessor?.apply {
+            source = curMasks
+            setMix(karaokeMix)
+        }
+        refreshKaraokeStatus()
+    }
+
+    private fun refreshKaraokeStatus() {
+        if (!karaokeEnabled) {
+            _karaokeStatus.value = com.music.bitchord.ui.player.KaraokeStatus.Off
+            return
+        }
+        if (isDspBypassActive() || (sink.format.channels > 0 && sink.format.channels != 2)) {
+            _karaokeStatus.value = com.music.bitchord.ui.player.KaraokeStatus.NotOnThisOutput
+            return
+        }
+        val modelState = DesktopKaraokeModels.manager.state.value
+        val masks = currentKaraokeMasks
+        _karaokeStatus.value = when {
+            modelState is DesktopAutomixModelState.Failed || masks?.failed == true ->
+                com.music.bitchord.ui.player.KaraokeStatus.Failed
+            masks?.ready == true ->
+                com.music.bitchord.ui.player.KaraokeStatus.Singing
+            else ->
+                com.music.bitchord.ui.player.KaraokeStatus.Preparing
+        }
+    }
+
+    private fun Track.toKaraokeItem(): DesktopKaraokeMasks.Item {
+        val durationSec = (decoder.durationUs ?: 0L).takeIf { it > 0L }?.div(1_000_000.0)
+            ?: song.durationText.durationSeconds()
+        return DesktopKaraokeMasks.Item(
+            id = song.videoId,
+            stream = stream,
+            durationSeconds = durationSec,
+            cacheIdentity = stream.rangeCacheIdentity(song.videoId),
+        )
     }
 
     private fun precisionBytes(): Int = if (preferFloat) 4 else 2
