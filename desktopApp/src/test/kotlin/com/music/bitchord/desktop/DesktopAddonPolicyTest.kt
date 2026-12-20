@@ -24,4 +24,17 @@ class DesktopAddonPolicyTest {
         // Unreadable means the default, never a flip.
         assertTrue(manifest(""","allowDownloads":"maybe"""").downloadsAllowed)
     }
+
+    @Test
+    fun aMissingBitchordAuthKeyDefaultsToFalse() {
+        assertFalse(manifest("").requiresBitChordAuth)
+    }
+
+    @Test
+    fun bitchordAuthReadsNumbersBooleansAndStrings() {
+        for (off in listOf("0", "false", "\"0\"")) assertFalse(manifest(""","bitchordAuth":$off""").requiresBitChordAuth, off)
+        for (on in listOf("1", "true", "\"1\"")) assertTrue(manifest(""","bitchordAuth":$on""").requiresBitChordAuth, on)
+        // Unreadable means the default, never a flip.
+        assertFalse(manifest(""","bitchordAuth":"maybe"""").requiresBitChordAuth)
+    }
 }

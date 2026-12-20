@@ -1403,6 +1403,18 @@ internal fun DesktopLicensesPage() {
     }
 }
 
+private fun isSourceErrorStatus(text: String?): Boolean {
+    if (text.isNullOrBlank()) return false
+    return text.startsWith("Requires BitChord Android authentication") ||
+        text.startsWith("HTTP ") ||
+        text.startsWith("Nothing answered") ||
+        text.startsWith("That ") ||
+        text.startsWith("No manifest at") ||
+        text.contains("search failed", ignoreCase = true) ||
+        text.contains("unavailable", ignoreCase = true) ||
+        text.contains("requires authentication", ignoreCase = true)
+}
+
 @Composable
 private fun DesktopSourceSettingsRow(
     position: Int,
@@ -1455,7 +1467,11 @@ private fun DesktopSourceSettingsRow(
                 } else {
                     ""
                 },
-                color = if (skippedByQuality) DesktopAccent else DesktopSecondary,
+                color = when {
+                    skippedByQuality -> DesktopAccent
+                    isSourceErrorStatus(status) -> DesktopDestructive
+                    else -> DesktopSecondary
+                },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1601,7 +1617,7 @@ private fun DesktopSourceEditorDialog(
         (message ?: status)?.let {
             Text(
                 it,
-                color = DesktopSecondary,
+                color = if (isSourceErrorStatus(it)) DesktopDestructive else DesktopSecondary,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp),
             )
