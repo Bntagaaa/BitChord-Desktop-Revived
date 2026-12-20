@@ -83,6 +83,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -138,6 +139,9 @@ val LocalDesktopCompactHeadings = staticCompositionLocalOf { false }
 /** True when a platform titlebar spacer already sits directly above desktop page content (e.g. Windows integrated caption). */
 val LocalDesktopIntegratedTitleBar = staticCompositionLocalOf { false }
 
+/** Top padding applied to desktop top-level page headings so they align vertically with sub-page headings on both Windows and Linux. */
+val LocalDesktopPageTitleTopPadding = staticCompositionLocalOf { 8.dp }
+
 /** Stable edge masking for desktop scrollable content. The mask is alpha-only, independent of the
  * foreground/background palette, and therefore looks correct in dark, light and Follow System.
  *
@@ -145,14 +149,16 @@ val LocalDesktopIntegratedTitleBar = staticCompositionLocalOf { false }
  * fades (there is more above). When both directions scroll, both edges fade. A non-scrollable
  * list gets no mask, so static content keeps full contrast.
  */
-fun Modifier.desktopTopScrollFade(state: LazyListState): Modifier =
+fun Modifier.desktopTopScrollFade(state: LazyListState, topFadeHeight: Dp = TOP_SCROLL_FADE_HEIGHT): Modifier =
     desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
+        topFadeHeight = topFadeHeight,
         canScrollBackward = { state.canScrollBackward },
         canScrollForward = { state.canScrollForward },
     )
 
-fun Modifier.desktopTopScrollFade(state: LazyGridState): Modifier =
+fun Modifier.desktopTopScrollFade(state: LazyGridState, topFadeHeight: Dp = TOP_SCROLL_FADE_HEIGHT): Modifier =
     desktopSmoothWheelScroll(state).desktopVerticalScrollFadeWhen(
+        topFadeHeight = topFadeHeight,
         canScrollBackward = { state.canScrollBackward },
         canScrollForward = { state.canScrollForward },
     )
@@ -164,23 +170,40 @@ fun Modifier.desktopTopScrollFade(state: androidx.compose.foundation.ScrollState
         canScrollForward = { state.value < state.maxValue },
     )
 
+private val TOP_SCROLL_FADE_HEIGHT = 34.dp
+
 private fun Modifier.desktopVerticalScrollFadeWhen(
+    topFadeHeight: Dp = TOP_SCROLL_FADE_HEIGHT,
     canScrollBackward: () -> Boolean,
     canScrollForward: () -> Boolean,
 ): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
         // Limit masks in small scrolling panels so the bands can never cover the entire viewport.
-        val topPx = minOf(34.dp.toPx(), size.height / 3f).coerceAtLeast(0f)
+        // A zero top height turns the top band off without touching the bottom one.
+        val topPx = minOf(topFadeHeight.toPx(), size.height / 3f).coerceAtLeast(0f)
         val bottomPx = minOf(54.dp.toPx(), size.height / 3f).coerceAtLeast(0f)
-        if (topPx <= 0f || bottomPx <= 0f) return@drawWithContent
-        if (canScrollBackward()) {
-            drawRect(
-                brush = Brush.verticalGradient(
+        if (bottomPx <= 0f) return@drawWithContent
+        if (topPx > 0f && canScrollBackward()) {
+            // A band tall enough to sit under a floating top bar eases in, so that rows are
+            // nearly gone behind the pills and title rather than half visible.
+            val brush = if (topFadeHeight > TOP_SCROLL_FADE_HEIGHT) {
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.45f to Color.Black.copy(alpha = 0.12f),
+                    1f to Color.Black,
+                    startY = 0f,
+                    endY = topPx,
+                )
+            } else {
+                Brush.verticalGradient(
                     colors = listOf(Color.Transparent, Color.Black),
                     startY = 0f,
                     endY = topPx,
-                ),
+                )
+            }
+            drawRect(
+                brush = brush,
                 blendMode = BlendMode.DstIn,
             )
         }
@@ -806,7 +829,7 @@ private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
         modifier = modifier.padding(
             start = gutter,
             end = gutter,
-            top = if (LocalDesktopIntegratedTitleBar.current) 0.dp else 8.dp,
+            top = if (compactHeadings) LocalDesktopPageTitleTopPadding.current else 8.dp,
             bottom = 8.dp,
         ),
     ) {

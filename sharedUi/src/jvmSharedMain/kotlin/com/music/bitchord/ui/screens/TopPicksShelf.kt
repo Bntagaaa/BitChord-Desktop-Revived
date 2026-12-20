@@ -81,6 +81,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Spacer
@@ -1581,7 +1582,7 @@ internal fun FindYourMoodShelf(onClick: (TopPickMood, String) -> Unit, onShowAll
     val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
     val rowState = rememberLazyListState()
     Column(Modifier.padding(bottom = bottomPadding)) {
-        SectionHeader(stringResource(Res.string.find_your_mood), onShowAll = onShowAll)
+        SectionHeader(stringResource(Res.string.find_your_mood), onOpen = onShowAll)
         BoxWithConstraints {
             val cardWidth = if (desktop) desktopShelfCardWidth(maxWidth, gutter) else SHELF_CARD_WIDTH
             PausedWhileScrolling(rowState) {
@@ -1611,6 +1612,7 @@ fun MoodGridPage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     artworkMotion: Boolean = true,
+    title: String? = null,
 ) = CompositionLocalProvider(LocalArtworkMotion provides artworkMotion) {
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
@@ -1626,6 +1628,18 @@ fun MoodGridPage(
                 verticalArrangement = Arrangement.spacedBy(if (desktop) 24.dp else 20.dp),
                 modifier = Modifier.padding(horizontal = gutter),
             ) {
+                if (!title.isNullOrBlank()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "mood-grid-title") {
+                        Text(
+                            text = title,
+                            style = if (desktop) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 gridItems(TopPickMood.entries, key = { it.name }) { mood ->
                     MoodTile(mood, onClick, Modifier.fillMaxWidth())
                 }
