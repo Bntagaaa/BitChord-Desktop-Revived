@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">ग्रिड व्यू पर स्विच करें</string>
     <string name="switch_to_list_view">लिस्ट व्यू पर स्विच करें</string>
+    <string name="automix_stopped_karaoke">Automix: कराओके चालू रहने तक रुका है</string>
+    <string name="karaoke_start">साथ गाएँ: आवाज़ धीमी करें</string>
+    <string name="karaoke_stop">साथ गाना बंद करें</string>
+    <string name="karaoke_preparing">आवाज़ तैयार की जा रही है</string>
+    <string name="karaoke_not_on_output">कराओके इस आउटपुट पर ऑडियो नहीं बदल सकता</string>
+    <string name="karaoke_failed">कराओके यह गाना नहीं पढ़ सका</string>
+    <string name="karaoke_stem_vocals">आवाज़</string>
+    <string name="karaoke_stem_drums">ड्रम</string>
+    <string name="karaoke_stem_bass">बेस</string>
+    <string name="karaoke_stem_other">वाद्य</string>
+    <string name="karaoke_device_too_slow">कराओके के लिए हाई-परफ़ॉर्मेंस फ़ोन चाहिए। यह फ़ोन इसे आसानी से चलाने के लिए काफ़ी तेज़ नहीं है।</string>
 </resources>

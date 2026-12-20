@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">Passer à l\'affichage en grille</string>
     <string name="switch_to_list_view">Passer à l\'affichage en liste</string>
+    <string name="automix_stopped_karaoke">Automix : en pause tant que le karaoké est activé</string>
+    <string name="karaoke_start">Chanter : baisser la voix</string>
+    <string name="karaoke_stop">Arrêter de chanter</string>
+    <string name="karaoke_preparing">Préparation des voix</string>
+    <string name="karaoke_not_on_output">Le karaoké ne peut pas modifier le son sur cette sortie</string>
+    <string name="karaoke_failed">Le karaoké n’a pas pu lire ce morceau</string>
+    <string name="karaoke_stem_vocals">Voix</string>
+    <string name="karaoke_stem_drums">Batterie</string>
+    <string name="karaoke_stem_bass">Basse</string>
+    <string name="karaoke_stem_other">Instruments</string>
+    <string name="karaoke_device_too_slow">Le karaoké nécessite un téléphone performant. Celui-ci n’est pas assez rapide pour le faire tourner de façon fluide.</string>
 </resources>

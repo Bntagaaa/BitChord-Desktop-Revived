@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">สลับเป็นมุมมองกริด</string>
     <string name="switch_to_list_view">สลับเป็นมุมมองรายการ</string>
+    <string name="automix_stopped_karaoke">Automix: หยุดชั่วคราวขณะเปิดคาราโอเกะ</string>
+    <string name="karaoke_start">ร้องตาม: ลดเสียงร้อง</string>
+    <string name="karaoke_stop">หยุดร้องตาม</string>
+    <string name="karaoke_preparing">กำลังเตรียมเสียงร้อง</string>
+    <string name="karaoke_not_on_output">คาราโอเกะเปลี่ยนเสียงบนเอาต์พุตนี้ไม่ได้</string>
+    <string name="karaoke_failed">คาราโอเกะอ่านเพลงนี้ไม่ได้</string>
+    <string name="karaoke_stem_vocals">เสียงร้อง</string>
+    <string name="karaoke_stem_drums">กลอง</string>
+    <string name="karaoke_stem_bass">เบส</string>
+    <string name="karaoke_stem_other">เครื่องดนตรี</string>
+    <string name="karaoke_device_too_slow">คาราโอเกะต้องใช้โทรศัพท์ประสิทธิภาพสูง เครื่องนี้ยังเร็วไม่พอที่จะใช้งานได้อย่างลื่นไหล</string>
 </resources>

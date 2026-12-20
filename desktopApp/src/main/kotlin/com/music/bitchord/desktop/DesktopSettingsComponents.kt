@@ -179,6 +179,7 @@ internal fun DesktopSettingsRow(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
+    badge: String? = null,
     value: String? = null,
     enabled: Boolean = true,
     checked: Boolean? = null,
@@ -215,7 +216,23 @@ internal fun DesktopSettingsRow(
             Spacer(Modifier.width(GlyphGap))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = DesktopForeground, style = MaterialTheme.typography.bodyLarge)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(title, color = DesktopForeground, style = MaterialTheme.typography.bodyLarge)
+                if (!badge.isNullOrBlank()) {
+                    Text(
+                        badge,
+                        color = DesktopSecondary,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(DesktopForeground.copy(alpha = 0.1f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)
             }
@@ -398,9 +415,10 @@ internal class DesktopSettingsRows(private val query: DesktopSettingsQuery, priv
         checked: Boolean,
         onCheckedChange: (Boolean) -> Unit,
         icon: ImageVector? = null,
+        badge: String? = null,
         enabled: Boolean = true,
-    ) = row(title, subtitle, icon = icon != null) {
-        DesktopSettingsRow(title, subtitle, icon = icon, enabled = enabled, checked = checked, onClick = { onCheckedChange(!checked) })
+    ) = row(title, subtitle, badge, icon = icon != null) {
+        DesktopSettingsRow(title, subtitle, icon = icon, badge = badge, enabled = enabled, checked = checked, onClick = { onCheckedChange(!checked) })
     }
 
     fun navigationRow(title: String, subtitle: String?, onClick: () -> Unit) =

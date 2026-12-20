@@ -74,6 +74,14 @@ internal class DesktopAutomixModelManager(
     private var working = false
     private var downloadRequested = false
 
+    val totalBytes: Long get() = models.sumOf { it.size }
+
+    val presentBytes: Long
+        get() = models.sumOf { model ->
+            val file = directory.resolve(model.name)
+            if (Files.isRegularFile(file)) Files.size(file) else 0L
+        }
+
     @Synchronized
     fun inspect() {
         if (!checked && !working) start()

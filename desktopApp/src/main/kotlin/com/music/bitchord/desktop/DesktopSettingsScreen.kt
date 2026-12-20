@@ -352,16 +352,25 @@ internal fun DesktopSettingsScreen(
                 })
             }
         }
+        if (!automix) {
+            val title = DesktopStrings["crossfade", "Crossfade"]
+            row(title, if (bitPerfectBypass) "Bypassed in Bit-perfect mode" else "Blends one track into the next") {
+                DesktopSettingsControl(title, if (bitPerfectBypass) "Bypassed" else if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s") {
+                    DesktopBareSlider(crossfadeSeconds.toFloat(), { onCrossfadeSecondsChange(it.toInt()) }, valueRange = 0f..12f, steps = 11)
+                }
+            }
+        }
         toggle(
-            DesktopStrings["automix", "Automix [BETA]"],
+            DesktopStrings["automix", "Automix"],
             when {
                 bitPerfectBypass -> "Bypassed in Bit-perfect mode"
-                automix -> "Calculates timing and blends transitions from the tracks"
-                else -> "Automatically calculates transition timing without a slider"
+                automix -> "Times and blends every transition from the tracks themselves. Turn it off if the device gets hot or playback stutters."
+                else -> "Times and blends transitions automatically, without a slider. Performance may vary on slower devices."
             },
             automix,
             onAutomixChange,
             icon = DesktopIcons.Status.Sparkles,
+            badge = "BETA",
         )
         if (automix) {
             val title = DesktopStrings["automix_duration", "Automix duration"]
@@ -376,33 +385,58 @@ internal fun DesktopSettingsScreen(
                     Text(automixDuration.description, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        } else {
-            val title = DesktopStrings["crossfade", "Crossfade"]
-            row(title, if (bitPerfectBypass) "Bypassed in Bit-perfect mode" else "Fade transitions between songs") {
-                DesktopSettingsControl(title, if (bitPerfectBypass) "Bypassed" else if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s") {
-                    DesktopBareSlider(crossfadeSeconds.toFloat(), { onCrossfadeSecondsChange(it.toInt()) }, valueRange = 0f..12f, steps = 11)
-                }
+            toggle(
+                "Art transition",
+                "Smoothly blends cover art between tracks during AutoMix.",
+                automixArtwork,
+                onAutomixArtworkChange,
+            )
+            toggle(
+                "Mini-player art transition",
+                "Shows artwork transitions in the mini-player during AutoMix.",
+                automixMiniArtwork,
+                onAutomixMiniArtworkChange,
+            )
+        }
+        val karaokeFeature by DesktopPlayerSettings.karaokeFeature.collectAsState()
+        var confirmEnableKaraoke by remember { mutableStateOf(false) }
+        toggle(
+            "Karaoke",
+            "A mic in the lyrics turns the vocals, drums, bass and instruments up or down",
+            karaokeFeature,
+            { on ->
+                if (on) confirmEnableKaraoke = true else DesktopPlayerSettings.setKaraokeFeature(false)
+            },
+            icon = com.music.bitchord.ui.icons.SfStyleIcons.KaraokeMic,
+            badge = "BETA",
+        )
+        if (confirmEnableKaraoke) {
+            DesktopDialogFrame(onDismiss = { confirmEnableKaraoke = false }) {
+                DesktopDialogHeading("Turn on Karaoke?")
+                Text(
+                    "Automix stops while Karaoke is on. Karaoke separates each song on your device as it plays, so your device may get hot, and it may not work on slower devices.",
+                    color = DesktopForeground.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+                DesktopDialogButtons(
+                    confirmLabel = "Turn on",
+                    onConfirm = {
+                        confirmEnableKaraoke = false
+                        DesktopPlayerSettings.setKaraokeFeature(true)
+                    },
+                    onDismiss = { confirmEnableKaraoke = false },
+                )
             }
         }
-        toggle(
-            "AutoMix artwork transition",
-            "Dissolve artwork and blend the background during AutoMix",
-            automixArtwork,
-            onAutomixArtworkChange,
-        )
-        toggle(
-            "AutoMix mini-player artwork transition",
-            "Dissolve artwork in compact and floating players",
-            automixMiniArtwork,
-            onAutomixMiniArtworkChange,
-        )
-        row("AutoMix models", "Download or delete analysis models", icon = true) {
-            Column(Modifier.fillMaxWidth()) {
-                DesktopSettingsRow("AutoMix models", "Download or delete analysis models", icon = DesktopIcons.Actions.CheckCircle)
-                Column(Modifier.padding(start = 52.dp, end = 16.dp, bottom = 12.dp)) {
-                    DesktopAutomixModelControls(onDelete = { onAutomixChange(false) })
-                }
-            }
+        row("Automix and Karaoke models", "Download or delete analysis models", icon = true) {
+            DesktopAutomixModelControls(
+                onDelete = {
+                    onAutomixChange(false)
+                    DesktopPlayerSettings.setKaraokeFeature(false)
+                },
+            )
         }
         choice(
             AUTOMIX_PERFORMANCE.title,
@@ -416,7 +450,7 @@ internal fun DesktopSettingsScreen(
             if (bitPerfectBypass) {
                 "Bypassed in Bit-perfect mode"
             } else {
-                DesktopStrings["d_shorten_long_gaps_rather_than_playing_them_out", "Shorten long gaps rather than playing them out"]
+                DesktopStrings["d_shorten_long_gaps_rather_than_playing_them_out", "Trim gaps longer than a second"]
             },
             skipSilence,
             onSkipSilenceChange,

@@ -331,8 +331,20 @@ interface PlayerSettingsSource {
     val translationLanguage: StateFlow<String>
     val versionAlignmentInProgress: StateFlow<Boolean>
 
+    /** Karaoke turned on in Settings (beta): the lyrics view offers it only then. */
+    val karaokeFeature: StateFlow<Boolean> get() = DefaultKaraokeFalse
+    /** Karaoke, for this session only (SPEC.md). */
+    val karaokeEnabled: StateFlow<Boolean> get() = DefaultKaraokeFalse
+    /** Karaoke's four levels, each 0..1, kept across launches. */
+    val karaokeMix: StateFlow<KaraokeMix> get() = DefaultKaraokeMix
+    val karaokeStatus: StateFlow<KaraokeStatus> get() = DefaultKaraokeStatus
+    /** This device can't run Karaoke: too little memory, or timed too slow for it. */
+    val karaokeUnsupported: StateFlow<Boolean> get() = DefaultKaraokeFalse
+
     fun setLastPlayerScreen(value: LastPlayerScreen)
     fun setLyricsOffsetMs(value: Int)
+    fun setKaraokeEnabled(on: Boolean) {}
+    fun setKaraokeLevel(stem: KaraokeStem, value: Float) {}
 }
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
@@ -502,3 +514,6 @@ private val NoMixView = MutableStateFlow<MixTransitionView?>(null)
 private val NoMixProgress = MutableStateFlow(0f)
 
 private val DefaultMusicVideoEnabled = MutableStateFlow(true)
+private val DefaultKaraokeFalse = MutableStateFlow(false)
+private val DefaultKaraokeMix = MutableStateFlow(KaraokeMix())
+private val DefaultKaraokeStatus = MutableStateFlow(KaraokeStatus.Off)
