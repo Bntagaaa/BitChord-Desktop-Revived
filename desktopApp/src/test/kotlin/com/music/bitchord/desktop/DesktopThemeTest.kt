@@ -32,6 +32,7 @@ class DesktopThemeTest {
         assertEquals(Color(0xFF0D0D0F), DARK_PALETTE.surface)
         assertEquals(Color(0xFF0D0D0F), DARK_PALETTE.chromeSurface)
         assertEquals(Color(0xFFFA586A), DARK_PALETTE.navAccent)
+        assertEquals(Color(0xFF30D158), DARK_PALETTE.switchAccent)
         assertEquals(Color.White, DARK_PALETTE.foreground)
         assertEquals(Color.White, DARK_PALETTE.accent)
         assertEquals(Color.Black, DARK_PALETTE.onAccent)
@@ -40,7 +41,9 @@ class DesktopThemeTest {
     @Test
     fun `selected sidebar background is gray while icons and indicators stay rose`() {
         assertEquals(Color(0xFFFA586A), DARK_PALETTE.navAccent)
+        assertEquals(Color(0xFF30D158), DARK_PALETTE.switchAccent)
         assertEquals(Color(0xFFCD3659), LIGHT_PALETTE.navAccent)
+        assertEquals(Color(0xFF34C759), LIGHT_PALETTE.switchAccent)
         assertEquals(Color(0xFF2D2D2D), DARK_PALETTE.navSelectedSurface)
         assertEquals(Color(0xFFDDDDDD), LIGHT_PALETTE.navSelectedSurface)
         assertEquals(Color(0xFF0D0D0F), DARK_PALETTE.sidebarSurface)
@@ -68,6 +71,7 @@ class DesktopThemeTest {
         assertEquals(Color.Black, PITCH_BLACK_PALETTE.surface)
         assertEquals(Color.Black, PITCH_BLACK_PALETTE.chromeSurface)
         assertEquals(DARK_PALETTE.navAccent, PITCH_BLACK_PALETTE.navAccent)
+        assertEquals(DARK_PALETTE.switchAccent, PITCH_BLACK_PALETTE.switchAccent)
         assertEquals(DARK_PALETTE.floatingPlayerSurface, PITCH_BLACK_PALETTE.floatingPlayerSurface)
         assertTrue(contrastRatio(PITCH_BLACK_PALETTE.secondary, PITCH_BLACK_PALETTE.sidebarSurface) >= 4.5)
     }
