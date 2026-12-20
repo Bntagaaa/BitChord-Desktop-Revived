@@ -7092,11 +7092,6 @@ private fun DesktopSidebar(
         animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 200),
         label = "sidebar-icon-accent",
     )
-    val sidebarLogoTint by animateColorAsState(
-        targetValue = pageSidebarAccentColor ?: DesktopForeground,
-        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 200),
-        label = "sidebar-logo-tint",
-    )
     LaunchedEffect(micaSidebarEnabled, windowsMicaActive) {
         if (micaSidebarEnabled && DesktopSidebarMica.isSupported && !windowsMicaActive) {
             while (true) {
@@ -7207,7 +7202,7 @@ private fun DesktopSidebar(
                         Image(
                             painter = painterResource(Res.drawable.bitchord_logo_original),
                             contentDescription = "Expand sidebar",
-                            colorFilter = ColorFilter.tint(sidebarLogoTint),
+                            colorFilter = ColorFilter.tint(DesktopForeground),
                             modifier = Modifier.width(28.dp).height(18.dp),
                         )
                     }
@@ -7249,7 +7244,7 @@ private fun DesktopSidebar(
                     Image(
                         painter = painterResource(Res.drawable.bitchord_logo_original),
                         contentDescription = null,
-                        colorFilter = ColorFilter.tint(sidebarLogoTint),
+                        colorFilter = ColorFilter.tint(DesktopForeground),
                         modifier = Modifier.width(24.dp).height(15.dp),
                     )
                     // Keep the compact, proportional wordmark clear at 80% through 125%
