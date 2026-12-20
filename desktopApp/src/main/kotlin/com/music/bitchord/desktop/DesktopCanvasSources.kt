@@ -120,6 +120,10 @@ internal object DesktopAppleMusicCanvas {
         Locale.getDefault().country.takeIf { it.length == 2 }?.lowercase(Locale.ROOT) ?: "us"
     }
 
+    internal fun currentStorefront(): String = storefront
+
+    internal fun webToken(): String? = token()
+
     fun search(title: String, artist: String, album: String?): DesktopCanvasArtwork? {
         val bearer = token() ?: return null
         // The catalog search is term-based, so fold everything known into the term: an artist name

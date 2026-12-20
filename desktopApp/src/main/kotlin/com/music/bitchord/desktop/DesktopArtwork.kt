@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -152,6 +153,7 @@ fun DesktopArtwork(
     url: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
     contentDescription: String? = null,
     px: Int? = null,
     hoverMode: ArtworkHoverMode? = null,
@@ -196,6 +198,7 @@ fun DesktopArtwork(
                 painter = painter,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
+                alignment = alignment,
                 modifier = modifier,
             )
         }
@@ -214,6 +217,7 @@ fun DesktopArtwork(
                     painter = painter,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
+                    alignment = alignment,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

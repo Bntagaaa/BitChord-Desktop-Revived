@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -97,8 +98,10 @@ private data class ResolvedArtistLogo(
 internal fun DesktopAppleArtistHero(
     fallbackUrl: String?,
     appleUrl: String?,
-    fallbackPx: Int,
+    fallbackPx: Int?,
     modifier: Modifier,
+    fallbackAlignment: Alignment = Alignment.Center,
+    appleAlignment: Alignment = Alignment.Center,
 ) {
     val appleBitmap by produceState<ImageBitmap?>(
         initialValue = null,
@@ -108,12 +111,13 @@ internal fun DesktopAppleArtistHero(
             DesktopArtworkCache.load(appleUrl)
         }
     }
-    DesktopArtwork(fallbackUrl, modifier, px = fallbackPx)
+    DesktopArtwork(fallbackUrl, modifier, alignment = fallbackAlignment, px = fallbackPx)
     if (appleBitmap != null) {
         Image(
             painter = BitmapPainter(appleBitmap!!),
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            alignment = appleAlignment,
             modifier = modifier,
         )
     }
