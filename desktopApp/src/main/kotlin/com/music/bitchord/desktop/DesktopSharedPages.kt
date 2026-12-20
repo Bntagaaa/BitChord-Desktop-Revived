@@ -244,6 +244,29 @@ internal fun DesktopLibrarySortMenu() {
     }
 }
 
+internal data class DesktopPlayPillColors(
+    val container: Color,
+    val content: Color,
+)
+
+/**
+ * Collection/detail Play pills keep the classic high-contrast neutral surface instead of
+ * adopting the OS system accent color.
+ */
+internal fun resolveDesktopPlayPillColors(
+    isDarkSurface: Boolean,
+): DesktopPlayPillColors = if (isDarkSurface) {
+    DesktopPlayPillColors(
+        container = DARK_PALETTE.accent,
+        content = DARK_PALETTE.onAccent,
+    )
+} else {
+    DesktopPlayPillColors(
+        container = LIGHT_PALETTE.accent,
+        content = LIGHT_PALETTE.onAccent,
+    )
+}
+
 /**
  * The phone's Play control on a release or artist page (DetailScreen's `PlayPill`): a white
  * surface with black on it, so the primary action survives every palette. A release asks for the
@@ -258,11 +281,12 @@ internal fun DesktopPlayPill(
     compact: Boolean = false,
     minWidth: Dp = 0.dp,
 ) {
+    val playPillColors = resolveDesktopPlayPillColors(isDarkSurface = DesktopTheme.isDark)
     Row(
         Modifier
             .then(if (iconOnly) Modifier.size(size) else Modifier.height(size).widthIn(min = minWidth))
             .clip(CircleShape)
-            .background(DesktopAccent)
+            .background(playPillColors.container)
             .desktopHoverWash()
             .clickable(onClick = onClick)
             .then(if (iconOnly) Modifier else Modifier.padding(horizontal = if (compact) 12.dp else 32.dp)),
@@ -272,7 +296,7 @@ internal fun DesktopPlayPill(
         Icon(
             BitChordIcons.Play,
             contentDescription = if (iconOnly) label else null,
-            tint = DesktopOnAccent,
+            tint = playPillColors.content,
             modifier = Modifier.size(
                 if (iconOnly) size * 0.44f else if (compact) 14.dp else 18.dp,
             ),
@@ -283,7 +307,7 @@ internal fun DesktopPlayPill(
                 label,
                 style = if (compact) MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp)
                     else MaterialTheme.typography.titleMedium,
-                color = DesktopOnAccent,
+                color = playPillColors.content,
             )
         }
     }

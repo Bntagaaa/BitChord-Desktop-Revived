@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,6 +85,91 @@ internal fun appleArtistWash(
     hsl[1] = hsl[1].coerceIn(0.30f, 0.65f)
     hsl[2] = hsl[2].coerceIn(0.08f, 0.18f)
     return Color(com.music.bitchord.ui.graphics.ColorUtils.HSLToColor(hsl))
+}
+
+private fun isChromaticColor(color: Color, minChroma: Float = 24f / 255f): Boolean =
+    maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue) >= minChroma
+
+private fun hasWashChroma(color: Color): Boolean {
+    val hsl = FloatArray(3).also { com.music.bitchord.ui.graphics.ColorUtils.colorToHSL(color.toArgb(), it) }
+    return hsl[1] >= 0.08f
+}
+
+internal fun needsArtistAccentArtworkSample(appleArt: DesktopAppleArtistArt?): Boolean {
+    if (appleArt == null) return false
+    val keyUsable = appleArt.keyColor != null && appleArt.keyColor != appleArt.background
+    val accentUsable = appleArt.accent != appleArt.background && isChromaticColor(Color(appleArt.accent))
+    return !keyUsable && !accentUsable
+}
+
+internal fun fitSidebarAccentContrast(
+    color: Color,
+    onDarkSurface: Boolean,
+    minDarkLuminance: Float = 0.22f,
+): Color {
+    val base = color.copy(alpha = 1f)
+    val lum = base.luminance()
+    var cur = base
+    if (onDarkSurface && lum < minDarkLuminance) {
+        var t = 0.15f
+        while (t <= 1.001f) {
+            cur = lerp(base, Color.White, t.coerceAtMost(1f))
+            if (cur.luminance() >= minDarkLuminance) break
+            t += 0.10f
+        }
+    } else if (!onDarkSurface && lum > 0.38f) {
+        var t = 0.15f
+        while (t <= 1.001f) {
+            cur = lerp(base, Color.Black, t.coerceAtMost(1f))
+            if (cur.luminance() <= 0.34f) break
+            t += 0.10f
+        }
+    }
+    return cur
+}
+
+internal fun pickSidebarPageAccentColor(
+    rawColor: Color?,
+    isDarkTheme: Boolean,
+): Color? {
+    if (rawColor == null) return null
+    val opaque = rawColor.copy(alpha = 1f)
+    val lum = opaque.luminance()
+    return when {
+        isDarkTheme && lum < 0.14f -> fitSidebarAccentContrast(opaque, onDarkSurface = true)
+        !isDarkTheme && lum > 0.65f -> fitSidebarAccentContrast(opaque, onDarkSurface = false)
+        else -> opaque
+    }
+}
+
+internal fun resolveArtistSidebarAccentColor(
+    appleArt: DesktopAppleArtistArt?,
+    artworkPalette: DesktopArtworkPalette?,
+    isDarkTheme: Boolean,
+): Color? {
+    val raw = when {
+        appleArt?.keyColor != null && appleArt.keyColor != appleArt.background ->
+            Color(appleArt.keyColor)
+        appleArt != null && appleArt.accent != appleArt.background && isChromaticColor(Color(appleArt.accent)) ->
+            Color(appleArt.accent)
+        artworkPalette?.accent != null ->
+            artworkPalette.accent
+        appleArt != null && hasWashChroma(Color(appleArt.background)) ->
+            Color(appleArt.background)
+        artworkPalette != null && hasWashChroma(artworkPalette.primary) ->
+            artworkPalette.primary
+        else -> null
+    }
+    return pickSidebarPageAccentColor(raw, isDarkTheme)
+}
+
+internal fun resolveCollectionSidebarAccentColor(
+    artworkPalette: DesktopArtworkPalette?,
+    isDarkTheme: Boolean,
+): Color? {
+    if (artworkPalette == null) return null
+    val raw = artworkPalette.accent ?: artworkPalette.primary.takeIf(::hasWashChroma)
+    return pickSidebarPageAccentColor(raw, isDarkTheme)
 }
 
 @Composable

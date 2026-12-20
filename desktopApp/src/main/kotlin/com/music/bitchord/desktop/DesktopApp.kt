@@ -4487,11 +4487,16 @@ internal fun BitChordDesktopApp(
             }
             val tintedPageVisible = artistPageVisible || collectionAppleTopBarVisible
             var artistBackdropColor by remember { mutableStateOf<Color?>(null) }
+            var pageSidebarAccentColor by remember { mutableStateOf<Color?>(null) }
             LaunchedEffect(tintedPageVisible) {
-                if (!tintedPageVisible) artistBackdropColor = null
+                if (!tintedPageVisible) {
+                    artistBackdropColor = null
+                    pageSidebarAccentColor = null
+                }
             }
             CompositionLocalProvider(
                 LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { tintedPageVisible },
+                LocalDesktopSidebarPageAccentColor provides pageSidebarAccentColor.takeIf { tintedPageVisible },
             ) {
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
@@ -6008,6 +6013,7 @@ internal fun BitChordDesktopApp(
                             // the button.
                             onToggleSubscription = if (youtubeSignedIn) ::toggleSubscription else null,
                             onBackdropColor = { artistBackdropColor = it },
+                            onSidebarAccentColor = { pageSidebarAccentColor = it },
                             onBack = ::goBack,
                             canGoBack = navHistory.isNotEmpty(),
                             contentPadding = contentPadding,
@@ -6080,6 +6086,7 @@ internal fun BitChordDesktopApp(
                             downloadedIds = downloads.map(Song::videoId).toSet(),
                             downloadInProgress = downloadInProgress,
                             onBackdropColor = { artistBackdropColor = it },
+                            onSidebarAccentColor = { pageSidebarAccentColor = it },
                             onBack = ::goBack,
                             canGoBack = navHistory.isNotEmpty(),
                             contentPadding = contentPadding,
@@ -7008,6 +7015,10 @@ internal val LocalDesktopWindowsMicaActive = compositionLocalOf { false }
 
 internal val LocalDesktopArtistAccentColor = compositionLocalOf<Color?> { null }
 
+internal val LocalDesktopSidebarPageAccentColor = compositionLocalOf<Color?> { null }
+
+private val LocalDesktopSidebarIconTint = compositionLocalOf<Color?> { null }
+
 internal fun resolveWindowsMicaArtistTint(
     artistAccent: Color?,
     isDarkTheme: Boolean,
@@ -7074,6 +7085,17 @@ private fun DesktopSidebar(
         targetValue = resolveWindowsMicaArtistTint(artistAccentColor, DesktopTheme.isDark),
         animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 280),
         label = "windows-mica-artist-tint",
+    )
+    val pageSidebarAccentColor = LocalDesktopSidebarPageAccentColor.current
+    val sidebarIconAccent by animateColorAsState(
+        targetValue = pageSidebarAccentColor ?: DesktopTheme.palette.navAccent,
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 200),
+        label = "sidebar-icon-accent",
+    )
+    val sidebarLogoTint by animateColorAsState(
+        targetValue = pageSidebarAccentColor ?: DesktopForeground,
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 200),
+        label = "sidebar-logo-tint",
     )
     LaunchedEffect(micaSidebarEnabled, windowsMicaActive) {
         if (micaSidebarEnabled && DesktopSidebarMica.isSupported && !windowsMicaActive) {
@@ -7158,6 +7180,7 @@ private fun DesktopSidebar(
             .clipToBounds()
             .then(sidebarSurface),
     ) {
+        CompositionLocalProvider(LocalDesktopSidebarIconTint provides sidebarIconAccent) {
         Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().padding(
@@ -7184,7 +7207,7 @@ private fun DesktopSidebar(
                         Image(
                             painter = painterResource(Res.drawable.bitchord_logo_original),
                             contentDescription = "Expand sidebar",
-                            colorFilter = ColorFilter.tint(DesktopForeground),
+                            colorFilter = ColorFilter.tint(sidebarLogoTint),
                             modifier = Modifier.width(28.dp).height(18.dp),
                         )
                     }
@@ -7226,7 +7249,7 @@ private fun DesktopSidebar(
                     Image(
                         painter = painterResource(Res.drawable.bitchord_logo_original),
                         contentDescription = null,
-                        colorFilter = ColorFilter.tint(DesktopForeground),
+                        colorFilter = ColorFilter.tint(sidebarLogoTint),
                         modifier = Modifier.width(24.dp).height(15.dp),
                     )
                     // Keep the compact, proportional wordmark clear at 80% through 125%
@@ -7508,6 +7531,7 @@ private fun DesktopSidebar(
             }
         }
         }
+        }
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
@@ -7697,7 +7721,9 @@ private fun DesktopSidebarItem(
 ) {
     val navShape = RoundedCornerShape(7.dp)
     val isDark = DesktopTheme.isDark
-    val sidebarIconAccent = DesktopTheme.palette.navAccent
+    val sidebarIconAccent = LocalDesktopSidebarIconTint.current
+        ?: LocalDesktopSidebarPageAccentColor.current
+        ?: DesktopTheme.palette.navAccent
     val selectedFill = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)
     val textColor = if (selected) DesktopForeground else DesktopForeground.copy(alpha = 0.90f)
     if (collapsed) {
@@ -7879,6 +7905,11 @@ private fun DesktopFloatingNavigation(
         color = Color.Transparent,
         tonalElevation = 0.dp,
     ) {
+        val navAccent by animateColorAsState(
+            targetValue = LocalDesktopSidebarPageAccentColor.current ?: DesktopTheme.palette.navAccent,
+            animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 200),
+            label = "floating-nav-accent",
+        )
         Row(
             Modifier
                 .fillMaxWidth()
@@ -7891,12 +7922,12 @@ private fun DesktopFloatingNavigation(
                     Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(if (isSelected) DesktopTheme.palette.navAccent.copy(alpha = 0.18f) else Color.Transparent)
+                        .background(if (isSelected) navAccent.copy(alpha = 0.18f) else Color.Transparent)
                         .clickable { onDestinationSelected(item) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(iconAndLabel.first, iconAndLabel.second, tint = if (isSelected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                    Icon(iconAndLabel.first, iconAndLabel.second, tint = if (isSelected) navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
                     Text(iconAndLabel.second, color = if (isSelected) DesktopForeground else DesktopSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -8540,6 +8571,7 @@ private fun DesktopArtistPage(
     /** Null for a guest: a channel subscription is the account's. */
     onToggleSubscription: ((SubscriptionState) -> Unit)?,
     onBackdropColor: ((Color) -> Unit)? = null,
+    onSidebarAccentColor: ((Color?) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     canGoBack: Boolean = false,
     contentPadding: PaddingValues,
@@ -8554,6 +8586,9 @@ private fun DesktopArtistPage(
     }
     LaunchedEffect(artistKey) {
         appleArt = DesktopAppleArtistArtRepository.artFor(lookupName)
+    }
+    LaunchedEffect(state is UiState.Success) {
+        if (state !is UiState.Success) onSidebarAccentColor?.invoke(null)
     }
     DesktopPageScaffold(contentPadding) {
         when (state) {
@@ -8583,6 +8618,22 @@ private fun DesktopArtistPage(
                 )
                 DisposableEffect(artistBackground) {
                     onBackdropColor?.invoke(artistBackground)
+                    onDispose {}
+                }
+                val artistAccentPalette = rememberDesktopArtworkPaletteOrNull(
+                    if (needsArtistAccentArtworkSample(appleArt)) {
+                        appleArt?.heroUrl?.takeIf(String::isNotBlank) ?: artist.thumbnailUrl
+                    } else {
+                        null
+                    },
+                )
+                val artistSidebarAccent = resolveArtistSidebarAccentColor(
+                    appleArt = appleArt,
+                    artworkPalette = palette ?: artistAccentPalette,
+                    isDarkTheme = DesktopTheme.isDark,
+                )
+                DisposableEffect(artistSidebarAccent) {
+                    onSidebarAccentColor?.invoke(artistSidebarAccent)
                     onDispose {}
                 }
                 val artistForeground = Color.White
@@ -10380,6 +10431,7 @@ private fun DesktopCollectionPage(
     /** Throws the whole-collection download away; offered when a record exists. */
     onRemovePlaylistDownload: (() -> Unit)? = null,
     onBackdropColor: ((Color) -> Unit)? = null,
+    onSidebarAccentColor: ((Color?) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     canGoBack: Boolean = false,
     contentPadding: PaddingValues,
@@ -10545,6 +10597,18 @@ private fun DesktopCollectionPage(
     )
     DisposableEffect(pageBackdropColor, useAppleTopBar) {
         if (useAppleTopBar) onBackdropColor?.invoke(pageBackdropColor)
+        onDispose {}
+    }
+    val collectionSidebarAccent = if (useAppleTopBar) {
+        resolveCollectionSidebarAccentColor(
+            artworkPalette = collectionWashPalette,
+            isDarkTheme = DesktopTheme.isDark,
+        )
+    } else {
+        null
+    }
+    DisposableEffect(collectionSidebarAccent, useAppleTopBar) {
+        onSidebarAccentColor?.invoke(if (useAppleTopBar) collectionSidebarAccent else null)
         onDispose {}
     }
     val collectionForeground = if (useAppleTopBar) Color.White else LocalContentColor.current
@@ -10805,12 +10869,13 @@ private fun DesktopCollectionPage(
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
+                                    val playPillColors = resolveDesktopPlayPillColors(isDarkSurface = true)
                                     Row(
                                         Modifier
                                             .height(buttonSize)
                                             .widthIn(min = playPillMinWidth)
                                             .clip(CircleShape)
-                                            .background(DesktopAccent)
+                                            .background(playPillColors.container)
                                             .desktopHoverWash()
                                             .clickable { if (songs.isNotEmpty()) onPlaySongs(songs, 0) }
                                             .padding(horizontal = 14.dp),
@@ -10820,14 +10885,14 @@ private fun DesktopCollectionPage(
                                         Icon(
                                             painter = painterResource(Res.drawable.album_play_fill),
                                             contentDescription = null,
-                                            tint = DesktopOnAccent,
+                                            tint = playPillColors.content,
                                             modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             DesktopStrings["play", "Play"],
                                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
-                                            color = DesktopOnAccent,
+                                            color = playPillColors.content,
                                         )
                                     }
                                     val canSave = libraryState != null || (onAddCollectionToPlaylist != null && playableSongs.isNotEmpty())
