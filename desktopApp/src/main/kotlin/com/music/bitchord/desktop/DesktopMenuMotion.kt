@@ -75,5 +75,5 @@ internal object DesktopMenuMotion {
     const val CLOSE_FINISH_MS = 310
 
     const val CONTENT_START_SCALE = 0.86f
-    const val MENU_CORNER_RADIUS_DP = 16f
+    const val MENU_CORNER_RADIUS_DP = 12f
 }

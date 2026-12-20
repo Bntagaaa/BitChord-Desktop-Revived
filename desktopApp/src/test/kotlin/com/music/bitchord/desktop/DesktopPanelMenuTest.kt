@@ -273,6 +273,7 @@ class DesktopPanelMenuTest {
         val open = mutableStateOf(false)
         var actions = 0
         var restored = 0
+        val splitFraction = if (edge) 0.75f else 0.6f
         val oldReduce = DesktopAppearanceSettings.reduceDynamicBlur.value
         DesktopAppearanceSettings.setReduceDynamicBlur(false)
         try {
@@ -285,7 +286,7 @@ class DesktopPanelMenuTest {
                                 Box(Modifier.fillMaxSize().testTag("player")) {
                                     Canvas(Modifier.fillMaxSize()) {
                                         drawRect(Color.Red)
-                                        drawRect(Color.Blue, Offset(size.width * 0.6f, 0f), Size(size.width * 0.4f, size.height))
+                                        drawRect(Color.Blue, Offset(size.width * splitFraction, 0f), Size(size.width * (1f - splitFraction), size.height))
                                     }
                                     Box(Modifier.offset(if (edge) 540.dp else 240.dp, if (edge) 340.dp else 140.dp)
                                         .size(32.dp).testTag("anchor").clickable { open.value = true }) {
@@ -318,7 +319,7 @@ class DesktopPanelMenuTest {
             assertTrue(menu.bottom <= after.bottom && menu.right <= after.right)
 
             val pixels = compose.onNodeWithTag("menu").captureToImage().toPixelMap()
-            val split = (after.width * 0.6f - menu.left).toInt()
+            val split = (after.width * splitFraction - menu.left).toInt()
             val redSide = pixels[20, pixels.height / 2]
             val blueSide = pixels[pixels.width - 20, pixels.height / 2]
             assertTrue(redSide.red > redSide.blue + 0.1f, "Player red must contribute to the menu: $redSide")
