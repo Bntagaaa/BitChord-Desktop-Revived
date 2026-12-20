@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -201,10 +200,10 @@ internal fun DesktopAppleArtistHeader(
                     Icon(DesktopIcons.Actions.More, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 DesktopDropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(DesktopStrings["play", "Play"]) }, onClick = { menu = false; onPlay() })
-                    DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(DesktopStrings["shuffle", "Shuffle"]) }, onClick = { menu = false; onShuffle() })
+                    DesktopDropdownMenuItem(text = { Text(DesktopStrings["play", "Play"]) }, onClick = { menu = false; onPlay() })
+                    DesktopDropdownMenuItem(text = { Text(DesktopStrings["shuffle", "Shuffle"]) }, onClick = { menu = false; onShuffle() })
                     if (onToggleFavourite != null) {
-                        DropdownMenuItem(modifier = Modifier.handCursor(), text = { Text(if (favourite == true) DesktopStrings["d_remove_from_favourites", "Remove from Favourites"] else DesktopStrings["d_favourite", "Favourite"]) }, onClick = { menu = false; onToggleFavourite() })
+                        DesktopDropdownMenuItem(text = { Text(if (favourite == true) DesktopStrings["d_remove_from_favourites", "Remove from Favourites"] else DesktopStrings["d_favourite", "Favourite"]) }, onClick = { menu = false; onToggleFavourite() })
                     }
                 }
             }

@@ -127,7 +127,8 @@ internal fun DesktopAutoMixOverlay(
 @Composable
 internal fun DesktopAutoMixAmbient(song: Song, theme: PlayerTheme, modifier: Modifier, mini: Boolean = false) {
     val reduceBlur by DesktopPlayerSettings.reduceDynamicBlur.collectAsState()
-    if (reduceBlur) return
+    val powerSaving by DesktopPowerSaving.active.collectAsState()
+    if (reduceBlur || powerSaving) return
     val pair = rememberDesktopAutoMixPair(mini) ?: return
     val showingIncoming = pair.incoming.matches(song)
     if ((!showingIncoming && !pair.outgoing.matches(song)) || pair.outgoing.matches(pair.incoming.id, pair.incoming.entry)) return

@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">Alternar para visualização em grade</string>
     <string name="switch_to_list_view">Alternar para visualização em lista</string>
+    <string name="automix_stopped_karaoke">Automix: pausado enquanto o karaokê está ativado</string>
+    <string name="karaoke_start">Cantar junto: baixar a voz</string>
+    <string name="karaoke_stop">Parar de cantar</string>
+    <string name="karaoke_preparing">Preparando a voz</string>
+    <string name="karaoke_not_on_output">O karaokê não pode alterar o áudio nesta saída</string>
+    <string name="karaoke_failed">O karaokê não conseguiu ler esta música</string>
+    <string name="karaoke_stem_vocals">Vocais</string>
+    <string name="karaoke_stem_drums">Bateria</string>
+    <string name="karaoke_stem_bass">Baixo</string>
+    <string name="karaoke_stem_other">Instrumentos</string>
+    <string name="karaoke_device_too_slow">O karaokê precisa de um celular de alto desempenho. Este não é rápido o suficiente para rodá-lo sem travar.</string>
 </resources>

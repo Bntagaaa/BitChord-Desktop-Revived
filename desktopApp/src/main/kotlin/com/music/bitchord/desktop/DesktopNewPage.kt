@@ -57,6 +57,7 @@ import com.music.bitchord.ui.screens.CompactTrackRow
 import com.music.bitchord.ui.screens.appleHeadingText
 import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
+import com.music.bitchord.ui.screens.LocalDesktopPageTitleTopPadding
 import com.music.bitchord.ui.icons.BitChordIcons
 
 /**
@@ -88,7 +89,7 @@ internal fun DesktopNewPage(
             state = listState,
             modifier = Modifier.fillMaxWidth().weight(1f).desktopSmoothWheelScroll(listState),
             contentPadding = PaddingValues(
-                top = if (integratedTitleBar || linuxHeaderActive) 0.dp else 8.dp,
+                top = 0.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
         ) {
@@ -99,7 +100,7 @@ internal fun DesktopNewPage(
                         modifier = Modifier.padding(
                             start = DESKTOP_PAGE_GUTTER,
                             end = DESKTOP_PAGE_GUTTER,
-                            top = if (integratedTitleBar) 0.dp else 8.dp,
+                            top = LocalDesktopPageTitleTopPadding.current,
                             bottom = 8.dp,
                         ),
                         style = if (LocalDesktopCompactHeadings.current) {

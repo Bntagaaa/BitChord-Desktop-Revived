@@ -44,7 +44,102 @@ data class DesktopAppleArtistArt(
     val keyColor: Int?,
     val bio: String?,
     val pageUrl: String,
+    val heroAspect: Float = 1f,
+    val heroSmall: Boolean = false,
+    val heroCircular: Boolean = false,
 )
+
+internal const val HERO_BANNER_MIN_ASPECT = 1.35f
+internal const val HERO_BANNER_MIN_WIDTH = 640
+internal const val HERO_BANNER_MIN_HEIGHT = 240
+
+internal enum class ArtistHeroSource {
+    APPLE_MOTION,
+    APPLE,
+    YOUTUBE,
+    NONE,
+}
+
+internal data class HeroDimensions(
+    val width: Int,
+    val height: Int,
+)
+
+internal fun isRectangularBannerDimensions(dims: HeroDimensions?): Boolean {
+    if (dims == null || dims.width <= 0 || dims.height <= 0) return false
+    return dims.width >= HERO_BANNER_MIN_WIDTH &&
+        dims.height >= HERO_BANNER_MIN_HEIGHT &&
+        dims.width.toFloat() / dims.height.toFloat() >= HERO_BANNER_MIN_ASPECT
+}
+
+internal fun selectArtistHeroSource(
+    allowMotion: Boolean,
+    apple: DesktopAppleArtistArt?,
+    appleLoaded: HeroDimensions?,
+    youtubeUrl: String?,
+    youtubeLoaded: HeroDimensions?,
+    youtubeError: Boolean = false,
+): ArtistHeroSource {
+    val hasMotion = apple != null && (apple.wideVideoUrl != null || apple.squareVideoUrl != null)
+    if (allowMotion && hasMotion) {
+        return ArtistHeroSource.APPLE_MOTION
+    }
+
+    val appleIsNonBanner = apple != null && (apple.heroSmall || apple.heroCircular)
+    val appleIsBanner = apple != null &&
+        !appleIsNonBanner &&
+        if (appleLoaded != null) isRectangularBannerDimensions(appleLoaded) else apple.heroAspect >= HERO_BANNER_MIN_ASPECT
+
+    val hasYoutube = !youtubeUrl.isNullOrBlank() && !youtubeError
+    val youtubeIsBanner = hasYoutube && isRectangularBannerDimensions(youtubeLoaded)
+
+    if (appleIsBanner) {
+        return ArtistHeroSource.APPLE
+    }
+
+    if (apple != null && hasYoutube) {
+        if (youtubeIsBanner) return ArtistHeroSource.YOUTUBE
+        if (youtubeLoaded == null) return ArtistHeroSource.YOUTUBE
+        val appleAspect = if (appleLoaded != null && appleLoaded.height > 0) {
+            appleLoaded.width.toFloat() / appleLoaded.height.toFloat()
+        } else {
+            apple.heroAspect
+        }
+        val ytAspect = if (youtubeLoaded.height > 0) {
+            youtubeLoaded.width.toFloat() / youtubeLoaded.height.toFloat()
+        } else {
+            1f
+        }
+        val appleWidth = appleLoaded?.width ?: 0
+        val appleTooSmall = apple.heroSmall ||
+            (appleLoaded != null && (appleLoaded.width < HERO_BANNER_MIN_WIDTH || appleLoaded.height < HERO_BANNER_MIN_HEIGHT))
+        if (appleTooSmall && youtubeLoaded.width >= appleWidth) return ArtistHeroSource.YOUTUBE
+        if (ytAspect > appleAspect + 0.15f) return ArtistHeroSource.YOUTUBE
+        if (appleLoaded != null && youtubeLoaded.width > appleLoaded.width) return ArtistHeroSource.YOUTUBE
+        return ArtistHeroSource.APPLE
+    }
+
+    if (apple != null) return ArtistHeroSource.APPLE
+    if (hasYoutube) return ArtistHeroSource.YOUTUBE
+    return ArtistHeroSource.NONE
+}
+
+internal const val HERO_BANNER_ASPECT = 1165f / 604f
+
+internal fun artistHeroVerticalBias(dims: HeroDimensions?): Float {
+    val aspect = if (dims != null && dims.height > 0) dims.width.toFloat() / dims.height.toFloat() else null
+    // Matches BitChord-PC ArtistPage.tsx: objectPosition '50% 50%' for wider banners, '50% 22%' otherwise.
+    return if (aspect != null && aspect > HERO_BANNER_ASPECT + 0.05f) 0f else -0.56f
+}
+
+internal fun upgradeSquareYoutubeHero(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    if (!url.contains("googleusercontent.com") && !url.contains("ggpht.com")) return url
+    return Regex("""=w(\d+)-h\1(?=(?:-[^/=]+)*$)""").replace(url) { match ->
+        val size = match.groupValues[1].toIntOrNull() ?: 0
+        if (size in 1 until 1200) "=w1200-h1200" else match.value
+    }
+}
 
 /**
  * Finds [DesktopAppleArtistArt] from an artist's name: the iTunes search turns it into an Apple
@@ -54,8 +149,33 @@ data class DesktopAppleArtistArt(
 internal object DesktopAppleArtistArtRepository {
 
     private const val CACHE_SIZE = 96
-    private const val HERO_WIDTH = 1600
-    private const val LOGO_WIDTH = 1000
+    private const val HERO_WIDTH = 2048
+    private const val LOGO_WIDTH = 1600
+
+    private val EDITORIAL_ARTWORK_KEYS = listOf(
+        "bannerUber",
+        "storeFlowcase",
+        "artistBanner",
+        "superHeroWide",
+        "centeredFullscreenBackground",
+        "subscriptionHero",
+        "heroPlaceholder",
+        "vip",
+    )
+
+    private val WIDE_MOTION_KEYS = listOf(
+        "motionArtistFullscreen16x9",
+        "motionArtistWide16x9",
+        "motionDetailWide",
+        "motionArtistWide",
+    )
+
+    private val SQUARE_MOTION_KEYS = listOf(
+        "motionArtistSquare1x1",
+        "motionSquareVideo1x1",
+        "motionDetailSquare",
+        "motionDetailTall",
+    )
 
     private class Entry(val art: DesktopAppleArtistArt?, val time: Long = System.currentTimeMillis()) {
         fun reusable(): Boolean = art != null || System.currentTimeMillis() - time < 5 * 60 * 1000L
@@ -143,24 +263,164 @@ internal object DesktopAppleArtistArtRepository {
         return entry.art
     }
 
+    private data class ArtistRef(val pageUrl: String, val artistId: String?)
+
     private fun lookup(name: String, key: String): Entry? {
+        val storefront = DesktopAppleMusicCanvas.currentStorefront()
+        val ref = findArtistRef(name, key, storefront) ?: return Entry(null)
+        val html = canvasGet(ref.pageUrl)
+        val pageArt = html?.let { parse(it, ref.pageUrl) }
+
+        if (pageArt?.wideVideoUrl != null) {
+            return Entry(pageArt)
+        }
+
+        val artistId = ref.artistId
+            ?: Regex("""/(\d+)(?:$|\?)""").find(ref.pageUrl)?.groupValues?.getOrNull(1)
+        if (artistId != null) {
+            val catalogArt = runCatching { fetchCatalogArtistArt(artistId, storefront, ref.pageUrl) }.getOrNull()
+            if (pageArt != null && catalogArt != null) {
+                val pageNonBanner =
+                    pageArt.heroAspect < HERO_BANNER_MIN_ASPECT || pageArt.heroSmall || pageArt.heroCircular
+                val catalogHasBanner =
+                    catalogArt.heroAspect >= HERO_BANNER_MIN_ASPECT && !catalogArt.heroSmall
+                val upgradeHero = pageNonBanner && catalogHasBanner
+                return Entry(
+                    pageArt.copy(
+                        heroUrl = if (upgradeHero) catalogArt.heroUrl else pageArt.heroUrl,
+                        heroAspect = if (upgradeHero) catalogArt.heroAspect else pageArt.heroAspect,
+                        heroSmall = if (upgradeHero) false else pageArt.heroSmall,
+                        heroCircular = if (upgradeHero) false else pageArt.heroCircular,
+                        portraitUrl = if (upgradeHero) null else pageArt.portraitUrl,
+                        wideVideoUrl = pageArt.wideVideoUrl ?: catalogArt.wideVideoUrl,
+                        squareVideoUrl = pageArt.squareVideoUrl ?: catalogArt.squareVideoUrl,
+                    ),
+                )
+            }
+            if (catalogArt != null) return Entry(catalogArt)
+        }
+
+        if (html == null) return null
+        return pageArt?.let(::Entry)
+    }
+
+    private fun findArtistRef(name: String, key: String, storefront: String): ArtistRef? {
         val search = canvasGet(
             "https://itunes.apple.com/search?term=" +
                 URLEncoder.encode(name, StandardCharsets.UTF_8) +
-                "&entity=musicArtist&limit=8&country=gb",
-        ) ?: return null
-        val results = (json.parseToJsonElement(search) as? JsonObject)?.get("results") as? JsonArray
-            ?: return null
-        val page = results.asSequence()
-            .mapNotNull { it as? JsonObject }
-            .firstOrNull { it.text("artistName")?.key() == key }
-            ?.let { hit ->
-                hit.text("artistLinkUrl")?.substringBefore('?')?.takeIf { it.isNotBlank() }
-                    ?: hit.text("artistId")?.let { "https://music.apple.com/gb/artist/$it" }
+                "&entity=musicArtist&limit=8&country=$storefront",
+        )
+        if (search != null) {
+            val results = (json.parseToJsonElement(search) as? JsonObject)?.get("results") as? JsonArray
+            val hit = results?.asSequence()
+                ?.mapNotNull { it as? JsonObject }
+                ?.firstOrNull { it.text("artistName")?.key() == key }
+            if (hit != null) {
+                val id = hit.text("artistId")?.takeIf { it.isNotBlank() }
+                val link = hit.text("artistLinkUrl")?.substringBefore('?')?.takeIf { it.isNotBlank() }
+                val pageUrl = link ?: id?.let { "https://music.apple.com/$storefront/artist/$it" }
+                if (pageUrl != null) return ArtistRef(pageUrl = pageUrl, artistId = id)
             }
-            ?: return Entry(null)
-        val html = canvasGet(page) ?: return null
-        return parse(html, page)?.let(::Entry)
+        }
+
+        val token = DesktopAppleMusicCanvas.webToken() ?: return null
+        val catalogSearch = canvasGet(
+            "https://amp-api.music.apple.com/v1/catalog/$storefront/search?term=" +
+                URLEncoder.encode(name, StandardCharsets.UTF_8) +
+                "&types=artists&limit=5&l=en-US",
+            mapOf("Authorization" to "Bearer $token"),
+        ) ?: return null
+        val artists = (json.parseToJsonElement(catalogSearch) as? JsonObject)
+            ?.obj("results")
+            ?.obj("artists")
+            ?.get("data") as? JsonArray
+            ?: return null
+        val hit = artists.asSequence()
+            .mapNotNull { it as? JsonObject }
+            .firstOrNull { it.obj("attributes")?.text("name")?.key() == key }
+            ?: return null
+        val id = hit.text("id")?.takeIf { it.isNotBlank() }
+        val pageUrl = hit.obj("attributes")?.text("url")?.substringBefore('?')?.takeIf { it.isNotBlank() }
+            ?: id?.let { "https://music.apple.com/$storefront/artist/$it" }
+            ?: return null
+        return ArtistRef(pageUrl = pageUrl, artistId = id)
+    }
+
+    private fun fetchCatalogArtistArt(artistId: String, storefront: String, pageUrl: String): DesktopAppleArtistArt? {
+        val token = DesktopAppleMusicCanvas.webToken() ?: return null
+        val body = canvasGet(
+            "https://amp-api.music.apple.com/v1/catalog/$storefront/artists/$artistId?extend=editorialArtwork,editorialVideo",
+            mapOf("Authorization" to "Bearer $token"),
+        ) ?: return null
+        return parseCatalogArtist(body, pageUrl)
+    }
+
+    internal fun parseCatalogArtist(rawJson: String, pageUrl: String): DesktopAppleArtistArt? {
+        val root = json.parseToJsonElement(rawJson) as? JsonObject ?: return null
+        val record = (root["data"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        val attributes = record.obj("attributes") ?: return null
+        val editorial = attributes.obj("editorialArtwork")
+        var hero: JsonObject? = null
+        if (editorial != null) {
+            for (artKey in EDITORIAL_ARTWORK_KEYS) {
+                val candidate = editorial.obj(artKey)
+                val w = candidate?.int("width") ?: 0
+                val h = candidate?.int("height") ?: 0
+                if (w > 0 && h > 0) {
+                    hero = candidate
+                    break
+                }
+            }
+        }
+        hero = hero ?: attributes.obj("artwork") ?: return null
+
+        val heroW = hero.int("width") ?: 0
+        val heroH = hero.int("height") ?: 0
+        if (heroW <= 0 || heroH <= 0) return null
+
+        val editorialVideo = attributes.obj("editorialVideo")
+        val wideClip = editorialVideo?.let { ev ->
+            WIDE_MOTION_KEYS.firstNotNullOfOrNull { ev.obj(it) }
+        }
+        val squareClip = editorialVideo?.let { ev ->
+            SQUARE_MOTION_KEYS.firstNotNullOfOrNull { ev.obj(it) }
+        }
+        val wideVideo = wideClip?.let { clip ->
+            clip.text("video") ?: clip.text("videoUrl") ?: clip.text("hlsUrl") ?: clip.text("url")
+        }?.takeIf { it.startsWith("http") }
+        val squareVideo = squareClip?.let { clip ->
+            clip.text("video") ?: clip.text("videoUrl") ?: clip.text("hlsUrl") ?: clip.text("url")
+        }?.takeIf { it.startsWith("http") }
+
+        val previewFrame = wideClip?.obj("previewFrame") ?: squareClip?.obj("previewFrame")
+        val colourSource = previewFrame ?: hero
+        val heroUrl = hero.image(HERO_WIDTH, "jpg") ?: return null
+        val crop = hero.text("crop")?.lowercase(Locale.ROOT).orEmpty()
+        val heroSmall = heroW < HERO_BANNER_MIN_WIDTH || heroH < HERO_BANNER_MIN_HEIGHT
+        val heroCircular = crop in setOf("sr", "circle", "cc")
+        val background = colourSource.text("bgColor")?.toArgb()
+            ?: hero.text("bgColor")?.toArgb()
+            ?: 0xFF1F1F1F.toInt()
+        val accent = colourSource.text("textColor1")?.toArgb()
+            ?: hero.text("textColor1")?.toArgb()
+            ?: 0xFFFFFFFF.toInt()
+
+        return DesktopAppleArtistArt(
+            heroUrl = heroUrl,
+            portraitUrl = null,
+            wideVideoUrl = wideVideo,
+            squareVideoUrl = squareVideo,
+            logoUrl = null,
+            logoAspect = 3f,
+            background = background,
+            accent = accent,
+            keyColor = null,
+            bio = attributes.text("artistBio")?.takeIf { it.isNotBlank() },
+            pageUrl = pageUrl,
+            heroAspect = heroW.toFloat() / heroH.toFloat(),
+            heroSmall = heroSmall,
+            heroCircular = heroCircular,
+        )
     }
 
     private fun parse(html: String, pageUrl: String): DesktopAppleArtistArt? {
@@ -190,6 +450,13 @@ internal object DesktopAppleArtistArtRepository {
             ?: still
             ?: squareClip?.obj("previewFrame")
             ?: return null
+        val heroW = heroSource.int("width") ?: 0
+        val heroH = heroSource.int("height") ?: 0
+        val heroAspect = if (heroW > 0 && heroH > 0) heroW.toFloat() / heroH.toFloat() else 1f
+        val heroCrop = heroSource.text("crop")?.lowercase(Locale.ROOT).orEmpty()
+        val heroSmall = heroW in 1 until HERO_BANNER_MIN_WIDTH || heroH in 1 until HERO_BANNER_MIN_HEIGHT
+        val heroCircular = heroCrop in setOf("sr", "circle", "cc")
+
         val portraitUrl = portrait?.takeIf { wideVideo == null && squareVideo == null && wideStill == null }?.image(380, "jpg")
         val heroUrl = heroSource.image(if (portraitUrl != null) 600 else HERO_WIDTH, "jpg") ?: return null
 
@@ -212,6 +479,9 @@ internal object DesktopAppleArtistArtRepository {
             keyColor = header.text("keyColor")?.toArgb(),
             bio = header.text("bio")?.takeIf { it.isNotBlank() },
             pageUrl = pageUrl,
+            heroAspect = heroAspect,
+            heroSmall = heroSmall,
+            heroCircular = heroCircular,
         )
     }
 

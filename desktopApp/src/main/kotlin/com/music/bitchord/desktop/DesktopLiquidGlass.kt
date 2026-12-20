@@ -59,6 +59,7 @@ internal fun Modifier.desktopLiquidGlass(
     fallbackColor: Color = DesktopBarGlass,
     frostedFallbackAlpha: Float = 0.55f,
     frostedBlurRadiusDp: Float = 30f,
+    frostedBackdropBlur: Boolean = false,
     backdropScrim: Color = Color.Transparent,
     highlight: (() -> Highlight?)? = {
         val isDark = DesktopTheme.isDark
@@ -87,6 +88,24 @@ internal fun Modifier.desktopLiquidGlass(
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val backdrop = LocalDesktopBackdrop.current
     if (!liquidGlassEnabled || backdrop == null || !isRuntimeShaderSupported()) {
+        if (frostedBackdropBlur && backdrop != null) {
+            val density = LocalDensity.current
+            val frostedBlurPx = with(density) { frostedBlurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
+            return this.drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    colorControls(saturation = 1.2f)
+                    blur(frostedBlurPx)
+                },
+                highlight = null,
+                shadow = shadow,
+                onDrawSurface = {
+                    drawRect(color = fallbackColor.copy(alpha = frostedFallbackAlpha), size = size)
+                },
+                backdropScale = LIQUID_RESOLUTION_SCALE,
+            )
+        }
         return this
             .clip(shape)
             .desktopFrosted(
@@ -146,17 +165,19 @@ internal fun Modifier.desktopLiquidGlass(
 internal fun Modifier.desktopMicaEdgeGlow(
     area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
     blurRadiusDp: Float = 140f,
-    saturation: Float = 1.95f,
+    saturation: Float = 1.12f,
+    contrast: Float = 0.80f,
+    brightness: Float = if (DesktopTheme.isDark) -0.03f else 0f,
 ): Modifier {
     if (!DesktopAppearanceSettings.blurEnabled(area)) return this
 
-    // The glow follows the Liquid Glass toggle, but the backdrop node stays attached while it is
-    // off (it just records nothing). Detaching/re-attaching the node on every toggle left it
-    // without layout coordinates, so the glow never came back after turning Liquid Glass on again.
+    // The glow follows Liquid Glass + Sidebar Glow toggles, while the backdrop node stays attached
+    // when off so it never loses layout coordinates across toggles.
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
-    val liquidGlassState = rememberUpdatedState(liquidGlassEnabled)
+    val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
+    val glowActiveState = rememberUpdatedState(liquidGlassEnabled && sidebarGlowEnabled)
     val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
-        { drawBackdrop -> if (liquidGlassState.value) drawBackdrop() }
+        { drawBackdrop -> if (glowActiveState.value) drawBackdrop() }
     }
     val backdrop = LocalDesktopBackdrop.current
     val density = LocalDensity.current
@@ -168,7 +189,11 @@ internal fun Modifier.desktopMicaEdgeGlow(
         backdrop = backdrop,
         shape = { RectangleShape },
         effects = {
-            colorControls(saturation = saturation)
+            colorControls(
+                brightness = brightness,
+                contrast = contrast,
+                saturation = saturation,
+            )
             blur(blurPx)
             runtimeShaderEffect("MicaEdgeGlow", MicaEdgeGlowShaderString, "content") {
                 setFloatUniform("size", size.width, size.height)

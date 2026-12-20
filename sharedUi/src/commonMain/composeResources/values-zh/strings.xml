@@ -201,4 +201,15 @@
 
     <string name="switch_to_grid_view">切换到网格视图</string>
     <string name="switch_to_list_view">切换到列表视图</string>
+    <string name="automix_stopped_karaoke">Automix：卡拉 OK 开启时暂停</string>
+    <string name="karaoke_start">跟唱：调低人声</string>
+    <string name="karaoke_stop">停止跟唱</string>
+    <string name="karaoke_preparing">正在准备人声</string>
+    <string name="karaoke_not_on_output">卡拉 OK 无法更改此输出的音频</string>
+    <string name="karaoke_failed">卡拉 OK 无法读取这首歌</string>
+    <string name="karaoke_stem_vocals">人声</string>
+    <string name="karaoke_stem_drums">鼓</string>
+    <string name="karaoke_stem_bass">贝斯</string>
+    <string name="karaoke_stem_other">乐器</string>
+    <string name="karaoke_device_too_slow">卡拉 OK 需要高性能手机。这台手机速度不够，无法流畅运行。</string>
 </resources>

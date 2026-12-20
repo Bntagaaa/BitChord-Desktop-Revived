@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -130,22 +131,22 @@ internal fun DesktopAccountSelector(
                 onClick = onDismiss,
             ),
         )
-        val shape = RoundedCornerShape(16.dp)
+        val shape = RoundedCornerShape(12.dp)
         Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .padding(start = 24.dp, bottom = 64.dp)
-                .widthIn(max = 292.dp)
+                .widthIn(max = 248.dp)
                 .fillMaxWidth()
                 .desktopMenuGlass(shape),
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 5.dp),
+                Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = 9.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     heading,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, lineHeight = 16.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = DesktopForeground,
                     maxLines = 1,
@@ -205,7 +206,7 @@ internal fun DesktopAccountSelector(
                 }
                 item {
                     androidx.compose.material3.HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                         thickness = 0.5.dp,
                         color = DesktopCardEdge,
                     )
@@ -227,7 +228,7 @@ internal fun DesktopAccountSelector(
                         onOpenSettings()
                     }
                 }
-                item { Spacer(Modifier.height(6.dp)) }
+                item { Spacer(Modifier.height(4.dp)) }
             }
         }
     }
@@ -244,18 +245,18 @@ private fun DesktopProfileRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .padding(horizontal = 5.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(if (selected && !managing) DesktopForeground.copy(alpha = 0.075f) else Color.Transparent)
             .clickable(onClick = if (managing) onRemove else onClick)
-            .heightIn(min = 50.dp)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .heightIn(min = 38.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (profile.avatar != null) {
             DesktopArtwork(
                 profile.avatar,
-                Modifier.size(32.dp).clip(CircleShape),
+                Modifier.size(28.dp).clip(CircleShape),
                 contentScale = ContentScale.Crop,
                 px = 128,
             )
@@ -264,21 +265,21 @@ private fun DesktopProfileRow(
                 DesktopIcons.Settings.Account,
                 null,
                 tint = DesktopSecondary,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(28.dp),
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 profile.name,
                 color = DesktopForeground,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 profile.handle.ifBlank { if (profile.isBrandAccount) "Brand account" else "Personal" },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 13.sp),
                 color = DesktopSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -294,7 +295,7 @@ private fun DesktopProfileRow(
                 BitChordIcons.Check,
                 DesktopStrings["selected", "Selected"],
                 tint = DesktopForeground.copy(alpha = 0.92f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
     }
@@ -309,18 +310,19 @@ private fun DesktopSelectorAction(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .padding(horizontal = 5.dp)
+            .heightIn(min = 30.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = DesktopForeground.copy(alpha = 0.88f), modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(12.dp))
+        Icon(icon, null, tint = DesktopForeground.copy(alpha = 0.88f), modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(9.dp))
         Text(
             label,
             color = DesktopForeground,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
         )
     }
 }
