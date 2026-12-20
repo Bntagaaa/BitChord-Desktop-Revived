@@ -549,6 +549,13 @@ internal fun DesktopSettingsScreen(
                 DesktopTheme::updatePitchBlack,
             )
         }
+        toggle(
+            "Use system accent color",
+            "Match switches, buttons, and navigation highlights to your system accent color",
+            DesktopTheme.useSystemAccent,
+            DesktopTheme::updateUseSystemAccent,
+            icon = DesktopIcons.Settings.Appearance,
+        )
         choice(
             FONT.title,
             fontLabel(DesktopFontSettings.mode),
