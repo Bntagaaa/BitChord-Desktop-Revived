@@ -8565,7 +8565,14 @@ private fun DesktopArtistPage(
                 val name = artistName
 
                 val palette = rememberDesktopArtworkPalette(if (appleArt?.background != null) null else artist.thumbnailUrl)
-                val artistBackground = appleArtistWash(appleArt?.background ?: palette.primary.toArgb())
+                val targetArtistBackground = appleArtistWash(appleArt?.background ?: palette.primary.toArgb())
+                val artistBackground by animateColorAsState(
+                    targetValue = targetArtistBackground,
+                    animationSpec = tween(
+                        durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 300,
+                    ),
+                    label = "artist-backdrop-wash",
+                )
                 DisposableEffect(artistBackground) {
                     onBackdropColor?.invoke(artistBackground)
                     onDispose {}
@@ -10513,13 +10520,44 @@ private fun DesktopCollectionPage(
         )
     }
     val useAppleTopBar = isAlbum || isPlaylist
-    val pageBackdropColor = DesktopBackground
+    val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
+    val collectionWashPalette = rememberDesktopArtworkPalette(if (useAppleTopBar) coverUrl else null)
+    val targetBackdropColor = if (useAppleTopBar) {
+        appleArtistWash(collectionWashPalette.primary.toArgb())
+    } else {
+        DesktopBackground
+    }
+    val pageBackdropColor by animateColorAsState(
+        targetValue = targetBackdropColor,
+        animationSpec = tween(
+            durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 300,
+        ),
+        label = "collection-backdrop-wash",
+    )
+    val collectionForeground = if (useAppleTopBar) Color.White else LocalContentColor.current
+    val collectionSecondary = Color.White.copy(alpha = 0.72f)
+    val collectionScheme = if (useAppleTopBar) {
+        MaterialTheme.colorScheme.copy(
+            background = pageBackdropColor,
+            surface = pageBackdropColor,
+            surfaceVariant = pageBackdropColor.copy(alpha = 0.94f),
+            onBackground = collectionForeground,
+            onSurface = collectionForeground,
+            onSurfaceVariant = collectionSecondary,
+            outline = collectionForeground.copy(alpha = 0.18f),
+            outlineVariant = collectionForeground.copy(alpha = 0.10f),
+        )
+    } else {
+        MaterialTheme.colorScheme
+    }
     val albumBackdrop = rememberLayerBackdrop {
         drawRect(pageBackdropColor)
         drawContent()
     }
     DesktopPageScaffold(contentPadding) {
-        Box(Modifier.fillMaxSize()) {
+        MaterialTheme(colorScheme = collectionScheme) {
+        CompositionLocalProvider(LocalContentColor provides collectionForeground) {
+        Box(Modifier.fillMaxSize().background(pageBackdropColor)) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -10589,41 +10627,47 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
-                    val coverPalette = rememberArtworkColors(coverUrl)
+                    val coverPalette = rememberArtworkColors(if (useAppleTopBar) null else coverUrl)
                     val glowColor = coverPalette.colors.firstOrNull() ?: DesktopAccent
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
-                            // Soft color-matched radial aura kept slightly narrower than the 32.dp
-                            // page gutter on the left/top so it fades cleanly before the sidebar.
-                            Box(
-                                Modifier
-                                    .requiredSize(artworkSize + 56.dp)
-                                    .offset(y = 8.dp)
-                                    .background(
-                                        Brush.radialGradient(
-                                            0.0f to glowColor.copy(alpha = 0.28f),
-                                            0.62f to glowColor.copy(alpha = 0.10f),
-                                            1.0f to Color.Transparent,
+                            if (!useAppleTopBar) {
+                                // Soft color-matched radial aura kept slightly narrower than the 32.dp
+                                // page gutter on the left/top so it fades cleanly before the sidebar.
+                                Box(
+                                    Modifier
+                                        .requiredSize(artworkSize + 56.dp)
+                                        .offset(y = 8.dp)
+                                        .background(
+                                            Brush.radialGradient(
+                                                0.0f to glowColor.copy(alpha = 0.28f),
+                                                0.62f to glowColor.copy(alpha = 0.10f),
+                                                1.0f to Color.Transparent,
+                                            ),
                                         ),
-                                    ),
-                            )
-                            // Blurred artwork bleed: 0.95x recessed source shifted downward inside a
-                            // generous transparent canvas gives Apple Music's soft side/top fade and
-                            // richer downward spill without touching layer or gutter bounds.
-                            Box(
-                                Modifier
-                                    .requiredSize(artworkSize + 128.dp)
-                                    .offset(y = 10.dp)
-                                    .blur(24.dp, BlurredEdgeTreatment.Unbounded)
-                                    .graphicsLayer { alpha = 0.44f },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DesktopArtwork(
-                                    coverUrl,
-                                    Modifier.size(artworkSize * 0.95f),
                                 )
+                                // Blurred artwork bleed: 0.95x recessed source shifted downward inside a
+                                // generous transparent canvas gives Apple Music's soft side/top fade and
+                                // richer downward spill without touching layer or gutter bounds.
+                                Box(
+                                    Modifier
+                                        .requiredSize(artworkSize + 128.dp)
+                                        .offset(y = 10.dp)
+                                        .blur(24.dp, BlurredEdgeTreatment.Unbounded)
+                                        .graphicsLayer { alpha = 0.44f },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    DesktopArtwork(
+                                        coverUrl,
+                                        Modifier.size(artworkSize * 0.95f),
+                                    )
+                                }
+                            }
+                            val shadowColor = if (useAppleTopBar) {
+                                Color.Black.copy(alpha = 0.45f)
+                            } else {
+                                glowColor.copy(alpha = 0.45f)
                             }
                             Box(
                                 Modifier
@@ -10632,8 +10676,8 @@ private fun DesktopCollectionPage(
                                         elevation = 20.dp,
                                         shape = artworkShape,
                                         clip = false,
-                                        ambientColor = glowColor.copy(alpha = 0.45f),
-                                        spotColor = glowColor.copy(alpha = 0.45f),
+                                        ambientColor = shadowColor,
+                                        spotColor = shadowColor,
                                     )
                                     .clip(artworkShape),
                             ) {
@@ -11061,6 +11105,8 @@ private fun DesktopCollectionPage(
                     )
                 }
             }
+        }
+        }
         }
     }
 }
