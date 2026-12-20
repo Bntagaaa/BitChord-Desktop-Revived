@@ -8,6 +8,8 @@ object DesktopExternalLinks {
     fun copy(text: String): Result<Unit> = runCatching {
         java.awt.Toolkit.getDefaultToolkit().systemClipboard
             .setContents(java.awt.datatransfer.StringSelection(text), null)
+    }.onSuccess {
+        DesktopToast.show("Link copied to clipboard")
     }
 
     fun open(uri: String): Result<Unit> = runCatching {

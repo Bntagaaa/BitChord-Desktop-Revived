@@ -5570,6 +5570,7 @@ internal fun BitChordDesktopApp(
                                 exitProcess(0)
                             }
                         }
+                    DesktopToastHost()
                     }
                 },
             ) { contentPadding ->
