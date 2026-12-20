@@ -31,6 +31,26 @@ fun rememberDesktopArtworkPalette(
     return palette
 }
 
+/**
+ * Same as [rememberDesktopArtworkPalette], but stays `null` until the image actually loads
+ * instead of flashing [DesktopArtworkPalette.Default] (`#FF375F`) first.
+ */
+@Composable
+fun rememberDesktopArtworkPaletteOrNull(
+    url: String?,
+    bitmapOverride: ImageBitmap? = null,
+): DesktopArtworkPalette? {
+    val palette by produceState<DesktopArtworkPalette?>(null, key1 = url, key2 = bitmapOverride) {
+        value = null
+        if (url == null && bitmapOverride == null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val bitmap = bitmapOverride ?: DesktopArtworkCache.load(url) ?: return@withContext null
+            if (bitmap.width == 0 || bitmap.height == 0) null else DesktopArtworkPalette.fromBitmap(bitmap)
+        }
+    }
+    return palette
+}
+
 internal fun DesktopArtworkPalette.Companion.fromBitmap(bitmap: ImageBitmap?): DesktopArtworkPalette {
     if (bitmap == null || bitmap.width == 0 || bitmap.height == 0) return DesktopArtworkPalette.Default
     val pixels = IntArray(bitmap.width * bitmap.height)
