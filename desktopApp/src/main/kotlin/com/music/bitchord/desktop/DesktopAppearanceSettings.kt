@@ -106,6 +106,7 @@ internal object DesktopAppearanceSettings {
     // Mica-style navigation is lightweight wallpaper tinting, independent of blur.
     private val _micaSidebar = flag(KEY_MICA_SIDEBAR, DesktopSidebarMica.isSupported)
     private val _hideVolumeBar = flag(KEY_HIDE_VOLUME_BAR, false)
+    private val _useSystemTitleBar = flag(KEY_USE_SYSTEM_TITLE_BAR, false)
     // New floating bottom player is the default. The original top player is opt-in.
     private val _enableOldTopMusicPlayerStyle = flag(KEY_ENABLE_OLD_TOP_MUSIC_PLAYER_STYLE, false)
     // v1.8 Explore cards remain the default; the classic v1.7 sleeve can be opted into.
@@ -144,6 +145,9 @@ internal object DesktopAppearanceSettings {
     /** Removes the volume slider from the main player. */
     val hideVolumeBar: StateFlow<Boolean> = _hideVolumeBar
 
+    /** Uses the OS system title bar instead of the integrated window controls. */
+    val useSystemTitleBar: StateFlow<Boolean> = _useSystemTitleBar
+
     /** Restores the original desktop top player instead of the floating bottom dock. */
     val enableOldTopMusicPlayerStyle: StateFlow<Boolean> = _enableOldTopMusicPlayerStyle
 
@@ -173,6 +177,8 @@ internal object DesktopAppearanceSettings {
 
     fun setHideVolumeBar(value: Boolean) = write(KEY_HIDE_VOLUME_BAR, value, _hideVolumeBar)
 
+    fun setUseSystemTitleBar(value: Boolean) = write(KEY_USE_SYSTEM_TITLE_BAR, value, _useSystemTitleBar)
+
     fun setEnableOldTopMusicPlayerStyle(value: Boolean) =
         write(KEY_ENABLE_OLD_TOP_MUSIC_PLAYER_STYLE, value, _enableOldTopMusicPlayerStyle)
 
@@ -192,6 +198,7 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
+    internal const val KEY_USE_SYSTEM_TITLE_BAR = "use_system_title_bar"
     internal const val KEY_ENABLE_OLD_TOP_MUSIC_PLAYER_STYLE = "enable_old_top_music_player_style"
     internal const val KEY_USE_OLD_EXPLORE_CARDS = "use_old_explore_cards"
 }

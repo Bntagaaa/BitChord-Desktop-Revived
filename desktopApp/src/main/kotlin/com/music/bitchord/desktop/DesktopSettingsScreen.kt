@@ -719,6 +719,13 @@ internal fun DesktopSettingsScreen(
     }
 
     sections.section(WINDOW_SYSTEM) {
+        val useSystemTitleBar by DesktopAppearanceSettings.useSystemTitleBar.collectAsState()
+        toggle(
+            "Use system title bar",
+            "Use the operating system's standard title bar instead of the integrated window controls",
+            useSystemTitleBar,
+            DesktopAppearanceSettings::setUseSystemTitleBar,
+        )
         if (DesktopSidebarMica.isSupported) {
             val micaSidebar by DesktopAppearanceSettings.micaSidebar.collectAsState()
             toggle(
