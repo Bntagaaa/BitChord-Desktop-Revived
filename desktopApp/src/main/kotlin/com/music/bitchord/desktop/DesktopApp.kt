@@ -4667,6 +4667,7 @@ internal fun BitChordDesktopApp(
                         destination = destination,
                         settingsOpen = overlays.settingsPage != null,
                         accountPlaylists = sidebarAccountPlaylists,
+                        playlistsLoading = libraryState is UiState.Loading,
                         localPlaylists = playlists,
                         spotifyPlaylists = spotifyPlaylists,
                         spotifyConnected = spotifyCanvasCookie.isNotBlank(),
@@ -4710,6 +4711,15 @@ internal fun BitChordDesktopApp(
                         onConnectSpotify = {
                             dismissDrawer()
                             overlays.settingsPage = DesktopSettingsPage.SPOTIFY_CANVAS
+                        },
+                        onReloadPlaylists = {
+                            if (libraryState !is UiState.Loading) reloadLibrary()
+                        },
+                        onReloadSpotifyPlaylists = {
+                            if (!spotifyLoading) {
+                                DesktopSpotifyLibraryAuth.invalidate()
+                                spotifyReloads++
+                            }
                         },
                     )
                 },
@@ -6910,6 +6920,7 @@ private fun DesktopSidebar(
     destination: DesktopDestination,
     settingsOpen: Boolean,
     accountPlaylists: List<ShelfItem>,
+    playlistsLoading: Boolean,
     localPlaylists: List<DesktopPlaylist>,
     spotifyPlaylists: List<SpotifyPlaylist>,
     spotifyConnected: Boolean,
@@ -6924,6 +6935,8 @@ private fun DesktopSidebar(
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
     onOpenSpotifyPlaylist: (SpotifyPlaylist) -> Unit,
     onConnectSpotify: () -> Unit,
+    onReloadPlaylists: () -> Unit,
+    onReloadSpotifyPlaylists: () -> Unit,
 ) {
     val width by animateDpAsState(
         targetValue = if (collapsed) 72.dp else 200.dp,
@@ -7238,6 +7251,8 @@ private fun DesktopSidebar(
                         title = "Playlists",
                         expanded = playlistsExpanded,
                         onClick = { playlistsExpanded = !playlistsExpanded },
+                        onReload = onReloadPlaylists,
+                        reloading = playlistsLoading,
                     )
                 }
                 if (playlistsExpanded) {
@@ -7288,6 +7303,8 @@ private fun DesktopSidebar(
                         title = "Spotify Playlists",
                         expanded = spotifyPlaylistsExpanded,
                         onClick = { spotifyPlaylistsExpanded = !spotifyPlaylistsExpanded },
+                        onReload = if (spotifyConnected) onReloadSpotifyPlaylists else null,
+                        reloading = spotifyLoading,
                     )
                 }
                 if (spotifyPlaylistsExpanded) {
@@ -7387,20 +7404,29 @@ private fun DesktopSidebarSectionHeader(
     title: String,
     expanded: Boolean,
     onClick: () -> Unit,
+    onReload: (() -> Unit)? = null,
+    reloading: Boolean = false,
 ) {
+    val hoverInteraction = remember { MutableInteractionSource() }
+    val hovered by hoverInteraction.collectIsHoveredAsState()
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
         animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 150),
         label = "sidebar-section-chevron",
     )
+    val reloadAlpha by animateFloatAsState(
+        targetValue = if (hovered && onReload != null) 1f else 0f,
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 120),
+        label = "sidebar-section-reload-alpha",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(7.dp))
+            .hoverable(hoverInteraction)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = title,
@@ -7408,7 +7434,54 @@ private fun DesktopSidebarSectionHeader(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            modifier = Modifier.weight(1f),
         )
+        if (onReload != null) {
+            val iconInteraction = remember { MutableInteractionSource() }
+            val iconHovered by iconInteraction.collectIsHoveredAsState()
+            val tint = DesktopSecondary.copy(alpha = if (iconHovered && !reloading) 0.95f else 0.6f)
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { alpha = reloadAlpha }
+                    .clip(RoundedCornerShape(4.dp))
+                    .hoverable(iconInteraction)
+                    .then(
+                        if (hovered) {
+                            Modifier.clickable(
+                                enabled = !reloading,
+                                onClick = onReload,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                val spinAngle = if (reloading && !DesktopAppearanceSettings.reduceAnimation.value) {
+                    val transition = rememberInfiniteTransition(label = "sidebar-section-reload-spin")
+                    transition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 750, easing = LinearEasing),
+                        ),
+                        label = "sidebar-section-reload-angle",
+                    ).value
+                } else {
+                    0f
+                }
+                Icon(
+                    imageVector = DesktopIcons.Actions.Refresh,
+                    contentDescription = "Reload $title",
+                    tint = tint,
+                    modifier = Modifier
+                        .size(12.dp)
+                        .graphicsLayer { rotationZ = spinAngle },
+                )
+            }
+            Spacer(Modifier.width(2.dp))
+        }
         Icon(
             imageVector = DesktopIcons.Navigation.ChevronRight,
             contentDescription = if (expanded) "Collapse $title" else "Expand $title",
