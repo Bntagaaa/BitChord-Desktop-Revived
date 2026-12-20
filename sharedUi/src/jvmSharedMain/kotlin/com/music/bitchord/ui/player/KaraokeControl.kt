@@ -188,7 +188,7 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
                 if (preparing) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), color = tint, strokeWidth = 1.7.dp)
                 } else {
-                    Icon(SfStyleIcons.KaraokeMic, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+                    Icon(SfStyleIcons.KaraokeMicExternalOn, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
                 }
             }
             // Laid out in-tree above the mic rather than in a Popup: a Popup creates a
