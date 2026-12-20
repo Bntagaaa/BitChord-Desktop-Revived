@@ -8566,8 +8566,13 @@ private fun DesktopArtistPage(
                 val artist = state.data
                 val name = artistName
 
-                val palette = rememberDesktopArtworkPalette(if (appleArt?.background != null) null else artist.thumbnailUrl)
-                val targetArtistBackground = appleArtistWash(appleArt?.background ?: palette.primary.toArgb())
+                val palette = rememberDesktopArtworkPaletteOrNull(if (appleArt?.background != null) null else artist.thumbnailUrl)
+                val artistTintArgb = appleArt?.background ?: palette?.primary?.toArgb()
+                val targetArtistBackground = if (artistTintArgb != null) {
+                    appleArtistWash(artistTintArgb)
+                } else {
+                    DesktopBackground
+                }
                 val artistBackground by animateColorAsState(
                     targetValue = targetArtistBackground,
                     animationSpec = tween(
@@ -10524,8 +10529,8 @@ private fun DesktopCollectionPage(
     }
     val useAppleTopBar = isAlbum || isPlaylist
     val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
-    val collectionWashPalette = rememberDesktopArtworkPalette(if (useAppleTopBar) coverUrl else null)
-    val targetBackdropColor = if (useAppleTopBar) {
+    val collectionWashPalette = rememberDesktopArtworkPaletteOrNull(if (useAppleTopBar) coverUrl else null)
+    val targetBackdropColor = if (useAppleTopBar && collectionWashPalette != null) {
         appleArtistWash(collectionWashPalette.primary.toArgb())
     } else {
         DesktopBackground
