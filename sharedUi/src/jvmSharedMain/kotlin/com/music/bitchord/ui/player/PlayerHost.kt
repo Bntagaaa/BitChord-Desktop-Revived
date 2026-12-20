@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.IntSize
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.listentogether.PartyMember
@@ -41,6 +42,26 @@ interface PlayerHost {
 
     /** Enable the current mobile player's white/additive text treatment on desktop only. */
     val mobileTextChrome: Boolean get() = false
+
+    /** Enable Apple Music-style Liquid Glass pills in the desktop fullscreen centered player. */
+    val appleLiquidGlassPlayerChrome: Boolean get() = false
+
+    /** Live reactive check for Apple Music-style Liquid Glass pills in the fullscreen player. */
+    @Composable
+    fun appleLiquidGlassPlayerChromeEnabled(): Boolean = appleLiquidGlassPlayerChrome
+
+    /**
+     * Records the player layer (artwork, gradient, video, scrolled panes) behind floating
+     * liquid glass pills so buttons refract live pixels with zero recursion.
+     */
+    @Composable
+    fun ProvidePlayerGlassBackdrop(
+        content: @Composable (captureModifier: Modifier) -> Unit,
+    ) = content(Modifier)
+
+    /** Applies the host's Liquid Glass material matching the playlist/album top bar. */
+    @Composable
+    fun playerLiquidGlassModifier(shape: Shape): Modifier = Modifier.playerGlassCircle()
 
     /** Use a desktop rather than phone label for the local/default audio route. */
     val desktopOutputLabels: Boolean get() = false

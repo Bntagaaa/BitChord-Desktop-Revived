@@ -2294,6 +2294,7 @@ fun NowPlayingScreen(
                         onClear = onClearQueue,
                         isPlaying = isPlaying.takeIf { LocalDesktopCompactHeadings.current },
                         onDragActiveChange = onQueueDragActiveChange,
+                        showFourButtonControls = selectedPlayerLayout == PlayerLayout.CLASSIC,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -2395,6 +2396,8 @@ fun NowPlayingScreen(
                             },
                             volume = landscapeVolume,
                             volumeLevel = { volume.level.value },
+                            onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
+                            onVolumeChangeFinished = onVolumeChangeFinished,
                             lyricsPane = landscapeLyricsPane,
                             queuePane = landscapeQueuePane,
                         )
@@ -2445,6 +2448,8 @@ fun NowPlayingScreen(
                             },
                             volume = landscapeVolume,
                             volumeLevel = { volume.level.value },
+                            onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
+                            onVolumeChangeFinished = onVolumeChangeFinished,
                             lyricsPane = landscapeLyricsPane,
                             queuePane = landscapeQueuePane,
                         )

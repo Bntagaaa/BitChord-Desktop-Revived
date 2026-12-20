@@ -112,6 +112,7 @@ internal object DesktopAppearanceSettings {
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
     private val _liquidGlass = MutableStateFlow(resolveInitialLiquidGlass(DesktopPersistence()))
     private val _sidebarGlow = flag(KEY_SIDEBAR_GLOW, true)
+    private val _useOldFullscreenControls = flag(KEY_USE_OLD_FULLSCREEN_CONTROLS, false)
     private val _blurPreferences = DesktopBlurArea.entries.associateWith { flag(it.preferenceKey, true) }
     private val _performanceProfile = MutableStateFlow(
         runCatching {
@@ -147,6 +148,9 @@ internal object DesktopAppearanceSettings {
 
     /** Enables subtle ambient color bleed along the sidebar. */
     val sidebarGlow: StateFlow<Boolean> = _sidebarGlow
+
+    /** Restores the previous corner button layout in the fullscreen player. */
+    val useOldFullscreenControls: StateFlow<Boolean> = _useOldFullscreenControls
 
     /** Performance profile for graphics rendering. */
     val performanceProfile: StateFlow<DesktopPerformanceProfile> = _performanceProfile
@@ -211,6 +215,9 @@ internal object DesktopAppearanceSettings {
 
     fun setSidebarGlow(value: Boolean) = write(KEY_SIDEBAR_GLOW, value, _sidebarGlow)
 
+    fun setUseOldFullscreenControls(value: Boolean) =
+        write(KEY_USE_OLD_FULLSCREEN_CONTROLS, value, _useOldFullscreenControls)
+
     fun setPerformanceProfile(profile: DesktopPerformanceProfile) {
         DesktopPersistence().saveString(KEY_PERFORMANCE_PROFILE, profile.name)
         _performanceProfile.value = profile
@@ -250,6 +257,7 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_LIQUID_GLASS = "liquid_glass"
     internal const val KEY_LIQUID_GLASS_MIGRATED_1_10_5 = "liquid_glass_migrated_1_10_5"
     internal const val KEY_SIDEBAR_GLOW = "sidebar_glow"
+    internal const val KEY_USE_OLD_FULLSCREEN_CONTROLS = "use_old_fullscreen_controls"
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"

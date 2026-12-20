@@ -737,6 +737,13 @@ internal fun DesktopSettingsScreen(
             oldTopPlayerEnabled,
             DesktopAppearanceSettings::setEnableOldTopMusicPlayerStyle,
         )
+        val useOldFullscreenControls by DesktopAppearanceSettings.useOldFullscreenControls.collectAsState()
+        toggle(
+            "Use old fullscreen player controls",
+            "Switch back to the previous corner button layout in the fullscreen player",
+            useOldFullscreenControls,
+            DesktopAppearanceSettings::setUseOldFullscreenControls,
+        )
     }
 
     sections.section(PERFORMANCE) {

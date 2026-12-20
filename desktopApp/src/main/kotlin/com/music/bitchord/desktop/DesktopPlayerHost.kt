@@ -1,11 +1,16 @@
 package com.music.bitchord.desktop
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
+import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -60,8 +65,35 @@ internal object DesktopPlayerHost : PlayerHost {
 
     override val settings: DesktopPlayerSettings = DesktopPlayerSettings
     override val mobileTextChrome: Boolean = true
+    override val appleLiquidGlassPlayerChrome: Boolean = true
+
+    @Composable
+    override fun appleLiquidGlassPlayerChromeEnabled(): Boolean =
+        !DesktopAppearanceSettings.useOldFullscreenControls.collectAsState().value
     override val desktopOutputLabels: Boolean = true
     override val automixDetailMaxLines: Int = 5
+
+    @Composable
+    override fun ProvidePlayerGlassBackdrop(
+        content: @Composable (captureModifier: Modifier) -> Unit,
+    ) {
+        val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
+        val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+        if (allowBlur && liquidGlassEnabled && isRuntimeShaderSupported()) {
+            val backdrop = rememberLayerBackdrop()
+            CompositionLocalProvider(LocalDesktopBackdrop provides backdrop) {
+                content(Modifier.layerBackdrop(backdrop))
+            }
+        } else {
+            CompositionLocalProvider(LocalDesktopBackdrop provides null) {
+                content(Modifier)
+            }
+        }
+    }
+
+    @Composable
+    override fun playerLiquidGlassModifier(shape: Shape): Modifier =
+        Modifier.desktopApplePlayerLiquidGlass(shape)
 
     var autoMixVisual: StateFlow<DesktopAutoMixVisualSample?> = MutableStateFlow(null)
     val autoMixCanvasFrame = MutableStateFlow<AutoMixCanvasFrame?>(null)

@@ -21,11 +21,13 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,6 +107,21 @@ val LocalQueuePanelColors = staticCompositionLocalOf { QueuePanelColors() }
 /** Desktop injects its actual Settings switch; mobile keeps its existing queue presentation. */
 val LocalDesktopQueueAutoplaySwitch =
     staticCompositionLocalOf<(@Composable (Boolean, Boolean, Boolean) -> Unit)?> { null }
+
+/** Desktop Queue Redesign pill controls state (Layout A: AutoPlay/AutoMix; Layout B: Shuffle/Repeat/AutoPlay/AutoMix). */
+data class DesktopQueueControls(
+    val autoplayEnabled: Boolean,
+    val onToggleAutoplay: () -> Unit,
+    val automixEnabled: Boolean,
+    val onToggleAutomix: () -> Unit,
+    val shuffleEnabled: Boolean,
+    val onToggleShuffle: () -> Unit,
+    val repeatMode: Int,
+    val onCycleRepeat: () -> Unit,
+    val controlsLocked: Boolean,
+)
+
+val LocalDesktopQueueControls = staticCompositionLocalOf<DesktopQueueControls?> { null }
 
 /**
  * Swallows whatever scroll the queue list itself didn't use. The player is a
@@ -264,9 +281,11 @@ internal fun InlineQueue(
     edgeToEdge: Boolean = true,
     isPlaying: Boolean? = null,
     translucentAutoplaySwitch: Boolean = true,
+    showFourButtonControls: Boolean = false,
 ) {
     val colors = LocalQueuePanelColors.current
     val autoplaySwitch = LocalDesktopQueueAutoplaySwitch.current
+    val desktopControls = LocalDesktopQueueControls.current
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
@@ -320,7 +339,8 @@ internal fun InlineQueue(
     }
     Column(modifier.fillMaxWidth()) {
         // The regular desktop sidebar already owns its Queue header.
-        if (!showTitle) sourceLabel()
+        // Desktop Queue Redesign moves "Playing from ..." below "Continue Playing".
+        if (desktopControls == null && !showTitle) sourceLabel()
         if (showTitle || tracks.user.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -342,7 +362,7 @@ internal fun InlineQueue(
             }
             Spacer(Modifier.height(4.dp))
         }
-        if (showTitle) sourceLabel()
+        if (desktopControls == null && showTitle) sourceLabel()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -404,16 +424,25 @@ internal fun InlineQueue(
                     queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, onJumpTo, onRemove)
                 }
                 // Keep the desktop header visible when off so the setting is reversible.
-                if (autoplaySwitch != null || autoplayEnabled || tracks.autoplay.isNotEmpty()) {
+                if (desktopControls != null || autoplaySwitch != null || autoplayEnabled || tracks.autoplay.isNotEmpty()) {
                     item(key = "autoplay-heading") {
-                        AutoplayHeading(
-                            hasTracks = tracks.autoplay.isNotEmpty(),
-                            autoplayEnabled = autoplayEnabled,
-                            modifier = queueMotion(),
-                            toggle = if (autoplaySwitch != null) {
-                                { autoplaySwitch(autoplayEnabled, !controlsLocked, translucentAutoplaySwitch) }
-                            } else null,
-                        )
+                        if (desktopControls != null) {
+                            ContinuePlayingSectionHeader(
+                                controls = desktopControls,
+                                showFourButtonControls = showFourButtonControls,
+                                playingFrom = playingFrom,
+                                modifier = queueMotion(),
+                            )
+                        } else {
+                            AutoplayHeading(
+                                hasTracks = tracks.autoplay.isNotEmpty(),
+                                autoplayEnabled = autoplayEnabled,
+                                modifier = queueMotion(),
+                                toggle = if (autoplaySwitch != null) {
+                                    { autoplaySwitch(autoplayEnabled, !controlsLocked, translucentAutoplaySwitch) }
+                                } else null,
+                            )
+                        }
                     }
                     queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, onJumpTo, onRemove)
                 }
@@ -504,6 +533,165 @@ private fun QueueClearButton(style: TextStyle, locked: Boolean, onClear: () -> U
             .clickable(enabled = !locked, onClick = onClear)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     )
+}
+
+@Composable
+private fun ContinuePlayingSectionHeader(
+    controls: DesktopQueueControls,
+    showFourButtonControls: Boolean,
+    playingFrom: String?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalQueuePanelColors.current
+    val enabled = !controls.controlsLocked
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 10.dp),
+    ) {
+        if (showFourButtonControls) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QueueModePillButton(
+                    icon = BitChordIcons.Shuffle,
+                    label = null,
+                    contentDescription = stringResource(
+                        if (controls.shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
+                    ),
+                    active = controls.shuffleEnabled,
+                    enabled = enabled,
+                    onClick = controls.onToggleShuffle,
+                    modifier = Modifier.weight(1f),
+                )
+                QueueModePillButton(
+                    icon = if (controls.repeatMode == RepeatModes.ONE) BitChordIcons.RepeatOne else BitChordIcons.Repeat,
+                    label = null,
+                    contentDescription = when (controls.repeatMode) {
+                        RepeatModes.ONE -> stringResource(Res.string.repeat_one)
+                        RepeatModes.ALL -> stringResource(Res.string.repeat_all)
+                        else -> stringResource(Res.string.repeat_off)
+                    },
+                    active = controls.repeatMode != RepeatModes.OFF,
+                    enabled = enabled,
+                    onClick = controls.onCycleRepeat,
+                    modifier = Modifier.weight(1f),
+                )
+                QueueModePillButton(
+                    icon = BitChordIcons.Infinity,
+                    label = null,
+                    contentDescription = stringResource(Res.string.autoplay),
+                    active = controls.autoplayEnabled,
+                    enabled = enabled,
+                    onClick = controls.onToggleAutoplay,
+                    modifier = Modifier.weight(1f),
+                )
+                QueueModePillButton(
+                    icon = BitChordIcons.AutoMix,
+                    label = null,
+                    contentDescription = "AutoMix",
+                    active = controls.automixEnabled,
+                    enabled = enabled,
+                    onClick = controls.onToggleAutomix,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QueueModePillButton(
+                    icon = BitChordIcons.Infinity,
+                    label = stringResource(Res.string.autoplay),
+                    contentDescription = stringResource(Res.string.autoplay),
+                    active = controls.autoplayEnabled,
+                    enabled = enabled,
+                    onClick = controls.onToggleAutoplay,
+                    modifier = Modifier.weight(1f),
+                )
+                QueueModePillButton(
+                    icon = BitChordIcons.AutoMix,
+                    label = "AutoMix",
+                    contentDescription = "AutoMix",
+                    active = controls.automixEnabled,
+                    enabled = enabled,
+                    onClick = controls.onToggleAutomix,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "Continue Playing",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = stringResource(Res.string.playing_from, playingFrom ?: stringResource(Res.string.queue)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun QueueModePillButton(
+    icon: ImageVector,
+    label: String?,
+    contentDescription: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalQueuePanelColors.current
+    val bg by animateColorAsState(
+        targetValue = if (active) Color(0xFFE5E0E0) else colors.primary.copy(alpha = 0.13f),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "queueModePillBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) Color(0xFF161414) else colors.primary.copy(alpha = 0.92f),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "queueModePillContent",
+    )
+    val shape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(shape)
+            .background(bg, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = if (label != null) 12.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = contentColor,
+            modifier = Modifier.size(18.dp),
+        )
+        if (label != null) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @Composable
