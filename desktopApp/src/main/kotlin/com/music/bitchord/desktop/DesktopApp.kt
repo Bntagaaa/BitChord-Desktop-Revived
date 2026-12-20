@@ -4485,12 +4485,13 @@ internal fun BitChordDesktopApp(
                         (oldTopPlayerEnabled || playerMorphProgress.floatValue >= 0.999f)
                 }
             }
+            val tintedPageVisible = artistPageVisible || collectionAppleTopBarVisible
             var artistBackdropColor by remember { mutableStateOf<Color?>(null) }
-            LaunchedEffect(artistPageVisible) {
-                if (!artistPageVisible) artistBackdropColor = null
+            LaunchedEffect(tintedPageVisible) {
+                if (!tintedPageVisible) artistBackdropColor = null
             }
             CompositionLocalProvider(
-                LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { artistPageVisible },
+                LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { tintedPageVisible },
             ) {
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
@@ -4506,7 +4507,7 @@ internal fun BitChordDesktopApp(
                 homePanelOverlay = homePanelOverlaysFeed,
                 fullBleedTop = artistPageVisible || collectionAppleTopBarVisible ||
                     (DesktopPlatform.isWindows && subPageVisible),
-                lightCaptionControls = artistPageVisible,
+                lightCaptionControls = tintedPageVisible,
                 sidePanelOpen = overlays.sidePanel != null,
                 nowPlayingOverlayOpen = overlays.nowPlaying,
                 menuPortal = menuPortal,
@@ -4521,7 +4522,7 @@ internal fun BitChordDesktopApp(
                         DesktopPageBackdrop(
                             artworkUrl = replaySummary.songs.firstOrNull()?.song?.thumbnailUrl
                                 .takeIf { overlays.replay && DesktopTheme.isDark },
-                            fallbackOverride = if (artistPageVisible) artistBackdropColor else null,
+                            fallbackOverride = if (tintedPageVisible) artistBackdropColor else null,
                             transparentBase = transparentBase,
                         )
                     }
@@ -6077,6 +6078,7 @@ internal fun BitChordDesktopApp(
                             onDownload = ::downloadSong,
                             downloadedIds = downloads.map(Song::videoId).toSet(),
                             downloadInProgress = downloadInProgress,
+                            onBackdropColor = { artistBackdropColor = it },
                             onBack = ::goBack,
                             canGoBack = navHistory.isNotEmpty(),
                             contentPadding = contentPadding,
@@ -10371,6 +10373,7 @@ private fun DesktopCollectionPage(
     playlistStale: Boolean = false,
     /** Throws the whole-collection download away; offered when a record exists. */
     onRemovePlaylistDownload: (() -> Unit)? = null,
+    onBackdropColor: ((Color) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     canGoBack: Boolean = false,
     contentPadding: PaddingValues,
@@ -10534,6 +10537,10 @@ private fun DesktopCollectionPage(
         ),
         label = "collection-backdrop-wash",
     )
+    DisposableEffect(pageBackdropColor, useAppleTopBar) {
+        if (useAppleTopBar) onBackdropColor?.invoke(pageBackdropColor)
+        onDispose {}
+    }
     val collectionForeground = if (useAppleTopBar) Color.White else LocalContentColor.current
     val collectionSecondary = Color.White.copy(alpha = 0.72f)
     val collectionScheme = if (useAppleTopBar) {
