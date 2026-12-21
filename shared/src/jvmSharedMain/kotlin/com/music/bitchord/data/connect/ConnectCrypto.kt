@@ -1,19 +1,22 @@
 package com.music.bitchord.data.connect
 
+import java.math.BigInteger
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
+import java.security.AlgorithmParameters
 import java.security.KeyFactory
-import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.PrivateKey
-import java.security.PublicKey
 import java.security.SecureRandom
-import java.security.Signature
+import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
-import java.security.spec.PKCS8EncodedKeySpec
-import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPrivateKeySpec
+import java.security.spec.ECPublicKeySpec
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
@@ -21,383 +24,282 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Cryptographic primitives for BitChord Cross Control Protocol v2.
+ * BitChord Connect v1.11 cryptography, byte-for-byte compatible with
+ * `ConnectCrypto.kt` (BitChord Android v1.11+), `desktop/src/connect/crypto.ts` (BitChord PC),
+ * and `bitchord-rust/src/connect/crypto.rs`.
  *
- * Uses standard JCA primitives available on both desktop JVM and Android (API 26+):
- * - Long-term device identity: EC P-256 (`secp256r1`) keypair, SHA256withECDSA
- * - Ephemeral key exchange: ECDH on P-256 (forward secrecy per WebSocket session)
- * - Key derivation: HKDF-SHA256 (RFC 5869)
- * - Authenticated frame encryption: AES-256-GCM with strictly monotonic 64-bit sequence nonces
+ * - **Pairing:** ephemeral P-256 ECDH. Both screens display a 6-digit code derived from the
+ *   shared secret and the handshake transcript; the 32-byte pairing key is derived from the
+ *   same secret via HKDF-SHA256.
+ * - **Session:** each connection derives two 32-byte AES-256-GCM keys (`c2s`, `s2c`) from the
+ *   pairing key and both hellos' 16-byte nonces. Every binary frame is an 8-byte big-endian
+ *   strictly increasing counter followed by ciphertext + 16-byte GCM tag, with 12-byte IV
+ *   `[0, 0, 0, 0, counter_be...]`.
  */
 object ConnectCrypto {
-    private const val EC_CURVE = "secp256r1"
-    private const val SIGNATURE_ALG = "SHA256withECDSA"
-    private const val HMAC_ALG = "HmacSHA256"
-    private const val AES_GCM_ALG = "AES/GCM/NoPadding"
-    private const val GCM_TAG_BITS = 128
-    private const val NONCE_BYTES = 12
-    private const val AES_KEY_BYTES = 32
-    private const val SEQ_HEADER_BYTES = 8
-    private val TRANSCRIPT_PREFIX = "BitChord-Connect-v2-Transcript".toByteArray(StandardCharsets.UTF_8)
-    private val REVERSE_INFO_PREFIX = "BitChord-Connect-v2-Reverse".toByteArray(StandardCharsets.UTF_8)
+    private val PAIR_CONTEXT = "bitchord-connect/v1 pair".toByteArray(StandardCharsets.UTF_8)
+    private val KEY_INFO = "bitchord-connect/v1 key".toByteArray(StandardCharsets.UTF_8)
+    private val SESSION_INFO = "bitchord-connect/v1 session".toByteArray(StandardCharsets.UTF_8)
 
-    private val secureRandom = SecureRandom()
+    const val NONCE_BYTES = 16
+    const val KEY_BYTES = 32
+    private const val TAG_BYTES = 16
+    private const val TAG_BITS = TAG_BYTES * 8
 
-    data class IdentityKeyPair(
-        val privateKey: PrivateKey,
-        val publicKey: PublicKey,
-        val publicKeySpki: ByteArray,
-        val privateKeyPkcs8: ByteArray,
+    private val rng = SecureRandom()
+
+    private val p256Spec: ECParameterSpec by lazy {
+        val params = AlgorithmParameters.getInstance("EC")
+        params.init(ECGenParameterSpec("secp256r1"))
+        params.getParameterSpec(ECParameterSpec::class.java)
+    }
+
+    /** Cryptographically random bytes of length [size]. */
+    fun randomBytes(size: Int): ByteArray = ByteArray(size).also(rng::nextBytes)
+
+    /** Cryptographically random 16-byte handshake nonce. */
+    fun nonce(): ByteArray = randomBytes(NONCE_BYTES)
+
+    /** Cryptographically random 24-hex-character device identifier (12 bytes). */
+    fun randomId(): String = randomBytes(12).joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+
+    /**
+     * Ephemeral P-256 key pair with its 65-byte X9.62 uncompressed public key (`0x04 || X(32) || Y(32)`).
+     */
+    class P256KeyPair private constructor(
+        private val privateKey: PrivateKey,
+        val pubBytes: ByteArray,
     ) {
-        val publicKeyBase64: String = encodeBase64Url(publicKeySpki)
-        val privateKeyBase64: String = encodeBase64Url(privateKeyPkcs8)
-        val fingerprint: String = fingerprintOf(publicKeySpki)
-
-        fun shortFingerprint(): String = formatShortFingerprint(fingerprint)
-
-        fun serialize(): String = "$publicKeyBase64.$privateKeyBase64"
+        /** Computes the 32-byte shared X coordinate with a peer's 65-byte uncompressed P-256 point. */
+        fun agree(peerPub: ByteArray): ByteArray {
+            require(peerPub.size == 65 && peerPub[0] == 0x04.toByte()) {
+                "not an uncompressed P-256 point"
+            }
+            val x = BigInteger(1, peerPub.copyOfRange(1, 33))
+            val y = BigInteger(1, peerPub.copyOfRange(33, 65))
+            val peerKey = KeyFactory.getInstance("EC")
+                .generatePublic(ECPublicKeySpec(ECPoint(x, y), p256Spec))
+            val ka = KeyAgreement.getInstance("ECDH")
+            ka.init(privateKey)
+            ka.doPhase(peerKey, true)
+            val raw = ka.generateSecret()
+            return leftPad32(raw)
+        }
 
         companion object {
-            fun generate(): IdentityKeyPair {
-                val kp = generateEcKeyPair()
-                return IdentityKeyPair(
-                    privateKey = kp.private,
-                    publicKey = kp.public,
-                    publicKeySpki = kp.public.encoded,
-                    privateKeyPkcs8 = kp.private.encoded,
-                )
+            fun generate(): P256KeyPair {
+                val gen = KeyPairGenerator.getInstance("EC")
+                gen.initialize(ECGenParameterSpec("secp256r1"), rng)
+                val kp = gen.generateKeyPair()
+                val pub = kp.public as ECPublicKey
+                return P256KeyPair(kp.private, encodeUncompressedPoint(pub.w))
             }
 
-            fun deserialize(encoded: String?): IdentityKeyPair? {
-                if (encoded.isNullOrBlank()) return null
-                val parts = encoded.split('.')
-                if (parts.size != 2) return null
-                return runCatching {
-                    val pubBytes = decodeBase64Url(parts[0])
-                    val privBytes = decodeBase64Url(parts[1])
-                    val kf = KeyFactory.getInstance("EC")
-                    val pub = kf.generatePublic(X509EncodedKeySpec(pubBytes))
-                    val priv = kf.generatePrivate(PKCS8EncodedKeySpec(privBytes))
-                    IdentityKeyPair(
-                        privateKey = priv,
-                        publicKey = pub,
-                        publicKeySpki = pub.encoded,
-                        privateKeyPkcs8 = priv.encoded,
-                    )
-                }.getOrNull()
+            /** Deterministic P-256 key pair from a 32-byte big-endian private scalar (used in tests). */
+            internal fun fromRawPrivate(scalarBytes: ByteArray): P256KeyPair {
+                require(scalarBytes.size == 32) { "P-256 private scalar must be 32 bytes" }
+                val s = BigInteger(1, scalarBytes)
+                val kf = KeyFactory.getInstance("EC")
+                val priv = kf.generatePrivate(ECPrivateKeySpec(s, p256Spec))
+                val pubPoint = scalarMultiplyP256(s, p256Spec.generator)
+                return P256KeyPair(priv, encodeUncompressedPoint(pubPoint))
+            }
+
+            private fun encodeUncompressedPoint(point: ECPoint): ByteArray {
+                val out = ByteArray(65)
+                out[0] = 0x04
+                val x = toUnsigned32(point.affineX)
+                val y = toUnsigned32(point.affineY)
+                System.arraycopy(x, 0, out, 1, 32)
+                System.arraycopy(y, 0, out, 33, 32)
+                return out
             }
         }
-    }
-
-    data class SessionKeys(
-        val clientToServerKey: ByteArray,
-        val serverToClientKey: ByteArray,
-        val clientToServerIv: ByteArray,
-        val serverToClientIv: ByteArray,
-    )
-
-    fun generateEcKeyPair(): KeyPair {
-        val kpg = KeyPairGenerator.getInstance("EC")
-        kpg.initialize(ECGenParameterSpec(EC_CURVE), secureRandom)
-        return kpg.generateKeyPair()
-    }
-
-    fun decodeEcPublicKey(spkiBytes: ByteArray): PublicKey {
-        val kf = KeyFactory.getInstance("EC")
-        return kf.generatePublic(X509EncodedKeySpec(spkiBytes))
-    }
-
-    fun randomBytes(length: Int): ByteArray = ByteArray(length).also(secureRandom::nextBytes)
-
-    fun generateToken(): String = encodeBase64Url(randomBytes(32))
-
-    fun generatePin(length: Int = ConnectProtocol.MIN_PIN_LENGTH): String {
-        val safeLen = length.coerceIn(ConnectProtocol.MIN_PIN_LENGTH, ConnectProtocol.MAX_PIN_LENGTH)
-        return buildString(safeLen) {
-            repeat(safeLen) { append(secureRandom.nextInt(10)) }
-        }
-    }
-
-    fun isValidPin(pin: String): Boolean {
-        val digits = pin.filter(Char::isDigit)
-        return digits.length == pin.length &&
-            digits.length in ConnectProtocol.MIN_PIN_LENGTH..ConnectProtocol.MAX_PIN_LENGTH
-    }
-
-    fun fingerprintOf(spkiBytes: ByteArray): String =
-        sha256(spkiBytes).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-
-    fun fingerprintOfBase64(spkiBase64: String): String? =
-        runCatching { fingerprintOf(decodeBase64Url(spkiBase64)) }.getOrNull()
-
-    fun formatShortFingerprint(fingerprint: String): String {
-        val clean = fingerprint.lowercase().filter { it in '0'..'9' || it in 'a'..'f' }
-        if (clean.length < 16) return clean.uppercase()
-        return clean.substring(0, 16).uppercase().chunked(4).joinToString("-")
-    }
-
-    fun ecdhSharedSecret(localPrivate: PrivateKey, remotePublicSpki: ByteArray): ByteArray {
-        val remotePub = decodeEcPublicKey(remotePublicSpki)
-        val ka = KeyAgreement.getInstance("ECDH")
-        ka.init(localPrivate)
-        ka.doPhase(remotePub, true)
-        return ka.generateSecret()
-    }
-
-    fun computeTranscriptHash(
-        clientHello: ConnectV2ClientHello,
-        hostHello: ConnectV2HostHello,
-    ): ByteArray {
-        val md = MessageDigest.getInstance("SHA-256")
-        md.update(TRANSCRIPT_PREFIX)
-        fun feed(s: String) {
-            val bytes = s.toByteArray(StandardCharsets.UTF_8)
-            md.update(ByteBuffer.allocate(4).putInt(bytes.size).array())
-            md.update(bytes)
-        }
-        feed(clientHello.protocolVersion.toString())
-        feed(clientHello.clientId)
-        feed(clientHello.clientIdPub)
-        feed(clientHello.clientEphPub)
-        feed(clientHello.clientNonce)
-        feed(hostHello.protocolVersion.toString())
-        feed(hostHello.deviceId)
-        feed(hostHello.deviceName)
-        feed(hostHello.platform)
-        feed(hostHello.hostIdPub)
-        feed(hostHello.hostEphPub)
-        feed(hostHello.hostNonce)
-        return md.digest()
-    }
-
-    fun signTranscript(privateKey: PrivateKey, transcriptHash: ByteArray, label: String): String {
-        val sig = Signature.getInstance(SIGNATURE_ALG)
-        sig.initSign(privateKey, secureRandom)
-        sig.update(label.toByteArray(StandardCharsets.UTF_8))
-        sig.update(transcriptHash)
-        return encodeBase64Url(sig.sign())
-    }
-
-    fun verifyTranscript(
-        publicKeySpkiBase64: String,
-        transcriptHash: ByteArray,
-        label: String,
-        signatureBase64: String,
-    ): Boolean = runCatching {
-        val pub = decodeEcPublicKey(decodeBase64Url(publicKeySpkiBase64))
-        val sig = Signature.getInstance(SIGNATURE_ALG)
-        sig.initVerify(pub)
-        sig.update(label.toByteArray(StandardCharsets.UTF_8))
-        sig.update(transcriptHash)
-        sig.verify(decodeBase64Url(signatureBase64))
-    }.getOrDefault(false)
-
-    fun deriveSessionKeys(sharedSecret: ByteArray, transcriptHash: ByteArray): SessionKeys {
-        val prk = hkdfExtract(salt = transcriptHash, ikm = sharedSecret)
-        val c2sKey = hkdfExpand(prk, "c2s-key".toByteArray(StandardCharsets.UTF_8), AES_KEY_BYTES)
-        val s2cKey = hkdfExpand(prk, "s2c-key".toByteArray(StandardCharsets.UTF_8), AES_KEY_BYTES)
-        val c2sIv = hkdfExpand(prk, "c2s-iv".toByteArray(StandardCharsets.UTF_8), NONCE_BYTES)
-        val s2cIv = hkdfExpand(prk, "s2c-iv".toByteArray(StandardCharsets.UTF_8), NONCE_BYTES)
-        return SessionKeys(c2sKey, s2cKey, c2sIv, s2cIv)
     }
 
     /**
-     * Derives a domain-separated reverse-route key from a paired bearer token and both device IDs.
-     * Because the v2 token is never transmitted in plaintext over the wire, reverse routes remain
-     * bound to the mutually authenticated pairing secret.
+     * SHA-256 transcript binding both identities, nonces, and public keys (dialler first).
      */
-    fun deriveReverseToken(token: String, hostDeviceId: String, clientId: String): String {
-        val salt = "$hostDeviceId|$clientId".toByteArray(StandardCharsets.UTF_8)
-        val prk = hkdfExtract(salt = salt, ikm = token.toByteArray(StandardCharsets.UTF_8))
-        val derived = hkdfExpand(prk, REVERSE_INFO_PREFIX, 32)
-        return encodeBase64Url(derived)
+    fun transcript(
+        clientId: String,
+        serverId: String,
+        clientNonce: ByteArray,
+        serverNonce: ByteArray,
+        clientPub: ByteArray,
+        serverPub: ByteArray,
+    ): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val sep = byteArrayOf(0)
+        digest.update(PAIR_CONTEXT)
+        digest.update(sep)
+        digest.update(clientId.toByteArray(StandardCharsets.UTF_8))
+        digest.update(sep)
+        digest.update(serverId.toByteArray(StandardCharsets.UTF_8))
+        digest.update(sep)
+        digest.update(clientNonce)
+        digest.update(serverNonce)
+        digest.update(clientPub)
+        digest.update(serverPub)
+        return digest.digest()
     }
 
-    fun computeTokenProof(token: String, transcriptHash: ByteArray, label: String): String {
-        val mac = Mac.getInstance(HMAC_ALG)
-        mac.init(SecretKeySpec(token.toByteArray(StandardCharsets.UTF_8), HMAC_ALG))
-        mac.update(label.toByteArray(StandardCharsets.UTF_8))
-        mac.update(transcriptHash)
-        return encodeBase64Url(mac.doFinal())
+    /** Six-digit verification code displayed on both screens during pairing. */
+    fun pairingCode(shared: ByteArray, script: ByteArray): String {
+        val digest = hmacSha256(shared, script)
+        val n = (
+            ((digest[0].toInt() and 0xff) shl 24) or
+                ((digest[1].toInt() and 0xff) shl 16) or
+                ((digest[2].toInt() and 0xff) shl 8) or
+                (digest[3].toInt() and 0xff)
+            ) and 0x7fff_ffff
+        return "%06d".format(Locale.ROOT, n % 1_000_000)
     }
 
-    fun verifyTokenProof(
-        token: String,
-        transcriptHash: ByteArray,
-        label: String,
-        presentedProof: String,
-    ): Boolean {
-        if (token.isBlank() || presentedProof.isBlank()) return false
-        val expected = computeTokenProof(token, transcriptHash, label)
-        return constantTimeEquals(expected, presentedProof)
+    /** Persistent 32-byte pairing key derived via HKDF-SHA256. */
+    fun pairingKey(shared: ByteArray, script: ByteArray): ByteArray =
+        hkdfSha256(ikm = shared, salt = script, info = KEY_INFO, length = KEY_BYTES)
+
+    /** Per-connection AES-256-GCM keys: `(clientToServer, serverToClient)`. */
+    fun sessionKeys(key: ByteArray, clientNonce: ByteArray, serverNonce: ByteArray): Pair<ByteArray, ByteArray> {
+        val salt = ByteArray(clientNonce.size + serverNonce.size)
+        System.arraycopy(clientNonce, 0, salt, 0, clientNonce.size)
+        System.arraycopy(serverNonce, 0, salt, clientNonce.size, serverNonce.size)
+        val okm = hkdfSha256(ikm = key, salt = salt, info = SESSION_INFO, length = KEY_BYTES * 2)
+        return okm.copyOfRange(0, KEY_BYTES) to okm.copyOfRange(KEY_BYTES, KEY_BYTES * 2)
     }
 
-    fun constantTimeEquals(a: String, b: String): Boolean =
-        MessageDigest.isEqual(
-            a.toByteArray(StandardCharsets.UTF_8),
-            b.toByteArray(StandardCharsets.UTF_8),
-        )
+    /** Sealed session half-channels (send & receive) with strictly increasing replay counters. */
+    class Channel(sendKey: ByteArray, receiveKey: ByteArray) {
+        val sender = ChannelSender(sendKey)
+        val receiver = ChannelReceiver(receiveKey)
 
-    fun hkdfExtract(salt: ByteArray, ikm: ByteArray): ByteArray {
+        fun seal(plain: ByteArray): ByteArray = sender.seal(plain)
+        fun open(frame: ByteArray): ByteArray? = receiver.open(frame)
+    }
+
+    class ChannelSender(key: ByteArray) {
+        private val keySpec = SecretKeySpec(key.copyOf(), "AES")
+        private var sent: Long = 0L
+        private val lock = Any()
+
+        /** Encrypts [plain] under the next counter and returns `[counter_be(8) || ciphertext || tag(16)]`. */
+        fun seal(plain: ByteArray): ByteArray = synchronized(lock) {
+            check(sent < Long.MAX_VALUE) { "frame counter exhausted" }
+            val counter = ++sent
+            val iv = counterIv(counter)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(TAG_BITS, iv))
+            val body = cipher.doFinal(plain)
+            val out = ByteArray(8 + body.size)
+            ByteBuffer.wrap(out, 0, 8).order(ByteOrder.BIG_ENDIAN).putLong(counter)
+            System.arraycopy(body, 0, out, 8, body.size)
+            out
+        }
+    }
+
+    class ChannelReceiver(key: ByteArray) {
+        private val keySpec = SecretKeySpec(key.copyOf(), "AES")
+        private var received: Long = 0L
+        private val lock = Any()
+
+        /** Decrypts and authenticates a frame, returning `null` for forged, truncated, or replayed frames. */
+        fun open(frame: ByteArray): ByteArray? = synchronized(lock) {
+            if (frame.size < 8 + TAG_BYTES) return null
+            val counter = ByteBuffer.wrap(frame, 0, 8).order(ByteOrder.BIG_ENDIAN).long
+            if (counter <= 0L || counter <= received) return null
+            val iv = counterIv(counter)
+            val plain = runCatching {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(TAG_BITS, iv))
+                cipher.doFinal(frame, 8, frame.size - 8)
+            }.getOrNull() ?: return null
+            received = counter
+            plain
+        }
+    }
+
+    private fun counterIv(counter: Long): ByteArray {
+        val iv = ByteArray(12)
+        ByteBuffer.wrap(iv, 4, 8).order(ByteOrder.BIG_ENDIAN).putLong(counter)
+        return iv
+    }
+
+    private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return mac.doFinal(data)
+    }
+
+    /** RFC 5869 HKDF-SHA256 extract + expand. */
+    private fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
         val actualSalt = if (salt.isEmpty()) ByteArray(32) else salt
-        val mac = Mac.getInstance(HMAC_ALG)
-        mac.init(SecretKeySpec(actualSalt, HMAC_ALG))
-        return mac.doFinal(ikm)
-    }
-
-    fun hkdfExpand(prk: ByteArray, info: ByteArray, length: Int): ByteArray {
-        require(length in 1..(255 * 32)) { "Invalid HKDF length: $length" }
-        val mac = Mac.getInstance(HMAC_ALG)
-        val keySpec = SecretKeySpec(prk, HMAC_ALG)
+        val prk = hmacSha256(actualSalt, ikm)
         val out = ByteArray(length)
         var t = ByteArray(0)
         var offset = 0
-        var counter = 1
+        var block = 1
         while (offset < length) {
-            mac.init(keySpec)
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(prk, "HmacSHA256"))
             mac.update(t)
             mac.update(info)
-            mac.update(counter.toByte())
+            mac.update(block.toByte())
             t = mac.doFinal()
-            val take = minOf(t.size, length - offset)
-            System.arraycopy(t, 0, out, offset, take)
-            offset += take
-            counter++
+            val copy = minOf(t.size, length - offset)
+            System.arraycopy(t, 0, out, offset, copy)
+            offset += copy
+            block++
         }
         return out
     }
 
-    fun sha256(bytes: ByteArray): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
+    private fun toUnsigned32(v: BigInteger): ByteArray = leftPad32(v.toByteArray())
 
-    fun encodeBase64Url(bytes: ByteArray): String =
-        Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-
-    fun decodeBase64Url(encoded: String): ByteArray =
-        Base64.getUrlDecoder().decode(encoded)
-
-    /**
-     * Rejects browser-initiated cross-origin requests (CSWSH / cross-origin POST).
-     * Native BitChord desktop and Android clients do not send an `Origin` header.
-     */
-    fun isOriginRejected(originHeader: String?): Boolean = !originHeader.isNullOrBlank()
-
-    /**
-     * Guards against DNS rebinding attacks by allowing only IP literals, `localhost`, `.local`,
-     * `.lan`, `.home`, `.internal`, Tailscale `.ts.net`, or single-label LAN hostnames.
-     */
-    fun isAllowedHostHeader(hostHeader: String?): Boolean {
-        val raw = hostHeader?.trim() ?: return true
-        if (raw.isEmpty()) return true
-        val host = if (raw.startsWith("[")) {
-            val close = raw.indexOf(']')
-            if (close <= 1) return false
-            raw.substring(1, close)
-        } else {
-            val colon = raw.lastIndexOf(':')
-            if (colon > 0 && raw.indexOf(':') == colon) raw.substring(0, colon) else raw
-        }.lowercase()
-        if (!ConnectPairLink.isValidHost(host)) return false
-        if (host == "localhost") return true
-        if (isIpLiteral(host)) return true
-        if (!host.contains('.')) return true
-        return host.endsWith(".local") ||
-            host.endsWith(".lan") ||
-            host.endsWith(".home") ||
-            host.endsWith(".internal") ||
-            host.endsWith(".ts.net")
+    private fun leftPad32(raw: ByteArray): ByteArray {
+        if (raw.size == 32) return raw
+        if (raw.size > 32) return raw.copyOfRange(raw.size - 32, raw.size)
+        val out = ByteArray(32)
+        System.arraycopy(raw, 0, out, 32 - raw.size, raw.size)
+        return out
     }
 
-    private fun isIpLiteral(host: String): Boolean {
-        if (host.contains(':')) return true // Already validated as IPv6 chars by isValidHost
-        val parts = host.split('.')
-        if (parts.size != 4) return false
-        return parts.all { part ->
-            part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit) && (part.toIntOrNull() ?: -1) in 0..255
+    // Minimal P-256 affine point multiplication for deterministic test-vector key derivation.
+    private val P256_P = BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF", 16)
+    private val P256_A = P256_P.subtract(BigInteger.valueOf(3))
+
+    private fun scalarMultiplyP256(k: BigInteger, base: ECPoint): ECPoint {
+        var result: ECPoint = ECPoint.POINT_INFINITY
+        var addend: ECPoint = base
+        var n = k
+        while (n.signum() > 0) {
+            if (n.testBit(0)) result = ecAdd(result, addend)
+            addend = ecDouble(addend)
+            n = n.shiftRight(1)
         }
+        return result
     }
 
-    /**
-     * Stateful AES-256-GCM transport cipher for a single v2 WebSocket session.
-     * Uses TLS 1.3-style XORed monotonic sequence nonces to prevent replay and reordering.
-     */
-    class SessionCipher(
-        keys: SessionKeys,
-        isClient: Boolean,
-    ) {
-        private val txKey = SecretKeySpec(if (isClient) keys.clientToServerKey else keys.serverToClientKey, "AES")
-        private val rxKey = SecretKeySpec(if (isClient) keys.serverToClientKey else keys.clientToServerKey, "AES")
-        private val txIvBase = if (isClient) keys.clientToServerIv else keys.serverToClientIv
-        private val rxIvBase = if (isClient) keys.serverToClientIv else keys.clientToServerIv
-
-        private val txLock = Any()
-        private val rxLock = Any()
-        private var txSeq: Long = 0L
-        private var expectedRxSeq: Long = 0L
-
-        fun encrypt(plaintext: ByteArray): ByteArray = synchronized(txLock) {
-            val seq = txSeq++
-            val nonce = deriveNonce(txIvBase, seq)
-            val seqBytes = ByteBuffer.allocate(SEQ_HEADER_BYTES).putLong(seq).array()
-            val cipher = Cipher.getInstance(AES_GCM_ALG)
-            cipher.init(Cipher.ENCRYPT_MODE, txKey, GCMParameterSpec(GCM_TAG_BITS, nonce))
-            cipher.updateAAD(seqBytes)
-            val ciphertext = cipher.doFinal(plaintext)
-            ByteArray(SEQ_HEADER_BYTES + ciphertext.size).apply {
-                System.arraycopy(seqBytes, 0, this, 0, SEQ_HEADER_BYTES)
-                System.arraycopy(ciphertext, 0, this, SEQ_HEADER_BYTES, ciphertext.size)
-            }
+    private fun ecAdd(p: ECPoint, q: ECPoint): ECPoint {
+        if (p == ECPoint.POINT_INFINITY) return q
+        if (q == ECPoint.POINT_INFINITY) return p
+        if (p.affineX == q.affineX) {
+            return if (p.affineY == q.affineY) ecDouble(p) else ECPoint.POINT_INFINITY
         }
+        val num = q.affineY.subtract(p.affineY).mod(P256_P)
+        val den = q.affineX.subtract(p.affineX).mod(P256_P).modInverse(P256_P)
+        val lambda = num.multiply(den).mod(P256_P)
+        val xr = lambda.multiply(lambda).subtract(p.affineX).subtract(q.affineX).mod(P256_P)
+        val yr = lambda.multiply(p.affineX.subtract(xr)).subtract(p.affineY).mod(P256_P)
+        return ECPoint(xr, yr)
+    }
 
-        fun encryptString(plaintext: String): ByteArray =
-            encrypt(plaintext.toByteArray(StandardCharsets.UTF_8))
-
-        fun decrypt(frame: ByteArray): ByteArray = synchronized(rxLock) {
-            if (frame.size < SEQ_HEADER_BYTES + (GCM_TAG_BITS / 8)) {
-                throw ConnectSecurityException("Truncated encrypted frame")
-            }
-            val seq = ByteBuffer.wrap(frame, 0, SEQ_HEADER_BYTES).long
-            if (seq != expectedRxSeq) {
-                throw ConnectSecurityException("Out-of-order or replayed frame (expected=$expectedRxSeq, got=$seq)")
-            }
-            val nonce = deriveNonce(rxIvBase, seq)
-            val cipher = Cipher.getInstance(AES_GCM_ALG)
-            cipher.init(Cipher.DECRYPT_MODE, rxKey, GCMParameterSpec(GCM_TAG_BITS, nonce))
-            cipher.updateAAD(frame, 0, SEQ_HEADER_BYTES)
-            val plaintext = try {
-                cipher.doFinal(frame, SEQ_HEADER_BYTES, frame.size - SEQ_HEADER_BYTES)
-            } catch (error: Exception) {
-                throw ConnectSecurityException("Frame authentication failed", error)
-            }
-            expectedRxSeq++
-            plaintext
-        }
-
-        fun decryptString(frame: ByteArray): String =
-            String(decrypt(frame), StandardCharsets.UTF_8)
-
-        private fun deriveNonce(baseIv: ByteArray, seq: Long): ByteArray {
-            val nonce = baseIv.copyOf(NONCE_BYTES)
-            for (i in 0 until 8) {
-                val shift = (7 - i) * 8
-                val b = ((seq ushr shift) and 0xFFL).toInt()
-                nonce[NONCE_BYTES - 8 + i] = (nonce[NONCE_BYTES - 8 + i].toInt() xor b).toByte()
-            }
-            return nonce
-        }
+    private fun ecDouble(p: ECPoint): ECPoint {
+        if (p == ECPoint.POINT_INFINITY || p.affineY.signum() == 0) return ECPoint.POINT_INFINITY
+        val num = p.affineX.multiply(p.affineX).multiply(BigInteger.valueOf(3)).add(P256_A).mod(P256_P)
+        val den = p.affineY.shiftLeft(1).mod(P256_P).modInverse(P256_P)
+        val lambda = num.multiply(den).mod(P256_P)
+        val xr = lambda.multiply(lambda).subtract(p.affineX.shiftLeft(1)).mod(P256_P)
+        val yr = lambda.multiply(p.affineX.subtract(xr)).subtract(p.affineY).mod(P256_P)
+        return ECPoint(xr, yr)
     }
 }
-
-open class ConnectSecurityException(
-    message: String,
-    cause: Throwable? = null,
-) : Exception(message, cause)
-
-class HostIdentityMismatchException(
-    val expectedFingerprint: String,
-    val actualFingerprint: String,
-) : ConnectSecurityException("Host identity fingerprint mismatch (expected=$expectedFingerprint, actual=$actualFingerprint)")
-
-class ProtocolIncompatibleException(
-    message: String,
-) : ConnectSecurityException(message)
