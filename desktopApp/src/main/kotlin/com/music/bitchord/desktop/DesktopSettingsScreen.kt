@@ -562,7 +562,7 @@ internal fun DesktopSettingsScreen(
             } else {
                 "Refractive glass material for the floating sidebar, player, menus, and panels"
             },
-            liquidGlass,
+            liquidGlass && !effectiveReduceBlur,
             DesktopAppearanceSettings::setLiquidGlass,
             icon = DesktopIcons.Settings.LiquidGlass,
             enabled = !effectiveReduceBlur,
@@ -574,7 +574,7 @@ internal fun DesktopSettingsScreen(
             } else {
                 "Subtle ambient color bleed along the sidebar from behind the window"
             },
-            sidebarGlow,
+            sidebarGlow && !effectiveReduceBlur,
             DesktopAppearanceSettings::setSidebarGlow,
             icon = DesktopIcons.Settings.SidebarGlow,
             enabled = !effectiveReduceBlur,

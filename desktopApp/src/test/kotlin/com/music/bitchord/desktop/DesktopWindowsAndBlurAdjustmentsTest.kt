@@ -41,6 +41,30 @@ class DesktopWindowsAndBlurAdjustmentsTest {
     }
 
     @Test
+    fun `migration from 1_10_4 enables sidebar glow by default unless reduce blur is active`() {
+        val nodeA = Preferences.userRoot().node("bitchord-test-sidebar-glow-a-${System.nanoTime()}")
+        val nodeB = Preferences.userRoot().node("bitchord-test-sidebar-glow-b-${System.nanoTime()}")
+        try {
+            val prefsA = DesktopPersistence(nodeA)
+            prefsA.saveBoolean(DesktopAppearanceSettings.KEY_REDUCE_DYNAMIC_BLUR, false)
+            assertTrue(resolveInitialSidebarGlow(prefsA))
+            assertTrue(prefsA.boolean(DesktopAppearanceSettings.KEY_SIDEBAR_GLOW, false))
+
+            // Subsequent user toggle off is preserved after migration.
+            prefsA.saveBoolean(DesktopAppearanceSettings.KEY_SIDEBAR_GLOW, false)
+            assertFalse(resolveInitialSidebarGlow(prefsA))
+
+            val prefsB = DesktopPersistence(nodeB)
+            prefsB.saveBoolean(DesktopAppearanceSettings.KEY_REDUCE_DYNAMIC_BLUR, true)
+            assertFalse(resolveInitialSidebarGlow(prefsB))
+            assertFalse(prefsB.boolean(DesktopAppearanceSettings.KEY_SIDEBAR_GLOW, true))
+        } finally {
+            nodeA.removeNode()
+            nodeB.removeNode()
+        }
+    }
+
+    @Test
     fun `sidebar glow works independently of liquid glass and falls back to solid when off or blur unavailable`() {
         assertEquals(
             DesktopSidebarSurfaceMode.LIQUID_GLASS,

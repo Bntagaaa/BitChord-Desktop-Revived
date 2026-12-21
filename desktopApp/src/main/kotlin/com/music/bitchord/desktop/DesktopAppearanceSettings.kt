@@ -93,6 +93,17 @@ internal fun resolveInitialLiquidGlass(prefs: DesktopPersistence): Boolean {
     return prefs.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, false)
 }
 
+internal fun resolveInitialSidebarGlow(prefs: DesktopPersistence): Boolean {
+    if (!prefs.boolean(DesktopAppearanceSettings.KEY_SIDEBAR_GLOW_MIGRATED_1_10_5, false)) {
+        val blurWasDisabled = prefs.boolean(DesktopAppearanceSettings.KEY_REDUCE_DYNAMIC_BLUR, false)
+        val defaultSidebarGlow = !blurWasDisabled
+        prefs.saveBoolean(DesktopAppearanceSettings.KEY_SIDEBAR_GLOW, defaultSidebarGlow)
+        prefs.saveBoolean(DesktopAppearanceSettings.KEY_SIDEBAR_GLOW_MIGRATED_1_10_5, true)
+        return defaultSidebarGlow
+    }
+    return prefs.boolean(DesktopAppearanceSettings.KEY_SIDEBAR_GLOW, true)
+}
+
 /**
  * The toggles read far from the Settings sheet that sets them.
  *
@@ -109,7 +120,7 @@ internal object DesktopAppearanceSettings {
     private val _reduceDynamicBlur = flag(KEY_REDUCE_DYNAMIC_BLUR, false)
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
     private val _liquidGlass = MutableStateFlow(resolveInitialLiquidGlass(DesktopPersistence()))
-    private val _sidebarGlow = flag(KEY_SIDEBAR_GLOW, true)
+    private val _sidebarGlow = MutableStateFlow(resolveInitialSidebarGlow(DesktopPersistence()))
     private val _useOldFullscreenControls = flag(KEY_USE_OLD_FULLSCREEN_CONTROLS, false)
     private val _blurPreferences = DesktopBlurArea.entries.associateWith { flag(it.preferenceKey, true) }
     private val _performanceProfile = MutableStateFlow(
@@ -255,6 +266,7 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_LIQUID_GLASS = "liquid_glass"
     internal const val KEY_LIQUID_GLASS_MIGRATED_1_10_5 = "liquid_glass_migrated_1_10_5"
     internal const val KEY_SIDEBAR_GLOW = "sidebar_glow"
+    internal const val KEY_SIDEBAR_GLOW_MIGRATED_1_10_5 = "sidebar_glow_migrated_1_10_5"
     internal const val KEY_USE_OLD_FULLSCREEN_CONTROLS = "use_old_fullscreen_controls"
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
