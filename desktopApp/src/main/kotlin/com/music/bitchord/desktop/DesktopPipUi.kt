@@ -7,13 +7,19 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -28,13 +34,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -47,12 +60,18 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.settings.PlayAnimationTheme
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.graphics.toImageBitmap
 import com.music.bitchord.ui.player.FullArtworkBlurBackdrop
+import com.music.bitchord.ui.player.drawCenteredProgressTrack
+import com.music.bitchord.ui.player.drawWavyTrackFill
 import com.music.bitchord.ui.player.playerGlassCircle
 import com.music.bitchord.ui.player.rememberFloatingLyricsClock
 import com.music.bitchord.ui.player.rememberFullArtworkBlurImage
+import com.music.bitchord.ui.player.rememberWavyProgressState
+import com.music.bitchord.ui.player.wavyPointerFraction
+import com.music.bitchord.ui.player.wavyThumbCenterX
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
@@ -73,6 +92,7 @@ internal fun DesktopPipUi(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     pinSupported: Boolean = true,
+    playAnimationTheme: PlayAnimationTheme = PlayAnimationTheme.DEFAULT,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().testTag("pip-root")) {
         val layout = DesktopPipLayout.at(maxWidth.value, maxHeight.value)
@@ -122,7 +142,7 @@ internal fun DesktopPipUi(
                         }
                     }
                 }
-                PipProgress(state, position, onSeek)
+                PipProgress(state, position, onSeek, playAnimationTheme, reduceAnimation)
                 Row(Modifier.fillMaxWidth().height(layout.transport.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
                     IconButton(onClick = onPrevious, enabled = state.previous && !state.controlsLocked,
@@ -214,33 +234,145 @@ private fun PipAction(label: String, icon: ImageVector, onClick: () -> Unit, sel
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PipProgress(state: DesktopPipState, position: PlaybackPosition, onSeek: (Long) -> Unit) {
+private fun PipProgress(
+    state: DesktopPipState,
+    position: PlaybackPosition,
+    onSeek: (Long) -> Unit,
+    playAnimationTheme: PlayAnimationTheme = PlayAnimationTheme.DEFAULT,
+    reduceAnimation: Boolean = false,
+) {
     var drag by remember(state.song?.videoId) { mutableStateOf<Float?>(null) }
+    var dragging by remember(state.song?.videoId) { mutableStateOf(false) }
     val duration = state.durationMs.coerceAtLeast(0)
     val value = drag ?: if (duration > 0) (position.positionMs.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val enabled = duration > 0 && !state.controlsLocked
+    val wavyMode = playAnimationTheme == PlayAnimationTheme.WAVY
+    val thumbRadius by animateDpAsState(
+        targetValue = when {
+            !wavyMode -> 3.5.dp
+            dragging -> 5.5.dp
+            else -> 4.75.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "pipThumbRadius",
+    )
+    val thumbRadiusPx = with(LocalDensity.current) { thumbRadius.toPx() }
+    val currentThumbRadiusPx by rememberUpdatedState(thumbRadiusPx)
+    val currentTrack by rememberUpdatedState(state.song?.videoId)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentDuration by rememberUpdatedState(duration)
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val gestureTrack = state.song?.videoId
+    val wavyState = rememberWavyProgressState(
+        enabled = wavyMode && !state.controlsLocked,
+        playing = state.playing && !state.buffering,
+        reduceAnimation = reduceAnimation,
+    )
+    val wavePath = remember { Path() }
+
     Row(Modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(pipTime((value * duration).toLong()), fontSize = 9.sp, color = Color.White.copy(alpha = .6f), modifier = Modifier.width(34.dp))
-        val currentTrack by rememberUpdatedState(state.song?.videoId)
-        val gestureTrack = state.song?.videoId
         key(gestureTrack) {
-            Slider(value, onValueChange = { drag = it }, modifier = Modifier.weight(1f).height(20.dp)
-                    .handCursor(duration > 0 && !state.controlsLocked).testTag("pip-seek"),
-                enabled = duration > 0 && !state.controlsLocked,
-                onValueChangeFinished = {
-                    drag?.takeIf { currentTrack == gestureTrack && !state.controlsLocked }?.let { onSeek((it * duration).toLong()) }
-                    drag = null
-                },
-                thumb = { Canvas(Modifier.size(7.dp)) { drawCircle(Color.White) } },
-                track = { slider ->
-                    Canvas(Modifier.fillMaxWidth().height(3.dp)) {
-                        val radius = CornerRadius(size.height / 2)
-                        drawRoundRect(Color.White.copy(alpha = .22f), cornerRadius = radius)
-                        drawRoundRect(Color.White.copy(alpha = if (state.controlsLocked) .4f else 1f),
-                            size = Size(size.width * slider.value.coerceIn(0f, 1f), size.height), cornerRadius = radius)
+            val gesture = if (enabled) Modifier.pointerInput(gestureTrack) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    dragging = true
+                    drag = wavyPointerFraction(down.position.x, size.width.toFloat(), currentThumbRadiusPx)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!pointer.pressed) {
+                                pointer.consume()
+                                break
+                            }
+                            if (pointer.positionChanged()) {
+                                drag = wavyPointerFraction(pointer.position.x, size.width.toFloat(), currentThumbRadiusPx)
+                                pointer.consume()
+                            }
+                        }
+                    } finally {
+                        dragging = false
+                        drag?.takeIf { currentTrack == gestureTrack && currentEnabled }?.let {
+                            currentOnSeek((it * currentDuration).toLong())
+                        }
+                        drag = null
                     }
-                })
+                }
+            } else Modifier
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(20.dp)
+                    .handCursor(enabled)
+                    .testTag("pip-seek")
+                    .semantics {
+                        if (!enabled) disabled()
+                        progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+                        setProgress { target ->
+                            if (!enabled) return@setProgress false
+                            onSeek((target.coerceIn(0f, 1f) * duration).toLong())
+                            true
+                        }
+                    }
+                    .then(gesture),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val trackHeight = (if (wavyMode) 3.5.dp else 3.dp).toPx()
+                    val activeAlpha = if (state.controlsLocked) .4f else 1f
+                    val thumbAlpha = if (state.controlsLocked) .6f else 1f
+                    if (wavyMode) {
+                        val centerY = size.height / 2f
+                        val trackTop = centerY - trackHeight / 2f
+                        val radius = CornerRadius(trackHeight / 2f)
+                        val thumbX = wavyThumbCenterX(value, size.width, thumbRadiusPx)
+                        val filledEnd = (thumbX - thumbRadiusPx * 0.75f).coerceAtLeast(0f)
+                        val unplayedStart = (thumbX + thumbRadiusPx * 0.75f).coerceAtMost(size.width)
+                        val unplayedWidth = (size.width - unplayedStart).coerceAtLeast(0f)
+                        if (unplayedWidth > 0f) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = .24f),
+                                topLeft = Offset(unplayedStart, trackTop),
+                                size = Size(unplayedWidth, trackHeight),
+                                cornerRadius = radius,
+                            )
+                        }
+                        if (filledEnd > 0f) {
+                            drawWavyTrackFill(
+                                path = wavePath,
+                                filledEnd = filledEnd,
+                                centerY = centerY,
+                                trackHeight = trackHeight,
+                                maxAmplitude = 7.5.dp.toPx(),
+                                wavelength = 104.dp.toPx(),
+                                waveAmplitude = wavyState.amplitude,
+                                phase1 = wavyState.phase1,
+                                phase2 = wavyState.phase2,
+                                color = Color.White.copy(alpha = activeAlpha * .74f),
+                            )
+                        }
+                        drawCircle(
+                            color = Color.White.copy(alpha = thumbAlpha),
+                            radius = thumbRadiusPx,
+                            center = Offset(thumbX, centerY),
+                        )
+                    } else {
+                        drawCenteredProgressTrack(
+                            fraction = value,
+                            thumbRadius = thumbRadiusPx,
+                            trackHeight = trackHeight,
+                            activeColor = Color.White.copy(alpha = activeAlpha),
+                            inactiveColor = Color.White.copy(alpha = .22f),
+                            thumbColor = Color.White.copy(alpha = thumbAlpha),
+                        )
+                    }
+                }
+            }
         }
         Text(pipTime(duration), fontSize = 9.sp, color = Color.White.copy(alpha = .6f), modifier = Modifier.width(34.dp).padding(start = 6.dp))
     }

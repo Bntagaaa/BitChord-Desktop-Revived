@@ -45,6 +45,14 @@ enum class PlayerLayout {
     CENTERED,
 }
 
+/** The playback progress bar animation theme across the player and PiP scrubbers. */
+enum class PlayAnimationTheme(val label: String) {
+    /** Clean capsule progress bar in the player and centered dot bar in PiP. */
+    DEFAULT("Default"),
+    /** Fluid organic wavy progress bar inspired by Samsung One UI. */
+    WAVY("Wavy"),
+}
+
 /** The surface that was last open inside the expanded player. */
 enum class LastPlayerScreen {
     MAIN,

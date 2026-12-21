@@ -13,6 +13,7 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.LastPlayerScreen
+import com.music.bitchord.data.settings.PlayAnimationTheme
 import com.music.bitchord.data.settings.PlayerLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
@@ -197,6 +198,7 @@ interface PlayerHost {
 private val NoCast = MutableStateFlow(CastUi())
 
 private val DefaultHideStatusBar = MutableStateFlow(false)
+private val DefaultPlayAnimationTheme = MutableStateFlow(PlayAnimationTheme.DEFAULT)
 private val DefaultPlayerLayout = MutableStateFlow(PlayerLayout.CLASSIC)
 private val DefaultPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
 private val DefaultDisableBlendEffects = MutableStateFlow(false)
@@ -319,6 +321,8 @@ interface PlayerSettingsSource {
     val playerTheme: StateFlow<PlayerTheme> get() = DefaultPlayerTheme
     /** Expanded landscape arrangement on desktop. */
     val playerLayout: StateFlow<PlayerLayout> get() = DefaultPlayerLayout
+    /** Playback progress bar animation style across player and PiP scrubbers. */
+    val playAnimationTheme: StateFlow<PlayAnimationTheme> get() = DefaultPlayAnimationTheme
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>

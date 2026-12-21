@@ -45,6 +45,7 @@ import bitchord.desktopapp.generated.resources.logo
 import org.jetbrains.compose.resources.painterResource
 import com.music.bitchord.desktop.DesktopSettingsPage.*
 import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.music.bitchord.data.settings.PlayAnimationTheme
 import com.music.bitchord.data.settings.PlayerLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -637,6 +638,21 @@ internal fun DesktopSettingsScreen(
                 PlayerLayout.CENTERED -> "Centered player column that slides left when lyrics or queue open."
             }
             DesktopPlayerLayoutPicker(playerLayout, description, DesktopPlayerLayoutSettings::setLayout)
+        }
+        val playAnimationTheme by DesktopPlayAnimationThemeSettings.theme.collectAsState()
+        row("Play animation theme", "Default Wavy progress bar scrubber Samsung One UI wave animation", icon = true) {
+            val description = when (playAnimationTheme) {
+                PlayAnimationTheme.DEFAULT -> "Clean progress bar with classic playback indicator."
+                PlayAnimationTheme.WAVY -> "Fluid wave progress bar inspired by Samsung One UI."
+            }
+            DesktopSettingsControl("Play animation theme", description, icon = DesktopIcons.Settings.Animation) {
+                DesktopSettingsSegmentedControl(
+                    PlayAnimationTheme.entries,
+                    playAnimationTheme,
+                    { it.label },
+                    DesktopPlayAnimationThemeSettings::setTheme,
+                )
+            }
         }
         toggle(
             DesktopStrings["d_animated_canvas", "Animated canvas"],
