@@ -2,7 +2,7 @@ package com.music.bitchord.desktop
 
 import androidx.compose.runtime.mutableStateOf
 import com.music.bitchord.data.connect.ConnectTrack
-import com.music.bitchord.data.innertube.YtMusicRepository
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
 import java.awt.EventQueue

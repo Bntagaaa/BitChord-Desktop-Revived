@@ -1482,6 +1482,22 @@ internal fun BitChordDesktopApp(
     }
 
     /**
+     * A downloaded collection meeting its live listing again: if the page and
+     * the snapshot have come apart, the record is marked stale — the Downloads
+     * row and the page's menu then offer the update. Nothing is fetched in the
+     * background; a stale mark is only earned by actually seeing the listing.
+     */
+    fun notePlaylistDownloadState(loaded: DesktopCollection) {
+        val record = DesktopPlaylistDownloads.recordOf(loaded.browseId) ?: return
+        val fresh = loaded.songs.filter { it.unresolvedSpotifyTrack() == null }.map(Song::videoId)
+        stalePlaylistDownloads = if (fresh == record.songs.map(Song::videoId)) {
+            stalePlaylistDownloads - loaded.browseId
+        } else {
+            stalePlaylistDownloads + loaded.browseId
+        }
+    }
+
+    /**
      * Opens an album or playlist by id straight away, with a loader where the tracks go, the way an
      * artist's page opens — rather than leaving the click with nothing to show until YouTube answers.
      * [fallback] is what the card that was clicked already knew.
@@ -1537,22 +1553,6 @@ internal fun BitChordDesktopApp(
             ),
         )
         collectionReloads++
-    }
-
-    /**
-     * A downloaded collection meeting its live listing again: if the page and
-     * the snapshot have come apart, the record is marked stale — the Downloads
-     * row and the page's menu then offer the update. Nothing is fetched in the
-     * background; a stale mark is only earned by actually seeing the listing.
-     */
-    fun notePlaylistDownloadState(loaded: DesktopCollection) {
-        val record = DesktopPlaylistDownloads.recordOf(loaded.browseId) ?: return
-        val fresh = loaded.songs.filter { it.unresolvedSpotifyTrack() == null }.map(Song::videoId)
-        stalePlaylistDownloads = if (fresh == record.songs.map(Song::videoId)) {
-            stalePlaylistDownloads - loaded.browseId
-        } else {
-            stalePlaylistDownloads + loaded.browseId
-        }
     }
 
     // Keep Spotify's matching jobs alive when its first page arrives: loadSpotifyPlaylist changes
