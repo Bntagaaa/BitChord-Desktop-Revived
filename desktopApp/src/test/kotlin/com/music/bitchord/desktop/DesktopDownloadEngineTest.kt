@@ -25,13 +25,13 @@ class DesktopDownloadEngineTest {
         scratch.toFile().deleteRecursively()
     }
 
-    private fun serveRange(
+    private suspend fun serveRange(
         payload: ByteArray,
         expectedOrigin: String? = null,
         failAtOffset: Int? = null,
         failCode: Int = 403,
         maxWindow: Int = 64 * 1024,
-        block: (url: String, ranges: MutableList<String>, origins: MutableList<String?>) -> Unit,
+        block: suspend (url: String, ranges: MutableList<String>, origins: MutableList<String?>) -> Unit,
     ) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val ranges = Collections.synchronizedList(mutableListOf<String>())
