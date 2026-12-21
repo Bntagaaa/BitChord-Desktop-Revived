@@ -41,12 +41,12 @@ class DesktopWindowsAndBlurAdjustmentsTest {
     }
 
     @Test
-    fun `sidebar glow toggle disables docked liquid glass sidebar on linux while keeping floating glass`() {
+    fun `sidebar glow works independently of liquid glass and falls back to solid when off or blur unavailable`() {
         assertEquals(
             DesktopSidebarSurfaceMode.LIQUID_GLASS,
             resolveDesktopSidebarSurfaceMode(
                 floating = false,
-                liquidGlassAvailable = true,
+                blurAvailable = true,
                 windowsMicaActive = false,
                 sidebarGlowEnabled = true,
             ),
@@ -55,16 +55,25 @@ class DesktopWindowsAndBlurAdjustmentsTest {
             DesktopSidebarSurfaceMode.SOLID,
             resolveDesktopSidebarSurfaceMode(
                 floating = false,
-                liquidGlassAvailable = true,
+                blurAvailable = true,
                 windowsMicaActive = false,
                 sidebarGlowEnabled = false,
+            ),
+        )
+        assertEquals(
+            DesktopSidebarSurfaceMode.SOLID,
+            resolveDesktopSidebarSurfaceMode(
+                floating = false,
+                blurAvailable = false,
+                windowsMicaActive = false,
+                sidebarGlowEnabled = true,
             ),
         )
         assertEquals(
             DesktopSidebarSurfaceMode.FLOATING_GLASS,
             resolveDesktopSidebarSurfaceMode(
                 floating = true,
-                liquidGlassAvailable = true,
+                blurAvailable = true,
                 windowsMicaActive = false,
                 sidebarGlowEnabled = false,
             ),

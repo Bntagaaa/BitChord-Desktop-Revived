@@ -58,6 +58,7 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
+import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
 import com.music.bitchord.data.spotify.SpotifyPlaylist
@@ -289,6 +290,97 @@ internal fun DesktopSpotifyLibraryPage(
         }
         if (showImport) {
             DesktopSpotifyImportDialog(onImport = onImport, onDismiss = { showImport = false })
+        }
+    }
+}
+
+private const val LOCAL_PLAYLIST_ITEM_PREFIX = "local-playlist:"
+
+@Composable
+internal fun DesktopAllPlaylistsPage(
+    accountPlaylists: List<ShelfItem>,
+    localPlaylists: List<DesktopPlaylist>,
+    loading: Boolean,
+    gridState: LazyGridState,
+    contentPadding: PaddingValues,
+    onNewPlaylist: () -> Unit,
+    onImportSpotifyPlaylist: () -> Unit,
+    onReload: () -> Unit,
+    onOpenAccountPlaylist: (ShelfItem) -> Unit,
+    onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
+) {
+    val integratedTitleBar = LocalDesktopIntegratedTitleBar.current
+    val linuxImmersive = LocalDesktopLinuxImmersive.current
+    val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
+    val combinedItems = remember(accountPlaylists, localPlaylists) {
+        accountPlaylists + localPlaylists.map { playlist ->
+            ShelfItem(
+                title = playlist.title,
+                subtitle = "${playlist.songs.size} ${if (playlist.songs.size == 1) "song" else "songs"}",
+                thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                videoId = null,
+                browseId = LOCAL_PLAYLIST_ITEM_PREFIX + playlist.id,
+            )
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (linuxHeaderActive) Modifier.heightIn(min = linuxImmersive.titleBarHeight) else Modifier)
+                .padding(
+                    start = DESKTOP_PAGE_GUTTER + if (linuxHeaderActive) linuxImmersive.contentLeadingInset else 0.dp,
+                    end = DESKTOP_PAGE_GUTTER + if (linuxHeaderActive) linuxImmersive.pageTrailingInset else 0.dp,
+                    top = if (linuxHeaderActive) 0.dp else LocalDesktopPageTitleTopPadding.current,
+                    bottom = if (integratedTitleBar) 12.dp else if (linuxHeaderActive) 8.dp else 16.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = DesktopIcons.Navigation.AllPlaylistsGrid,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(28.dp),
+            )
+            Text("All Playlists", style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.registerTitleBarInteractive("all_playlists_header_actions"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onNewPlaylist) { Text("New playlist") }
+                TextButton(onClick = onImportSpotifyPlaylist) { Text("Import Spotify") }
+                TextButton(onClick = onReload, enabled = !loading) {
+                    Text(if (loading) "Refreshing..." else "Refresh")
+                }
+            }
+        }
+        when {
+            loading && combinedItems.isEmpty() -> Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+            else -> LibraryGridPage(
+                shelf = HomeShelf("Playlists", combinedItems),
+                gridState = gridState,
+                onItemClick = { item ->
+                    val browseId = item.browseId
+                    val local = if (browseId != null && browseId.startsWith(LOCAL_PLAYLIST_ITEM_PREFIX)) {
+                        localPlaylists.firstOrNull { it.id == browseId.removePrefix(LOCAL_PLAYLIST_ITEM_PREFIX) }
+                    } else {
+                        null
+                    }
+                    if (local != null) onOpenLocalPlaylist(local) else onOpenAccountPlaylist(item)
+                },
+                onItemLongPress = {},
+                contentPadding = contentPadding,
+                modifier = Modifier.weight(1f),
+                onNewPlaylist = onNewPlaylist,
+                onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+            )
         }
     }
 }

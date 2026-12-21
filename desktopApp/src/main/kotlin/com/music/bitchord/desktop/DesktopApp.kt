@@ -542,6 +542,7 @@ internal enum class DesktopDestination(val id: String, val label: String) {
     NEW("new", "New"),
     EXPLORE("explore", "Explore"),
     LIBRARY("library", "Library"),
+    PLAYLISTS("playlists", "All Playlists"),
     SPOTIFY("spotify", "Spotify"),
     SEARCH("search", "Search"),
     RADIO("radio", "Radio"),
@@ -679,6 +680,7 @@ internal fun BitChordDesktopApp(
     val radioListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val libraryGridState = rememberLazyGridState()
+    val allPlaylistsGridState = rememberLazyGridState()
     val spotifyGridState = rememberLazyGridState()
     /** A Library shelf's "Show all", open as a grid in place of the page. */
     var libraryShowAll by remember { mutableStateOf<HomeShelf?>(null) }
@@ -2980,7 +2982,7 @@ internal fun BitChordDesktopApp(
         val alreadyOnSearch = destination == DesktopDestination.SEARCH && selectedMoodGenre == null &&
             openedArtist == null && openedCollection == null && openedBrowse == null && overlays.settingsPage == null
         if (page != DesktopDestination.SEARCH) releaseShortcutTextFocus()
-        if (page == DesktopDestination.LIBRARY && libraryStale) {
+        if ((page == DesktopDestination.LIBRARY || page == DesktopDestination.PLAYLISTS) && libraryStale) {
             libraryStale = false
             reloadLibrary()
         }
@@ -3715,7 +3717,7 @@ internal fun BitChordDesktopApp(
      * the Playlists shelf on Home and every other destination, not just after visiting Library.
      * Account switches, playlist-picker refreshes and explicit retries still reload it.
      */
-    LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, destination == DesktopDestination.LIBRARY, overlays.playlistDialog) {
+    LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, destination == DesktopDestination.LIBRARY || destination == DesktopDestination.PLAYLISTS, overlays.playlistDialog) {
         startup.awaitInteractive()
         restoreAccount.await()
         youtubeSignedIn = DesktopYouTubeAuth.isSignedIn
@@ -3730,7 +3732,7 @@ internal fun BitChordDesktopApp(
                 accountChanged = accountChanged,
                 hasLoadedLibrary = libraryState is UiState.Success,
                 playlistDialogOpen = overlays.playlistDialog,
-                libraryVisible = destination == DesktopDestination.LIBRARY,
+                libraryVisible = destination == DesktopDestination.LIBRARY || destination == DesktopDestination.PLAYLISTS,
             )
         ) {
             return@LaunchedEffect
@@ -6419,6 +6421,18 @@ internal fun BitChordDesktopApp(
                             },
                         )
                         }
+                        destination == DesktopDestination.PLAYLISTS -> DesktopAllPlaylistsPage(
+                            accountPlaylists = sidebarAccountPlaylists,
+                            localPlaylists = playlists,
+                            loading = libraryState is UiState.Loading,
+                            gridState = allPlaylistsGridState,
+                            contentPadding = sharedPagePadding,
+                            onNewPlaylist = { overlays.playlistDialog = true },
+                            onImportSpotifyPlaylist = { overlays.spotifyImport = true },
+                            onReload = { if (libraryState !is UiState.Loading) reloadLibrary() },
+                            onOpenAccountPlaylist = { openShelfItem(it, PLAYLISTS_SHELF) },
+                            onOpenLocalPlaylist = ::openPlaylist,
+                        )
                         destination == DesktopDestination.SPOTIFY -> DesktopSpotifyLibraryPage(
                             playlists = spotifyPlaylists,
                             connected = spotifyCanvasCookie.isNotBlank(),
@@ -7022,13 +7036,13 @@ internal enum class DesktopSidebarSurfaceMode {
 
 internal fun resolveDesktopSidebarSurfaceMode(
     floating: Boolean,
-    liquidGlassAvailable: Boolean,
+    blurAvailable: Boolean,
     windowsMicaActive: Boolean = false,
     sidebarGlowEnabled: Boolean = true,
 ): DesktopSidebarSurfaceMode = when {
     floating -> DesktopSidebarSurfaceMode.FLOATING_GLASS
     windowsMicaActive -> DesktopSidebarSurfaceMode.WINDOWS_MICA
-    liquidGlassAvailable && sidebarGlowEnabled -> DesktopSidebarSurfaceMode.LIQUID_GLASS
+    blurAvailable && sidebarGlowEnabled -> DesktopSidebarSurfaceMode.LIQUID_GLASS
     else -> DesktopSidebarSurfaceMode.SOLID
 }
 
@@ -7097,40 +7111,32 @@ private fun DesktopSidebar(
     // The narrow-window floating drawer always uses blurred glass with an opaque backing.
     val floating = LocalDesktopSidebarFloating.current
     val linuxImmersive = LocalDesktopLinuxImmersive.current
-    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
-    val liquidGlassAvailable = liquidGlassEnabled &&
-        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
+    val blurAvailable = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
     val surfaceMode = resolveDesktopSidebarSurfaceMode(
         floating = floating,
-        liquidGlassAvailable = liquidGlassAvailable,
+        blurAvailable = blurAvailable,
         windowsMicaActive = windowsMicaActive,
         sidebarGlowEnabled = sidebarGlowEnabled,
     )
-    // Keep the glow node attached whenever blur + a backdrop exist; desktopMicaEdgeGlow itself
-    // renders nothing while Liquid Glass or Sidebar Glow is off.
-    val micaGlowAvailable = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME) &&
-        LocalDesktopBackdrop.current != null &&
-        isRuntimeShaderSupported()
     val sidebarSurface = when (surfaceMode) {
-        DesktopSidebarSurfaceMode.SOLID -> {
-            val baseMod = Modifier.background(sidebarColor)
-            if (micaGlowAvailable) {
-                baseMod.desktopMicaEdgeGlow(
-                    area = DesktopBlurArea.APP_CHROME,
-                    blurRadiusDp = 140f,
-                )
-            } else {
-                baseMod
-            }
-        }
+        DesktopSidebarSurfaceMode.SOLID,
+        DesktopSidebarSurfaceMode.LIQUID_GLASS -> Modifier.desktopSidebarGlow(
+            fallbackColor = sidebarColor,
+            area = DesktopBlurArea.APP_CHROME,
+            blurRadiusDp = 140f,
+            surfaceOpacity = if (DesktopTheme.isDark) 0.46f else 0.66f,
+            saturation = 1.12f,
+            contrast = 0.80f,
+            brightness = if (DesktopTheme.isDark) -0.03f else 0f,
+        )
         DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
             // Keep Modifier.background unconditionally so the modifier chain before desktopMicaEdgeGlow
             // never changes shape and detaches the backdrop node when artist tint animates to/from 0.
             val tintMod = Modifier.background(windowsMicaArtistTint)
-            if (micaGlowAvailable) {
+            if (blurAvailable) {
                 tintMod.desktopMicaEdgeGlow(
                     area = DesktopBlurArea.APP_CHROME,
                     blurRadiusDp = 140f,
@@ -7139,14 +7145,8 @@ private fun DesktopSidebar(
                 tintMod
             }
         }
-        DesktopSidebarSurfaceMode.FLOATING_GLASS,
-        DesktopSidebarSurfaceMode.LIQUID_GLASS -> {
-            val base = if (surfaceMode == DesktopSidebarSurfaceMode.FLOATING_GLASS) {
-                Modifier.background(DesktopBackground)
-            } else {
-                Modifier
-            }
-            base.desktopLiquidGlass(
+        DesktopSidebarSurfaceMode.FLOATING_GLASS -> {
+            Modifier.background(DesktopBackground).desktopLiquidGlass(
                 shape = RectangleShape,
                 area = DesktopBlurArea.APP_CHROME,
                 blurRadiusDp = 140f,
@@ -7389,8 +7389,8 @@ private fun DesktopSidebar(
                         DesktopSidebarItem(
                             icon = DesktopIcons.Navigation.AllPlaylistsGrid,
                             label = "All Playlists",
-                            selected = !settingsOpen && openedCollectionId == null && destination == DesktopDestination.LIBRARY,
-                        ) { onDestinationSelected(DesktopDestination.LIBRARY) }
+                            selected = !settingsOpen && openedCollectionId == null && destination == DesktopDestination.PLAYLISTS,
+                        ) { onDestinationSelected(DesktopDestination.PLAYLISTS) }
                     }
                     items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
                         val isLiked = playlist.browseId == "VLLM" ||
@@ -7890,7 +7890,7 @@ private fun DesktopFloatingNavigation(
     } else {
         when (destination) {
             DesktopDestination.EXPLORE -> DesktopDestination.SEARCH // Support restored legacy routes.
-            DesktopDestination.SPOTIFY -> DesktopDestination.LIBRARY
+            DesktopDestination.PLAYLISTS, DesktopDestination.SPOTIFY -> DesktopDestination.LIBRARY
             else -> tabs.firstOrNull { it.first == destination }?.first
         }
     }
