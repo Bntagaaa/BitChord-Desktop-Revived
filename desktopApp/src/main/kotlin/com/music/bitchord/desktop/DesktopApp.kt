@@ -7312,6 +7312,21 @@ internal fun resolveWindowsMicaArtistTint(
     isDarkTheme: Boolean,
 ): Color = artistAccent?.copy(alpha = if (isDarkTheme) 0.66f else 0.42f) ?: Color.Transparent
 
+internal fun resolveDesktopSidebarNavAccent(
+    baseAccent: Color,
+    pageBackdropColor: Color?,
+    isDarkTheme: Boolean,
+): Color {
+    if (pageBackdropColor == null) return baseAccent
+    val hsl = FloatArray(3).also {
+        com.music.bitchord.ui.graphics.ColorUtils.colorToHSL(pageBackdropColor.toArgb(), it)
+    }
+    if (hsl[1] < 0.08f) return baseAccent
+    hsl[1] = hsl[1].coerceIn(0.48f, 0.82f)
+    hsl[2] = if (isDarkTheme) hsl[2].coerceIn(0.62f, 0.72f) else hsl[2].coerceIn(0.38f, 0.48f)
+    return Color(com.music.bitchord.ui.graphics.ColorUtils.HSLToColor(hsl))
+}
+
 internal enum class DesktopSidebarSurfaceMode {
     FLOATING_GLASS,
     WINDOWS_MICA,
@@ -8008,7 +8023,16 @@ private fun DesktopSidebarItem(
 ) {
     val navShape = RoundedCornerShape(7.dp)
     val isDark = DesktopTheme.isDark
-    val sidebarIconAccent = DesktopTheme.palette.navAccent
+    val targetSidebarIconAccent = resolveDesktopSidebarNavAccent(
+        baseAccent = DesktopTheme.palette.navAccent,
+        pageBackdropColor = LocalDesktopArtistAccentColor.current,
+        isDarkTheme = isDark,
+    )
+    val sidebarIconAccent by animateColorAsState(
+        targetValue = targetSidebarIconAccent,
+        animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 280),
+        label = "sidebar-nav-accent",
+    )
     val selectedFill = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)
     val textColor = if (selected) DesktopForeground else DesktopForeground.copy(alpha = 0.90f)
     if (collapsed) {
@@ -8190,6 +8214,16 @@ private fun DesktopFloatingNavigation(
         color = Color.Transparent,
         tonalElevation = 0.dp,
     ) {
+        val targetNavAccent = resolveDesktopSidebarNavAccent(
+            baseAccent = DesktopTheme.palette.navAccent,
+            pageBackdropColor = LocalDesktopArtistAccentColor.current,
+            isDarkTheme = DesktopTheme.isDark,
+        )
+        val navAccent by animateColorAsState(
+            targetValue = targetNavAccent,
+            animationSpec = tween(durationMillis = if (DesktopAppearanceSettings.reduceAnimation.value) 0 else 280),
+            label = "floating-nav-accent",
+        )
         Row(
             Modifier
                 .fillMaxWidth()
@@ -8202,12 +8236,12 @@ private fun DesktopFloatingNavigation(
                     Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(if (isSelected) DesktopTheme.palette.navAccent.copy(alpha = 0.18f) else Color.Transparent)
+                        .background(if (isSelected) navAccent.copy(alpha = 0.18f) else Color.Transparent)
                         .clickable { onDestinationSelected(item) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(iconAndLabel.first, iconAndLabel.second, tint = if (isSelected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                    Icon(iconAndLabel.first, iconAndLabel.second, tint = if (isSelected) navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
                     Text(iconAndLabel.second, color = if (isSelected) DesktopForeground else DesktopSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -11121,7 +11155,7 @@ private fun DesktopCollectionPage(
                                             .height(buttonSize)
                                             .widthIn(min = playPillMinWidth)
                                             .clip(CircleShape)
-                                            .background(DesktopAccent)
+                                            .background(Color.White)
                                             .desktopHoverWash()
                                             .clickable { if (songs.isNotEmpty()) onPlaySongs(songs, 0) }
                                             .padding(horizontal = 14.dp),
@@ -11131,14 +11165,14 @@ private fun DesktopCollectionPage(
                                         Icon(
                                             painter = painterResource(Res.drawable.album_play_fill),
                                             contentDescription = null,
-                                            tint = DesktopOnAccent,
+                                            tint = Color.Black,
                                             modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             DesktopStrings["play", "Play"],
                                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
-                                            color = DesktopOnAccent,
+                                            color = Color.Black,
                                         )
                                     }
                                     val canSave = libraryState != null || (onAddCollectionToPlaylist != null && playableSongs.isNotEmpty())

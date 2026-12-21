@@ -1,6 +1,8 @@
 package com.music.bitchord.desktop
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.music.bitchord.ui.graphics.ColorUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -92,5 +94,54 @@ class DesktopSystemAccentTest {
             systemAccent = null,
         )
         assertEquals(LIGHT_PALETTE.switchAccent, fallbackLight.switchAccent)
+    }
+
+    @Test
+    fun sidebarNavAccentFallsBackWhenBackdropIsNullOrAchromatic() {
+        val baseAccent = Color(0xFF3584E4)
+        assertEquals(
+            baseAccent,
+            resolveDesktopSidebarNavAccent(
+                baseAccent = baseAccent,
+                pageBackdropColor = null,
+                isDarkTheme = true,
+            ),
+        )
+        assertEquals(
+            baseAccent,
+            resolveDesktopSidebarNavAccent(
+                baseAccent = baseAccent,
+                pageBackdropColor = Color(0xFF202020),
+                isDarkTheme = true,
+            ),
+        )
+    }
+
+    @Test
+    fun sidebarNavAccentFollowsBackdropHueWithLegibleLightness() {
+        val baseAccent = Color(0xFFFA586A)
+        val blueWash = appleArtistWash(0xFF3584E4.toInt(), isLightTheme = false)
+        val darkAccent = resolveDesktopSidebarNavAccent(
+            baseAccent = baseAccent,
+            pageBackdropColor = blueWash,
+            isDarkTheme = true,
+        )
+        val lightAccent = resolveDesktopSidebarNavAccent(
+            baseAccent = baseAccent,
+            pageBackdropColor = blueWash,
+            isDarkTheme = false,
+        )
+
+        val washHsl = FloatArray(3).also { ColorUtils.colorToHSL(blueWash.toArgb(), it) }
+        val darkHsl = FloatArray(3).also { ColorUtils.colorToHSL(darkAccent.toArgb(), it) }
+        val lightHsl = FloatArray(3).also { ColorUtils.colorToHSL(lightAccent.toArgb(), it) }
+
+        assertEquals(washHsl[0], darkHsl[0], 4f)
+        assertTrue(darkHsl[1] in 0.47f..0.83f)
+        assertTrue(darkHsl[2] in 0.61f..0.73f)
+
+        assertEquals(washHsl[0], lightHsl[0], 4f)
+        assertTrue(lightHsl[1] in 0.47f..0.83f)
+        assertTrue(lightHsl[2] in 0.37f..0.49f)
     }
 }
