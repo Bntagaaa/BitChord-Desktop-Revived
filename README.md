@@ -34,14 +34,11 @@
 > [!IMPORTANT]
 > BitChord Desktop Revived is an unofficial fork of the original BitChord desktop app. I maintain and release Revived independently. I don’t collaborate with the teams behind other BitChord forks and am not affiliated with them. The credits in this README acknowledge specific code or ideas used in Revived. You can find builds I publish for Revived on the GitHub Releases page.
 
-
-
+> For Android version Download it Here [BitChord Android Connect](https://github.com/Bntagaaa/BitChord-Android-Connect/releases).
 
 <div align="center">
 
 <h2 id="features">✨ Highlights</h2>
-
-
 
 <table>
   <tr>
@@ -49,51 +46,52 @@
 
 #### 🎵 Playback & Audio
 - **YouTube Music streaming** — search, browse, and play music directly from YouTube Music.
-- **Lossless & Hi-Res audio** — enjoy FLAC and ALAC from supported module sources.
+- **Lossless & Bit-Perfect audio** — enjoy FLAC and ALAC from supported module sources, with **WASAPI Exclusive**, **ASIO**, DSP bypass, and optional 100% volume lock on Windows.
+- **4-Stem Karaoke mode** — sing along with real-time stem separation, mid-track toggling, and Cross Control active-device sync.
 - **Next-Generation AutoMix** — AI-assisted beat and vocal analysis for intelligent song transitions.
 - **Gapless playback & Crossfade** — seamless transitions between tracks.
-- **Advanced audio controls** — equalizer, playback settings, and customizable audio output.
-- **Music Videos** — switch between audio and music video playback.
-- **Offline downloads** — download individual tracks and entire playlists.
-- **Local music library** — play and organize music stored on your device.
+- **Advanced audio controls** — equalizer, dedicated Windows Audio Configuration, and customizable audio output.
+- **Music Videos** — switch smoothly between audio and music video playback, including live video in the mini-player.
+- **10x Faster Offline Downloads** — powered by an OkHttp bounded-range download engine with automatic re-resolution, offline artwork caching, and instant offline playlists.
+- **Local music library** — play and organize music stored on your device, including embedded ID3v2 lyrics.
 - **Best Part** — jump directly to the most replayed section of a song.
 
 #### 🔗 Connectivity & Synchronization
-- **Cross Control** — remotely control and transfer playback between desktop and Android using [BitChord Android Connect](https://github.com/Bntagaaa/BitChord-Android-Connect).
+- **Cross Control** — remotely control and transfer playback, music video switches, and active-device karaoke between desktop and Android using [BitChord Android Connect](https://github.com/Bntagaaa/BitChord-Android-Connect).
 - **Secure device pairing** — encrypted communication, automatic discovery, PIN and QR pairing.
 - **Google Drive Backup & Restore** — synchronize listening history, statistics, and Replay data across desktop and Android clients using BitChord Android Connect.
 - **Local Backup & Restore** — export and import your data through portable JSON files.
 - **Google account integration** — access personalized YouTube Music content.
 - **Spotify integration** — access your Spotify library and import playlists.
-- **Discord Rich Presence** — share your current listening activity.
-- **ListenBrainz scrobbling** — keep track of your listening activity.
+- **Discord Rich Presence** — share your current listening activity with live preview.
+- **ListenBrainz & Custom Scrobbling** — track your listening activity with ListenBrainz and custom ListenBrainz-compatible servers.
 - **Extensible module sources** — customize supported music sources and integrations.
 
     </td>
     <td width="50%" valign="top">
 
 #### 🎨 Design & Listening Experience
-- **Apple Music-inspired interface** — a refined desktop experience inspired by Apple Music for macOS.
+- **Liquid Glass & Apple Music-inspired UI** — refined desktop design featuring Liquid Glass backdrop shaders, Minimal Glass modals, floating top bars, and a redesigned sidebar with ambient edge glow.
+- **System Accent & Adaptive Colors** — OS system accent color integration, Windows Mica sidebar tinting, and animated collection backdrop washes.
 - **Immersive Artist Motion** — animated artist backgrounds, adaptive colors, and artist wordmarks.
-- **Animated album artwork & Spotify Canvas** — bring your music to life with motion visuals.
-- **Advanced synchronized lyrics** — animated word-level lyrics, translation, and romanization.
-- **Classic & Centered Player layouts** — customize your fullscreen listening experience.
+- **Animated album artwork & Spotify Canvas** — bring your music to life with motion visuals (with optional Canvas toggle).
+- **Advanced synchronized lyrics** — timed YouTube Music lyrics, animated word-level cascade, held-note bloom, gap dot pulse, translation, and romanization.
+- **Classic & Centered Player layouts** — customize your fullscreen listening experience with interactive layout previews.
 - **Dynamic mesh gradients** — immersive backgrounds generated from artwork colors.
-- **Floating Player** — elegant playback controls with integrated lyrics and queue access.
+- **Floating Mini-Player** — compact controls with expandable track scrubbing, live video, lyrics, and queue access.
 - **Picture-in-Picture** — enjoy supported music visuals while using other applications.
 - **Appearance customization** — light and dark themes, typography, blur, and visual effects.
 
 #### 💻 Desktop & Library Experience
-- **Designed for Windows & Linux** — desktop-focused layouts and platform integrations.
-- **Native Windows title bar** — integrated window controls and modern desktop styling.
-- **Personalized Radio & Supermix** — discover music through personalized stations and recommendations.
+- **Designed for Windows & Linux** — desktop-focused layouts, native Windows caption/Mica, and native Linux immersive window controls (with optional OS system title bar).
+- **Customizable Home & Learned Top Picks** — personalize Home sections and get smarter recommendations, Radio, and Supermix.
 - **BitChord Replay** — explore listening history, top songs, artists, albums, genres, and statistics.
-- **Organized music library** — dedicated tabs for playlists, albums, artists, and subscriptions.
-- **Quick Search** — instantly find music with `Ctrl+K`.
-- **Keyboard shortcuts** — access playback and navigation controls, with `Ctrl+/` for the shortcut guide.
-- **Native media controls** — control playback through your operating system.
+- **Song Credits & Artist Picker** — view YouTube stats, release dates, and full song credits, and pick which credited artist to open.
+- **Organized music library** — dedicated All Playlists view, playlist search filtering, library-only search filter, albums, artists, and subscriptions.
+- **Quick Search & Shortcuts** — instantly find music with `Ctrl+K` and view shortcuts with `Ctrl+/`.
+- **Smooth Scrolling & Native Media Controls** — physics-based mouse-wheel scrolling, precision touchpad support, and OS media controls.
 - **Unified Video Engine** — shared rendering architecture for animated artwork, Canvas, music videos, and Picture-in-Picture.
-- **Smart Memory Management** — adaptive cache management and native resource optimizations.
+- **Smart Memory Management** — adaptive cache management, shared blur caching, and native resource optimizations.
 - **Free & Open Source** — transparent, community-driven development under GPLv3.
 
     </td>
@@ -103,8 +101,7 @@
 </div>
 
 <div align="center">
-
-<h2 id="downloads">Download BitChord Desktop Revived for Windows and Linux</h2>
+<h2 id="downloads">Download BitChord Desktop Revived</h2>
 
 <a href="https://github.com/Bntagaaa/BitChord-Desktop-Revived/releases" target="_blank" rel="noopener noreferrer"><img src="https://github.com/Bntagaaa/BitChord-Desktop-Revived/blob/1.9.1/yeyyeyyyyeyey-Artboard-1.svg" alt="Download BitChord Desktop Revived for Windows and Linux" height="55"/></a>
 <a href="https://github.com/Bntagaaa/BitChord-Desktop-Revived/releases" target="_blank" rel="noopener noreferrer"><img src="https://github.com/Bntagaaa/BitChord-Desktop-Revived/blob/main/yeyyeyyyyeyey-Artboard-1-copy.svg" alt="Download BitChord Desktop Revived for Windows and Linux" height="55"/></a>
