@@ -1,21 +1,40 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.Http
+import com.music.bitchord.data.innertube.PlayerClient
+import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.Job
-import java.util.concurrent.ConcurrentHashMap
-import java.net.HttpURLConnection
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.OutputStream
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /** Downloads resolved audio into the user's own BitChord folder. */
 object DesktopDownloadManager {
     private val activeJobs = ConcurrentHashMap<String, Job>()
+
+    /**
+     * Shares [Http.client]'s IPv4-first DNS, connection pool, and HTTP/2 stack so googlevideo
+     * sees the same address family and headers (`Origin`, `Referer`, `User-Agent`) that minted
+     * the URL — unlike `HttpURLConnection`, which can pick IPv6 and silently drops `Origin`.
+     */
+    private val downloadClient: OkHttpClient by lazy {
+        Http.client.newBuilder()
+            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+    }
 
     /** Keeps an interrupted transfer in place and resumes it when the user tries again. */
     suspend fun download(
@@ -62,48 +81,15 @@ object DesktopDownloadManager {
                 return Result.success(song.copy(localUri = target.toUri().toString(), localPath = target.toString()))
             }
 
-            val existing = if (Files.isRegularFile(temporary)) Files.size(temporary) else 0L
-            val connection = URI(stream.url).toURL().openConnection() as? HttpURLConnection
-                ?: error("Downloads require an HTTP audio stream")
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            connection.setRequestProperty("User-Agent", DOWNLOAD_USER_AGENT)
-            stream.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
-            if (existing > 0L) connection.setRequestProperty("Range", "bytes=$existing-")
-            try {
-                val status = connection.responseCode
-                check(status in 200..299) { "Download failed (HTTP $status)" }
-                val append = existing > 0L && status == HttpURLConnection.HTTP_PARTIAL
-                val offset = if (append) existing else 0L
-                val total = connection.getHeaderField("Content-Range")
-                    ?.substringAfterLast('/')
-                    ?.toLongOrNull()
-                    ?.takeIf { it > 0L }
-                    ?: connection.contentLengthLong.takeIf { it > 0L }?.let { it + offset }
-                if (!append && existing > 0L) Files.deleteIfExists(temporary)
-                Files.newOutputStream(
-                    temporary,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.WRITE,
-                    if (append) StandardOpenOption.APPEND else StandardOpenOption.TRUNCATE_EXISTING,
-                ).use { output ->
-                    connection.inputStream.use { input ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var downloaded = offset
-                        onProgress(downloaded, total)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            if (read == 0) continue
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            onProgress(downloaded, total)
-                        }
-                    }
-                }
-            } finally {
-                connection.disconnect()
+            if (stream.windowedReads) {
+                downloadWindowed(
+                    initialStream = stream,
+                    temporary = temporary,
+                    onProgress = onProgress,
+                    reResolve = { DesktopMusicSources.resolve(song, quality, forDownload = true).getOrThrow() },
+                )
+            } else {
+                downloadDirect(stream, temporary, onProgress)
             }
             check(Files.size(temporary) > 0L) { "Download failed: nothing was sent" }
             runCatching {
@@ -120,6 +106,248 @@ object DesktopDownloadManager {
             if (job != null) activeJobs.remove(song.videoId, job)
         }
     }
+
+    /**
+     * Downloads a windowed stream (YouTube / googlevideo) in bounded `Range` chunks using OkHttp.
+     *
+     * googlevideo paces a single unbounded GET down to playback speed (~15 KB/s) or rejects it with
+     * HTTP 403, whereas bounded ranges transfer at line rate. If a URL is refused (403/404/410),
+     * [onRefused] benches the client that minted it and [reResolve] fetches a replacement.
+     */
+    internal suspend fun downloadWindowed(
+        initialStream: DesktopStream,
+        temporary: Path,
+        onProgress: (downloaded: Long, total: Long?) -> Unit = { _, _ -> },
+        client: OkHttpClient = downloadClient,
+        onRefused: (url: String, code: Int) -> Unit = StreamResolver::onPlaybackRefused,
+        reResolve: suspend () -> DesktopStream,
+        maxChunkBytes: Long = CHUNK_BYTES,
+    ) {
+        var url = initialStream.url
+        var headers = effectiveHeaders(url, initialStream.headers)
+        var reresolves = 0
+
+        var total: Long = run {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                when (val length = resolveContentLength(client, url, headers)) {
+                    is LengthResult.Known -> return@run length.bytes
+                    is LengthResult.Refused -> {
+                        onRefused(url, length.code)
+                        if (reresolves >= MAX_RERESOLVES) {
+                            error("Download refused before start (HTTP ${length.code})")
+                        }
+                        reresolves++
+                        val replacement = reResolve()
+                        url = replacement.url
+                        headers = effectiveHeaders(url, replacement.headers)
+                    }
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            error("Unreachable")
+        }
+
+        val existing = if (Files.isRegularFile(temporary)) Files.size(temporary) else 0L
+        var position = when {
+            existing > total -> {
+                Files.deleteIfExists(temporary)
+                0L
+            }
+            existing == total && total > 0L -> {
+                onProgress(total, total)
+                return
+            }
+            else -> existing
+        }
+        var wroteNewBytes = false
+        val buffer = ByteArray(BUFFER_BYTES)
+        var output: OutputStream? = null
+
+        try {
+            onProgress(position, total)
+            while (position < total) {
+                currentCoroutineContext().ensureActive()
+                val chunkSize = minOf(maxChunkBytes, PlayerClient.rangeBytesFor(url), total - position)
+                val end = position + chunkSize - 1
+                val request = buildRequest(url, headers, "bytes=$position-$end")
+                val response = client.newCall(request).execute()
+
+                if (response.code in REFUSAL_CODES) {
+                    val code = response.code
+                    response.close()
+                    onRefused(url, code)
+                    if (reresolves >= MAX_RERESOLVES) {
+                        error("Download refused after ${position}B (HTTP $code)")
+                    }
+                    reresolves++
+                    val replacement = reResolve()
+                    url = replacement.url
+                    headers = effectiveHeaders(url, replacement.headers)
+
+                    val newTotal = when (val length = resolveContentLength(client, url, headers)) {
+                        is LengthResult.Known -> length.bytes
+                        is LengthResult.Refused -> {
+                            onRefused(url, length.code)
+                            error("Download refused after re-resolve (HTTP ${length.code})")
+                        }
+                    }
+                    when {
+                        position == 0L -> total = newTotal
+                        !wroteNewBytes && newTotal != total -> {
+                            output?.close()
+                            output = null
+                            Files.deleteIfExists(temporary)
+                            position = 0L
+                            total = newTotal
+                        }
+                        wroteNewBytes && newTotal != total -> {
+                            error("The stream changed mid-download — try again")
+                        }
+                    }
+                    continue
+                }
+
+                response.use {
+                    check(it.code in 200..299) { "Download failed (HTTP ${it.code})" }
+                    if (it.code == HTTP_OK && position > 0L) {
+                        error("Server ignored Range header (HTTP 200)")
+                    }
+                    val body = it.body ?: error("Download failed: empty response")
+                    val sink = output ?: openPart(temporary, append = position > 0L).also { opened -> output = opened }
+                    val source = body.byteStream()
+                    var readForChunk = 0L
+                    while (readForChunk < chunkSize) {
+                        currentCoroutineContext().ensureActive()
+                        val wanted = minOf(buffer.size.toLong(), chunkSize - readForChunk).toInt()
+                        val read = source.read(buffer, 0, wanted)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        sink.write(buffer, 0, read)
+                        readForChunk += read
+                        position += read
+                        wroteNewBytes = true
+                        onProgress(position, total)
+                    }
+                    if (readForChunk == 0L) error("Download stalled at ${position}B")
+                }
+            }
+            output?.flush()
+        } finally {
+            output?.close()
+        }
+        check(position == total && Files.size(temporary) > 0L) {
+            "Download stopped at ${position}B of $total — try again"
+        }
+    }
+
+    /** Downloads a non-windowed HTTP stream with a single OkHttp GET and `.part` resume support. */
+    internal suspend fun downloadDirect(
+        stream: DesktopStream,
+        temporary: Path,
+        onProgress: (downloaded: Long, total: Long?) -> Unit = { _, _ -> },
+        client: OkHttpClient = downloadClient,
+    ) {
+        val existing = if (Files.isRegularFile(temporary)) Files.size(temporary) else 0L
+        val request = buildRequest(
+            url = stream.url,
+            headers = stream.headers,
+            rangeHeader = if (existing > 0L) "bytes=$existing-" else null,
+        )
+        client.newCall(request).execute().use { response ->
+            val status = response.code
+            check(status in 200..299) { "Download failed (HTTP $status)" }
+            val append = existing > 0L && status == HTTP_PARTIAL
+            val offset = if (append) existing else 0L
+            val total = response.header("Content-Range")
+                ?.substringAfterLast('/')
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+                ?: response.header("Content-Length")
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+                    ?.let { it + offset }
+            if (!append && existing > 0L) Files.deleteIfExists(temporary)
+            val body = response.body ?: error("Download failed: empty response")
+            var downloaded = offset
+            openPart(temporary, append = append).use { output ->
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(BUFFER_BYTES)
+                    onProgress(downloaded, total)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        onProgress(downloaded, total)
+                    }
+                }
+                output.flush()
+            }
+            if (total != null && downloaded < total) {
+                error("Download stopped at ${downloaded}B of $total — try again")
+            }
+        }
+    }
+
+    private sealed interface LengthResult {
+        data class Known(val bytes: Long) : LengthResult
+        data class Refused(val code: Int) : LengthResult
+    }
+
+    private fun resolveContentLength(
+        client: OkHttpClient,
+        url: String,
+        headers: Map<String, String>,
+    ): LengthResult {
+        url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
+            ?.takeIf { it > 0L }
+            ?.let { return LengthResult.Known(it) }
+
+        val request = buildRequest(url, headers, "bytes=0-0")
+        client.newCall(request).execute().use { response ->
+            if (response.code in REFUSAL_CODES) {
+                return LengthResult.Refused(response.code)
+            }
+            check(response.code in 200..299) { "Track unavailable (HTTP ${response.code})" }
+            val total = response.header("Content-Range")
+                ?.substringAfterLast('/')
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+                ?: response.header("Content-Length")
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L && response.code == HTTP_OK }
+                ?: error("Track unavailable: no length to fetch")
+            return LengthResult.Known(total)
+        }
+    }
+
+    private fun effectiveHeaders(url: String, headers: Map<String, String>): Map<String, String> =
+        when {
+            headers.isNotEmpty() -> headers
+            url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") == true -> StreamResolver.mediaHeadersFor(url)
+            else -> emptyMap()
+        }
+
+    private fun buildRequest(url: String, headers: Map<String, String>, rangeHeader: String?): Request =
+        Request.Builder()
+            .url(url)
+            .header("User-Agent", DOWNLOAD_USER_AGENT)
+            .apply {
+                headers.forEach { (name, value) -> header(name, value) }
+                if (rangeHeader != null) header("Range", rangeHeader)
+            }
+            .build()
+
+    private fun openPart(temporary: Path, append: Boolean): OutputStream =
+        Files.newOutputStream(
+            temporary,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE,
+            if (append) StandardOpenOption.APPEND else StandardOpenOption.TRUNCATE_EXISTING,
+        )
 
     fun cancel(videoId: String) {
         activeJobs[videoId]?.cancel(CancellationException("Download cancelled"))
@@ -177,6 +405,12 @@ object DesktopDownloadManager {
 
     private const val CONNECT_TIMEOUT_MS = 20_000
     private const val READ_TIMEOUT_MS = 30_000
+    private const val CHUNK_BYTES = 2L * 1024 * 1024
+    private const val BUFFER_BYTES = 64 * 1024
+    private const val MAX_RERESOLVES = 2
+    private const val HTTP_OK = 200
+    private const val HTTP_PARTIAL = 206
+    private val REFUSAL_CODES = setOf(403, 404, 410)
     private const val DOWNLOAD_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"

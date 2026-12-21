@@ -1,12 +1,20 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.Http
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.io.OutputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -39,6 +47,17 @@ internal object DesktopManifestDownload {
                 else -> null
             }
 
+    private const val SEGMENT_CONCURRENCY = 4
+    private const val CONNECT_TIMEOUT_MS = 20_000L
+    private const val READ_TIMEOUT_MS = 30_000L
+
+    private val manifestClient: OkHttpClient by lazy {
+        Http.client.newBuilder()
+            .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     /** Fetches every segment of [stream] and writes the joined [extension] file to [sink]. */
     suspend fun save(
         stream: DesktopStream,
@@ -49,18 +68,14 @@ internal object DesktopManifestDownload {
         onProgress: (done: Long, total: Long) -> Unit,
     ) {
         fun fetch(target: String): ByteArray {
-            val connection = URI(target).toURL().openConnection() as? HttpURLConnection
-                ?: error("Downloads require an HTTP audio stream")
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 30_000
-            connection.setRequestProperty("User-Agent", userAgent)
-            stream.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
-            try {
-                val status = connection.responseCode
-                check(status in 200..299) { "Segment failed (HTTP $status)" }
-                return connection.inputStream.use { it.readBytes() }
-            } finally {
-                connection.disconnect()
+            val request = Request.Builder()
+                .url(target)
+                .header("User-Agent", userAgent)
+                .apply { stream.headers.forEach { (name, value) -> header(name, value) } }
+                .build()
+            manifestClient.newCall(request).execute().use { response ->
+                check(response.code in 200..299) { "Segment failed (HTTP ${response.code})" }
+                return response.body?.bytes() ?: error("Segment failed: empty response")
             }
         }
 
@@ -75,14 +90,28 @@ internal object DesktopManifestDownload {
         val total = mediaRefs.size + 1L
 
         val init = fetch(resolve(initRef))
-        onProgress(1, total)
-        val scope = currentCoroutineContext()
-        // Lazy, so a hi-res track is never more than one segment in memory.
-        val media = mediaRefs.asSequence().mapIndexed { i, ref ->
-            scope.ensureActive()
-            fetch(resolve(ref)).also { onProgress(i + 2L, total) }
+        val completed = AtomicLong(1L)
+        onProgress(1L, total)
+
+        assembleSegments(tempDir, extension, init, sink) { consume ->
+            for (batch in mediaRefs.chunked(SEGMENT_CONCURRENCY)) {
+                currentCoroutineContext().ensureActive()
+                val segments = coroutineScope {
+                    batch.map { ref ->
+                        async(Dispatchers.IO) {
+                            currentCoroutineContext().ensureActive()
+                            fetch(resolve(ref)).also {
+                                onProgress(completed.incrementAndGet(), total)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for (segment in segments) {
+                    currentCoroutineContext().ensureActive()
+                    consume(segment)
+                }
+            }
         }
-        assemble(tempDir, extension, init, media, sink)
         sink.flush()
     }
 
@@ -90,24 +119,59 @@ internal object DesktopManifestDownload {
     internal fun assemble(tempDir: File, extension: String, init: ByteArray, media: Sequence<ByteArray>, sink: OutputStream) {
         when (extension) {
             "flac" -> writeFlac(tempDir, init, media, sink)
-            else -> {
-                // Joined in a temporary file first, because the whole-file index goes in front.
-                val joined = File.createTempFile("manifest-", ".m4a", tempDir)
-                try {
-                    joined.outputStream().buffered().use { out ->
-                        out.write(init)
-                        media.forEach { segment ->
-                            Mp4.boxes(segment).filter { it.type != "styp" && it.type != "sidx" }.forEach {
-                                out.write(segment, it.offset, it.size)
-                            }
-                        }
-                    }
-                    val bytes = joined.readBytes()
-                    sink.write(Mp4.withSidx(bytes))
-                } finally {
-                    joined.delete()
-                }
+            else -> writeM4a(tempDir, init, media, sink)
+        }
+    }
+
+    private suspend fun assembleSegments(
+        tempDir: File,
+        extension: String,
+        init: ByteArray,
+        sink: OutputStream,
+        forEachSegment: suspend ((ByteArray) -> Unit) -> Unit,
+    ) {
+        when (extension) {
+            "flac" -> writeFlacStreaming(tempDir, init, sink, forEachSegment)
+            else -> writeM4aStreaming(tempDir, init, sink, forEachSegment)
+        }
+    }
+
+    private fun writeM4a(tempDir: File, init: ByteArray, media: Sequence<ByteArray>, sink: OutputStream) {
+        val joined = File.createTempFile("manifest-", ".m4a", tempDir)
+        try {
+            joined.outputStream().buffered().use { out ->
+                out.write(init)
+                media.forEach { segment -> writeM4aSegment(segment, out) }
             }
+            val bytes = joined.readBytes()
+            sink.write(Mp4.withSidx(bytes))
+        } finally {
+            joined.delete()
+        }
+    }
+
+    private suspend fun writeM4aStreaming(
+        tempDir: File,
+        init: ByteArray,
+        sink: OutputStream,
+        forEachSegment: suspend ((ByteArray) -> Unit) -> Unit,
+    ) {
+        val joined = File.createTempFile("manifest-", ".m4a", tempDir)
+        try {
+            joined.outputStream().buffered().use { out ->
+                out.write(init)
+                forEachSegment { segment -> writeM4aSegment(segment, out) }
+            }
+            val bytes = joined.readBytes()
+            sink.write(Mp4.withSidx(bytes))
+        } finally {
+            joined.delete()
+        }
+    }
+
+    private fun writeM4aSegment(segment: ByteArray, out: OutputStream) {
+        Mp4.boxes(segment).filter { it.type != "styp" && it.type != "sidx" }.forEach {
+            out.write(segment, it.offset, it.size)
         }
     }
 
@@ -206,6 +270,39 @@ internal object DesktopManifestDownload {
 
     /** FLAC-in-MP4 to native FLAC; frames go to a temporary file until STREAMINFO's total is known. */
     private fun writeFlac(tempDir: File, init: ByteArray, media: Sequence<ByteArray>, sink: OutputStream) {
+        val (track, blocks) = parseFlacInit(init)
+        val frames = File.createTempFile("manifest-", ".flac", tempDir)
+        try {
+            var ticks = 0L
+            frames.outputStream().buffered().use { out ->
+                media.forEach { segment -> ticks += writeFlacSegment(segment, track, out) }
+            }
+            finishFlac(track, blocks, ticks, frames, sink)
+        } finally {
+            frames.delete()
+        }
+    }
+
+    private suspend fun writeFlacStreaming(
+        tempDir: File,
+        init: ByteArray,
+        sink: OutputStream,
+        forEachSegment: suspend ((ByteArray) -> Unit) -> Unit,
+    ) {
+        val (track, blocks) = parseFlacInit(init)
+        val frames = File.createTempFile("manifest-", ".flac", tempDir)
+        try {
+            var ticks = 0L
+            frames.outputStream().buffered().use { out ->
+                forEachSegment { segment -> ticks += writeFlacSegment(segment, track, out) }
+            }
+            finishFlac(track, blocks, ticks, frames, sink)
+        } finally {
+            frames.delete()
+        }
+    }
+
+    private fun parseFlacInit(init: ByteArray): Pair<Mp4.Track, List<Pair<Int, ByteArray>>> {
         val track = Mp4.track(init) ?: error("Not an MP4 initialisation segment")
         val stsd = Mp4.find(init, "moov", "trak", "mdia", "minf", "stbl", "stsd") ?: error("No sample description")
         val entry = Mp4.boxes(init, stsd.content + 8, stsd.end).firstOrNull()
@@ -214,40 +311,44 @@ internal object DesktopManifestDownload {
         val dfla = Mp4.boxes(init, entry.content + 28, entry.end).firstOrNull { it.type == "dfLa" }
             ?: error("FLAC stream has no dfLa")
         val blocks = metadataBlocks(init.copyOfRange(dfla.content + 4, dfla.end))
+        return track to blocks
+    }
 
-        val frames = File.createTempFile("manifest-", ".flac", tempDir)
-        try {
-            var ticks = 0L
-            frames.outputStream().buffered().use { out ->
-                media.forEach { segment ->
-                    Mp4.boxes(segment).filter { it.type == "moof" }.forEach { moof ->
-                        val samples = Mp4.samples(segment, moof, track) ?: error("Unreadable FLAC fragment")
-                        samples.forEach {
-                            out.write(segment, it.offset, it.size)
-                            ticks += it.duration
-                        }
-                    }
-                }
+    private fun writeFlacSegment(segment: ByteArray, track: Mp4.Track, out: OutputStream): Long {
+        var ticks = 0L
+        Mp4.boxes(segment).filter { it.type == "moof" }.forEach { moof ->
+            val samples = Mp4.samples(segment, moof, track) ?: error("Unreadable FLAC fragment")
+            samples.forEach {
+                out.write(segment, it.offset, it.size)
+                ticks += it.duration
             }
-            if (ticks <= 0) error("Manifest held no audio")
-
-            val info = blocks.first().second
-            val rate = ((info[10].toLong() and 0xFF) shl 12) or ((info[11].toLong() and 0xFF) shl 4) or
-                ((info[12].toLong() and 0xFF) shr 4)
-            val totalSamples = if (track.timescale > 0 && rate > 0) ticks * rate / track.timescale else ticks
-            info[13] = ((info[13].toInt() and 0xF0) or ((totalSamples shr 32).toInt() and 0x0F)).toByte()
-            for (i in 0 until 4) info[14 + i] = (totalSamples shr (8 * (3 - i))).toByte()
-
-            sink.write("fLaC".toByteArray(Charsets.ISO_8859_1))
-            blocks.forEachIndexed { i, (type, body) ->
-                val last = if (i == blocks.lastIndex) 0x80 else 0
-                sink.write(byteArrayOf((last or type).toByte(), (body.size shr 16).toByte(), (body.size shr 8).toByte(), body.size.toByte()))
-                sink.write(body)
-            }
-            frames.inputStream().use { it.copyTo(sink) }
-        } finally {
-            frames.delete()
         }
+        return ticks
+    }
+
+    private fun finishFlac(
+        track: Mp4.Track,
+        blocks: List<Pair<Int, ByteArray>>,
+        ticks: Long,
+        frames: File,
+        sink: OutputStream,
+    ) {
+        if (ticks <= 0) error("Manifest held no audio")
+
+        val info = blocks.first().second
+        val rate = ((info[10].toLong() and 0xFF) shl 12) or ((info[11].toLong() and 0xFF) shl 4) or
+            ((info[12].toLong() and 0xFF) shr 4)
+        val totalSamples = if (track.timescale > 0 && rate > 0) ticks * rate / track.timescale else ticks
+        info[13] = ((info[13].toInt() and 0xF0) or ((totalSamples shr 32).toInt() and 0x0F)).toByte()
+        for (i in 0 until 4) info[14 + i] = (totalSamples shr (8 * (3 - i))).toByte()
+
+        sink.write("fLaC".toByteArray(Charsets.ISO_8859_1))
+        blocks.forEachIndexed { i, (type, body) ->
+            val last = if (i == blocks.lastIndex) 0x80 else 0
+            sink.write(byteArrayOf((last or type).toByte(), (body.size shr 16).toByte(), (body.size shr 8).toByte(), body.size.toByte()))
+            sink.write(body)
+        }
+        frames.inputStream().use { it.copyTo(sink) }
     }
 
     /** `dfLa`'s payload as (type, body) pairs, STREAMINFO first. */
