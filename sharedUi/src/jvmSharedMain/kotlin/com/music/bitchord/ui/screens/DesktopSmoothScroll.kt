@@ -112,6 +112,84 @@ fun isDiscreteMouseWheelDelta(dx: Float, dy: Float): Boolean {
     return abs(doubled - nearestHalf) < 0.08f
 }
 
+private fun isWindowsHost(): Boolean =
+    System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)
+
+/**
+ * Stateful scroll-input classifier that separates discrete mouse wheel ticks from precision
+ * touchpad gestures and inertia frames. On Windows, WM_MOUSEWHEEL ticks are exact integer
+ * multiples of WHEEL_DELTA (1.0, 2.0, ...), whereas precision touchpads emit high-frequency
+ * fractional deltas (including 0.5 steps and occasional 1.0/2.0 frames mid-swipe) that must
+ * stay 1:1 native.
+ */
+class DesktopScrollInputClassifier(
+    private val isWindows: Boolean = isWindowsHost(),
+) {
+    private var touchpadLatchUntilNanos: Long = 0L
+    private var lastEventNanos: Long = 0L
+    private var lastAbsY: Float = 0f
+
+    fun shouldSmoothWheel(dx: Float, dy: Float, nowNanos: Long = System.nanoTime()): Boolean {
+        val absX = abs(dx)
+        val absY = abs(dy)
+        if (absX > 0.01f) {
+            touchpadLatchUntilNanos = nowNanos + TOUCHPAD_LATCH_NANOS
+            lastEventNanos = nowNanos
+            lastAbsY = absY
+            return false
+        }
+        if (absY < 0.0001f || absY > 12f) {
+            return false
+        }
+
+        val isDiscreteShape = if (isWindows) {
+            absY >= 0.96f && abs(absY - absY.roundToInt().toFloat()) < 0.02f
+        } else {
+            isDiscreteMouseWheelDelta(dx, dy)
+        }
+
+        if (!isDiscreteShape) {
+            touchpadLatchUntilNanos = nowNanos + TOUCHPAD_LATCH_NANOS
+            lastEventNanos = nowNanos
+            lastAbsY = absY
+            return false
+        }
+
+        if (nowNanos < touchpadLatchUntilNanos) {
+            touchpadLatchUntilNanos = nowNanos + TOUCHPAD_LATCH_NANOS
+            lastEventNanos = nowNanos
+            lastAbsY = absY
+            return false
+        }
+
+        if (isWindows &&
+            lastEventNanos != 0L &&
+            (nowNanos - lastEventNanos) < HIGH_RATE_DELTA_WINDOW_NANOS &&
+            abs(absY - lastAbsY) > 0.01f
+        ) {
+            touchpadLatchUntilNanos = nowNanos + TOUCHPAD_LATCH_NANOS
+            lastEventNanos = nowNanos
+            lastAbsY = absY
+            return false
+        }
+
+        lastEventNanos = nowNanos
+        lastAbsY = absY
+        return true
+    }
+
+    fun reset() {
+        touchpadLatchUntilNanos = 0L
+        lastEventNanos = 0L
+        lastAbsY = 0f
+    }
+
+    private companion object {
+        const val TOUCHPAD_LATCH_NANOS = 400_000_000L
+        const val HIGH_RATE_DELTA_WINDOW_NANOS = 22_000_000L
+    }
+}
+
 private val WHEEL_STEP_DP = 104.dp
 
 /**
@@ -128,11 +206,13 @@ fun Modifier.desktopSmoothWheelScroll(state: ScrollableState): Modifier = compos
     val stepPx = with(density) { WHEEL_STEP_DP.toPx() }
     val scope = rememberCoroutineScope()
     val physics = remember(state) { DesktopSmoothScrollPhysics() }
+    val classifier = remember(state) { DesktopScrollInputClassifier() }
     val jobHolder = remember(state) { arrayOfNulls<Job>(1) }
 
     LaunchedEffect(state) {
         // Ensure stale momentum is cleared if the scrollable state instance changes.
         physics.reset()
+        classifier.reset()
     }
 
     this.pointerInput(state, stepPx) {
@@ -146,7 +226,7 @@ fun Modifier.desktopSmoothWheelScroll(state: ScrollableState): Modifier = compos
                 if (change.isConsumed) continue
 
                 val delta = change.scrollDelta
-                if (!isDiscreteMouseWheelDelta(delta.x, delta.y)) {
+                if (!classifier.shouldSmoothWheel(delta.x, delta.y)) {
                     // Touchpad or non-wheel input: drop any pending wheel animation and pass through 1:1.
                     physics.reset()
                     jobHolder[0]?.cancel()

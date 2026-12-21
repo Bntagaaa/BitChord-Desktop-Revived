@@ -5,9 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -37,6 +34,9 @@ private const val LIQUID_VIBRANCY = 1f
 private const val LIQUID_LENS_HEIGHT = 0.5f
 private const val LIQUID_LENS_AMOUNT = 0.5f
 private const val LIQUID_RESOLUTION_SCALE = 0.33f
+// A 140dp ambient edge-bleed glow is visually identical at 1/8 scale while cutting pixel
+// count ~7x and blur kernel ~2.6x on Windows D3D12/DirectComposition.
+private const val SIDEBAR_GLOW_RESOLUTION_SCALE = 0.125f
 
 /**
  * Applies mobile BitChord's refractive Liquid Glass surface ([drawBackdrop] + vibrancy +
@@ -174,21 +174,15 @@ internal fun Modifier.desktopSidebarGlow(
     brightness: Float = if (DesktopTheme.isDark) -0.03f else 0f,
 ): Modifier {
     val allowBlur = DesktopAppearanceSettings.blurEnabled(area)
+    val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
     val backdrop = LocalDesktopBackdrop.current
-    if (!allowBlur || backdrop == null || !isRuntimeShaderSupported()) {
+    if (!allowBlur || !sidebarGlowEnabled || backdrop == null || !isRuntimeShaderSupported()) {
         return this.background(fallbackColor)
     }
 
-    val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
-    val glowActiveState = rememberUpdatedState(sidebarGlowEnabled)
-    val fallbackColorState = rememberUpdatedState(fallbackColor)
-    val surfaceTintState = rememberUpdatedState(if (DesktopTheme.isDark) Color(0xFF121212) else Color(0xFFFAFAFA))
-    val surfaceOpacityState = rememberUpdatedState(surfaceOpacity)
-    val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
-        { drawBackdrop -> if (glowActiveState.value) drawBackdrop() }
-    }
+    val surfaceTintColor = if (DesktopTheme.isDark) Color(0xFF121212) else Color(0xFFFAFAFA)
     val density = LocalDensity.current
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * SIDEBAR_GLOW_RESOLUTION_SCALE
 
     return this.drawBackdrop(
         backdrop = backdrop,
@@ -203,15 +197,10 @@ internal fun Modifier.desktopSidebarGlow(
         },
         highlight = null,
         shadow = null,
-        onDrawBackdrop = onDrawBackdrop,
         onDrawSurface = {
-            if (glowActiveState.value) {
-                drawRect(color = surfaceTintState.value.copy(alpha = surfaceOpacityState.value), size = size)
-            } else {
-                drawRect(color = fallbackColorState.value, size = size)
-            }
+            drawRect(color = surfaceTintColor.copy(alpha = surfaceOpacity), size = size)
         },
-        backdropScale = LIQUID_RESOLUTION_SCALE,
+        backdropScale = SIDEBAR_GLOW_RESOLUTION_SCALE,
     )
 }
 
@@ -227,20 +216,14 @@ internal fun Modifier.desktopMicaEdgeGlow(
     contrast: Float = 0.80f,
     brightness: Float = if (DesktopTheme.isDark) -0.03f else 0f,
 ): Modifier {
-    if (!DesktopAppearanceSettings.blurEnabled(area)) return this
-
-    // The glow works independently of Liquid Glass, while the backdrop node stays attached
-    // when off so it never loses layout coordinates across toggles.
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(area)
     val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
-    val glowActiveState = rememberUpdatedState(sidebarGlowEnabled)
-    val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
-        { drawBackdrop -> if (glowActiveState.value) drawBackdrop() }
-    }
     val backdrop = LocalDesktopBackdrop.current
+    if (!allowBlur || !sidebarGlowEnabled || backdrop == null || !isRuntimeShaderSupported()) return this
+
     val density = LocalDensity.current
     val isDark = DesktopTheme.isDark
-    if (backdrop == null || !isRuntimeShaderSupported()) return this
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * SIDEBAR_GLOW_RESOLUTION_SCALE
 
     return this.drawBackdrop(
         backdrop = backdrop,
@@ -260,9 +243,8 @@ internal fun Modifier.desktopMicaEdgeGlow(
         },
         highlight = null,
         shadow = null,
-        onDrawBackdrop = onDrawBackdrop,
         onDrawSurface = null,
-        backdropScale = LIQUID_RESOLUTION_SCALE,
+        backdropScale = SIDEBAR_GLOW_RESOLUTION_SCALE,
     )
 }
 

@@ -17,6 +17,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import com.music.bitchord.desktop.backdrop.internal.recordLayer
 
@@ -82,6 +83,9 @@ private class LayerBackdropNode(
         if (size.width < 1f || size.height < 1f) {
             drawContent()
             return
+        }
+        if (backdrop.layerCoordinates?.isAttached != true && isAttached) {
+            backdrop.layerCoordinates = requireLayoutCoordinates().takeIf { it.isAttached }
         }
         backdrop.isRecording = true
         try {

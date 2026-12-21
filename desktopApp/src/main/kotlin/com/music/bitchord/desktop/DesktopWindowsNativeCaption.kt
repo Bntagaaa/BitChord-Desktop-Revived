@@ -119,7 +119,10 @@ internal fun Modifier.registerTitleBarInteractive(key: String): Modifier {
         onDispose { registry.interactiveRects.remove(key) }
     }
     return this.onGloballyPositioned { coords ->
-        registry.interactiveRects[key] = coords.boundsInWindow()
+        val bounds = coords.boundsInWindow()
+        if (registry.interactiveRects[key] != bounds) {
+            registry.interactiveRects[key] = bounds
+        }
     }
 }
 
@@ -467,7 +470,7 @@ internal fun DesktopWindowsCaptionButtons(
                 defaultIconColor = defaultIconTint,
                 hoverColor = foreground.copy(alpha = 0.09f),
                 pressedColor = foreground.copy(alpha = 0.13f),
-                onPositioned = { registry?.minRect = it },
+                onPositioned = { if (registry != null && registry.minRect != it) registry.minRect = it },
                 onClick = onMinimize,
             ) { iconColor ->
                 if (captionFontFamily != null) {
@@ -492,7 +495,7 @@ internal fun DesktopWindowsCaptionButtons(
                 defaultIconColor = defaultIconTint,
                 hoverColor = foreground.copy(alpha = 0.09f),
                 pressedColor = foreground.copy(alpha = 0.13f),
-                onPositioned = { registry?.maxRect = it },
+                onPositioned = { if (registry != null && registry.maxRect != it) registry.maxRect = it },
                 onClick = onToggleMaximize,
             ) { iconColor ->
                 if (captionFontFamily != null) {
@@ -546,7 +549,7 @@ internal fun DesktopWindowsCaptionButtons(
                 hoverColor = Color(0xFFC42B1C),
                 pressedColor = Color(0xFFB22719),
                 hoverIconColor = Color.White,
-                onPositioned = { registry?.closeRect = it },
+                onPositioned = { if (registry != null && registry.closeRect != it) registry.closeRect = it },
                 onClick = onClose,
             ) { iconColor ->
                 if (captionFontFamily != null) {

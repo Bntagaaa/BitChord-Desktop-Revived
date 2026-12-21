@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.desktop.runtime.SharedLoadCache
+import com.music.bitchord.ui.screens.DesktopScrollInputClassifier
 import com.music.bitchord.ui.screens.DesktopSmoothScrollPhysics
 import com.music.bitchord.ui.screens.isDiscreteMouseWheelDelta
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +70,48 @@ class DesktopSmoothScrollTest {
         assertFalse(isDiscreteMouseWheelDelta(1f, 0.2f))
         // Huge synthetic test jumps pass through.
         assertFalse(isDiscreteMouseWheelDelta(0f, 1500f))
+    }
+
+    @Test
+    fun windowsScrollClassifierSeparatesWheelTicksFromPrecisionTouchpad() {
+        val classifier = DesktopScrollInputClassifier(isWindows = true)
+        var nowNs = 1_000_000_000L
+
+        // Discrete mouse wheel notches spaced 50ms apart receive smoothing.
+        assertTrue(classifier.shouldSmoothWheel(0f, 1f, nowNs))
+        nowNs += 50_000_000L
+        assertTrue(classifier.shouldSmoothWheel(0f, -1f, nowNs))
+        nowNs += 50_000_000L
+        assertTrue(classifier.shouldSmoothWheel(0f, 2f, nowNs))
+
+        // Windows precision touchpad half-steps stay 1:1 native.
+        classifier.reset()
+        assertFalse(classifier.shouldSmoothWheel(0f, 0.5f, nowNs))
+        assertFalse(classifier.shouldSmoothWheel(0f, -0.5f, nowNs + 10_000_000L))
+        assertFalse(classifier.shouldSmoothWheel(0f, 1.5f, nowNs + 20_000_000L))
+
+        // Precision touchpad swipe hitting 1.0f mid-gesture stays latched 1:1 native,
+        // and recovers to mouse wheel smoothing after 450ms idle.
+        classifier.reset()
+        nowNs = 2_000_000_000L
+        assertFalse(classifier.shouldSmoothWheel(0f, 0.2f, nowNs))
+        nowNs += 10_000_000L
+        assertFalse(classifier.shouldSmoothWheel(0f, 0.5f, nowNs))
+        nowNs += 10_000_000L
+        assertFalse(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
+        nowNs += 10_000_000L
+        assertFalse(classifier.shouldSmoothWheel(0f, 0.75f, nowNs))
+        nowNs += 10_000_000L
+        assertFalse(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
+        nowNs += 450_000_000L
+        assertTrue(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
+
+        // Horizontal scroll latches touchpad mode.
+        classifier.reset()
+        nowNs = 3_000_000_000L
+        assertFalse(classifier.shouldSmoothWheel(0.4f, 0.0f, nowNs))
+        nowNs += 50_000_000L
+        assertFalse(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
     }
 
     @Test

@@ -7433,10 +7433,8 @@ private fun DesktopSidebar(
             brightness = if (DesktopTheme.isDark) -0.03f else 0f,
         )
         DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
-            // Keep Modifier.background unconditionally so the modifier chain before desktopMicaEdgeGlow
-            // never changes shape and detaches the backdrop node when artist tint animates to/from 0.
             val tintMod = Modifier.background(windowsMicaArtistTint)
-            if (blurAvailable) {
+            if (blurAvailable && sidebarGlowEnabled) {
                 tintMod.desktopMicaEdgeGlow(
                     area = DesktopBlurArea.APP_CHROME,
                     blurRadiusDp = 140f,
@@ -8621,7 +8619,7 @@ internal fun DesktopFrame(
                             LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
                         ) {
                             // Layer 1 (recorded into appBackdrop + haze): full-bleed backdrop + scrolling pages.
-                            Box(Modifier.fillMaxSize().layerBackdrop(appBackdrop)) {
+                            Box(Modifier.fillMaxSize().then(if (!reduceBlur) Modifier.layerBackdrop(appBackdrop) else Modifier)) {
                                 Box(
                                     Modifier
                                         .fillMaxSize()
@@ -8634,7 +8632,7 @@ internal fun DesktopFrame(
                                                 Modifier
                                             },
                                         )
-                                        .hazeSource(haze),
+                                        .then(if (!reduceBlur) Modifier.hazeSource(haze) else Modifier),
                                 ) { backdrop(false) }
                                 Column(
                                     Modifier
@@ -8650,7 +8648,7 @@ internal fun DesktopFrame(
                                                 .height(integratedTitleBarSpacerHeight),
                                         )
                                     }
-                                    Box(Modifier.fillMaxWidth().weight(1f).hazeSource(haze)) {
+                                    Box(Modifier.fillMaxWidth().weight(1f).then(if (!reduceBlur) Modifier.hazeSource(haze) else Modifier)) {
                                         content(
                                             PaddingValues(
                                                 start = 0.dp,

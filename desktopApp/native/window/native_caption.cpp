@@ -137,21 +137,9 @@ PixelRect decode_rect(JNIEnv* env, jintArray array) {
 
 LRESULT hit_test_window(HWND hwnd, CaptionState* state, POINT screen_pt) {
     bool is_fullscreen = false;
-    bool overlay_blocked = false;
-    int title_height = 0;
-    PixelRect min_rect{};
-    PixelRect max_rect{};
-    PixelRect close_rect{};
-    std::vector<PixelRect> interactive;
     {
         std::lock_guard<std::mutex> lock(state->mutex);
         is_fullscreen = state->fullscreen;
-        overlay_blocked = state->overlay_blocked;
-        title_height = state->title_bar_height_px;
-        min_rect = state->min_rect;
-        max_rect = state->max_rect;
-        close_rect = state->close_rect;
-        interactive = state->interactive_rects;
     }
     if (is_fullscreen) {
         return HTCLIENT;
@@ -182,21 +170,22 @@ LRESULT hit_test_window(HWND hwnd, CaptionState* state, POINT screen_pt) {
     POINT client_pt = screen_pt;
     ScreenToClient(hwnd, &client_pt);
 
-    if (close_rect.contains(client_pt.x, client_pt.y)) return HTCLIENT;
-    if (max_rect.contains(client_pt.x, client_pt.y)) return HTCLIENT;
-    if (min_rect.contains(client_pt.x, client_pt.y)) return HTCLIENT;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    if (state->close_rect.contains(client_pt.x, client_pt.y)) return HTCLIENT;
+    if (state->max_rect.contains(client_pt.x, client_pt.y)) return HTCLIENT;
+    if (state->min_rect.contains(client_pt.x, client_pt.y)) return HTCLIENT;
 
-    if (overlay_blocked) {
+    if (state->overlay_blocked) {
         return HTCLIENT;
     }
 
-    for (const auto& rect : interactive) {
+    for (const auto& rect : state->interactive_rects) {
         if (rect.contains(client_pt.x, client_pt.y)) {
             return HTCLIENT;
         }
     }
 
-    if (title_height > 0 && client_pt.y >= 0 && client_pt.y < title_height) {
+    if (state->title_bar_height_px > 0 && client_pt.y >= 0 && client_pt.y < state->title_bar_height_px) {
         return HTCAPTION;
     }
     return HTCLIENT;
@@ -829,8 +818,6 @@ Java_com_music_bitchord_desktop_DesktopWindowsNativeCaption_nativeSetHitTestRect
     if (!IsWindow(hwnd)) return;
     CaptionState* state = get_state(hwnd);
     if (state == nullptr) return;
-
-    EnumChildWindows(hwnd, enum_attach_child, reinterpret_cast<LPARAM>(hwnd));
 
     PixelRect min_r = decode_rect(env, minRect);
     PixelRect max_r = decode_rect(env, maxRect);

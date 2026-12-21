@@ -36,6 +36,7 @@ import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.requireGraphicsContext
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -302,10 +303,16 @@ private class DrawBackdropNode(
             canvas.scale(scale, scale)
         }
         onDrawBackdrop {
+            val resolvedCoordinates = if (backdrop.isCoordinatesDependent) {
+                layoutCoordinates?.takeIf { it.isAttached }
+                    ?: if (isAttached) requireLayoutCoordinates().takeIf { it.isAttached } else null
+            } else {
+                null
+            }
             with(backdrop) {
                 drawBackdrop(
                     density = effectScope,
-                    coordinates = layoutCoordinates,
+                    coordinates = resolvedCoordinates,
                     layerBlock = layerBlock
                 )
             }
@@ -382,8 +389,11 @@ private class DrawBackdropNode(
         drawContent()
         onDrawFront?.invoke(this)
 
-        exportedBackdrop?.graphicsLayer?.let { layer ->
-            recordLayer(this@DrawBackdropNode, layer) {
+        exportedBackdrop?.let { exported ->
+            if (exported.layerCoordinates?.isAttached != true && isAttached) {
+                exported.layerCoordinates = requireLayoutCoordinates().takeIf { it.isAttached }
+            }
+            recordLayer(this@DrawBackdropNode, exported.graphicsLayer) {
                 onDrawBehind?.invoke(this)
                 drawRecordedBackdrop()
                 onDrawSurface?.invoke(this)
