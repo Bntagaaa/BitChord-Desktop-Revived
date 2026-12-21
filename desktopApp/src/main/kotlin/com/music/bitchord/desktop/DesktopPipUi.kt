@@ -7,13 +7,19 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -30,11 +36,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -214,33 +226,94 @@ private fun PipAction(label: String, icon: ImageVector, onClick: () -> Unit, sel
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PipProgress(state: DesktopPipState, position: PlaybackPosition, onSeek: (Long) -> Unit) {
     var drag by remember(state.song?.videoId) { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(0)
     val value = drag ?: if (duration > 0) (position.positionMs.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val enabled = duration > 0 && !state.controlsLocked
+    val thumbRadiusDp by animateDpAsState(if (drag != null) 4.5.dp else 3.5.dp, spring(stiffness = Spring.StiffnessMediumLow))
     Row(Modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(pipTime((value * duration).toLong()), fontSize = 9.sp, color = Color.White.copy(alpha = .6f), modifier = Modifier.width(34.dp))
         val currentTrack by rememberUpdatedState(state.song?.videoId)
         val gestureTrack = state.song?.videoId
         key(gestureTrack) {
-            Slider(value, onValueChange = { drag = it }, modifier = Modifier.weight(1f).height(20.dp)
-                    .handCursor(duration > 0 && !state.controlsLocked).testTag("pip-seek"),
-                enabled = duration > 0 && !state.controlsLocked,
-                onValueChangeFinished = {
-                    drag?.takeIf { currentTrack == gestureTrack && !state.controlsLocked }?.let { onSeek((it * duration).toLong()) }
-                    drag = null
-                },
-                thumb = { Canvas(Modifier.size(7.dp)) { drawCircle(Color.White) } },
-                track = { slider ->
-                    Canvas(Modifier.fillMaxWidth().height(3.dp)) {
-                        val radius = CornerRadius(size.height / 2)
-                        drawRoundRect(Color.White.copy(alpha = .22f), cornerRadius = radius)
-                        drawRoundRect(Color.White.copy(alpha = if (state.controlsLocked) .4f else 1f),
-                            size = Size(size.width * slider.value.coerceIn(0f, 1f), size.height), cornerRadius = radius)
+            val latestOnSeek by rememberUpdatedState(onSeek)
+            val latestDuration by rememberUpdatedState(duration)
+            val latestEnabled by rememberUpdatedState(enabled)
+            Canvas(
+                Modifier.weight(1f).height(20.dp)
+                    .handCursor(enabled)
+                    .testTag("pip-seek")
+                    .semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+                        if (!enabled) disabled()
+                        setProgress { target ->
+                            if (!latestEnabled) return@setProgress false
+                            val clamped = target.coerceIn(0f, 1f)
+                            latestOnSeek((clamped * latestDuration).toLong())
+                            true
+                        }
                     }
-                })
+                    .pointerInput(gestureTrack, enabled) {
+                        if (!enabled) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val thumbPad = thumbRadiusDp.toPx()
+                            fun pointerFraction(x: Float): Float {
+                                val span = (size.width - thumbPad * 2f).coerceAtLeast(1f)
+                                return ((x - thumbPad) / span).coerceIn(0f, 1f)
+                            }
+                            drag = pointerFraction(down.position.x)
+                            var pointerId = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: event.changes.firstOrNull() ?: break
+                                pointerId = change.id
+                                if (!change.pressed) {
+                                    change.consume()
+                                    drag?.takeIf { currentTrack == gestureTrack && latestEnabled }?.let {
+                                        latestOnSeek((it * latestDuration).toLong())
+                                    }
+                                    drag = null
+                                    break
+                                }
+                                if (change.positionChanged()) {
+                                    change.consume()
+                                    drag = pointerFraction(change.position.x)
+                                }
+                            }
+                        }
+                    }
+            ) {
+                val trackHeight = 3.dp.toPx().coerceAtMost(size.height)
+                val thumbRadius = thumbRadiusDp.toPx()
+                val clamped = value.coerceIn(0f, 1f)
+                val thumbX = thumbRadius + (size.width - thumbRadius * 2f).coerceAtLeast(0f) * clamped
+                val centerY = size.height / 2f
+                val trackTop = centerY - trackHeight / 2f
+                val radius = CornerRadius(trackHeight / 2f)
+                drawRoundRect(
+                    color = Color.White.copy(alpha = .22f),
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(size.width, trackHeight),
+                    cornerRadius = radius,
+                )
+                if (thumbX > 0f) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = if (state.controlsLocked) .4f else 1f),
+                        topLeft = Offset(0f, trackTop),
+                        size = Size(thumbX.coerceIn(0f, size.width), trackHeight),
+                        cornerRadius = radius,
+                    )
+                }
+                drawCircle(
+                    color = Color.White.copy(alpha = if (state.controlsLocked) .6f else 1f),
+                    radius = thumbRadius,
+                    center = Offset(thumbX, centerY),
+                )
+            }
         }
         Text(pipTime(duration), fontSize = 9.sp, color = Color.White.copy(alpha = .6f), modifier = Modifier.width(34.dp).padding(start = 6.dp))
     }

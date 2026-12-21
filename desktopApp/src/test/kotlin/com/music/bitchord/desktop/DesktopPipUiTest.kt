@@ -158,6 +158,51 @@ class DesktopPipUiTest {
         } finally { server.stop(0) }
     }
 
+    @Test fun `pip progress dot is vertically centered on the track`() = runDesktopComposeUiTest(width=500,height=340) {
+        mainClock.autoAdvance = false
+        val position = PlaybackPosition().apply { report(90_000) }
+        val playingModel = state().copy(playing = true)
+        var lastSeekMs = -1L
+        setContent {
+            MaterialTheme(colorScheme = desktopColorScheme(), typography = desktopTypography()) {
+                DesktopPipUi(
+                    playingModel,
+                    position,
+                    DesktopPipPreferences(),
+                    reduceBlur = true,
+                    reduceAnimation = false,
+                    onRestore = {},
+                    onClose = {},
+                    onPin = {},
+                    onLyrics = {},
+                    onPlayPause = {},
+                    onPrevious = {},
+                    onNext = {},
+                    onSeek = { lastSeekMs = it },
+                )
+            }
+        }
+        mainClock.advanceTimeBy(100)
+        val seekBounds = onNodeWithTag("pip-seek").fetchSemanticsNode().boundsInRoot
+        val pixels = onRoot().captureToImage().toPixelMap()
+        val thumbX = seekBounds.center.x.toInt()
+        val centerY = seekBounds.center.y.toInt()
+        var aboveCount = 0
+        var belowCount = 0
+        for (dy in 1..6) {
+            val above = pixels[thumbX, centerY - dy]
+            val below = pixels[thumbX, centerY + dy]
+            if (above.red > 0.7f && above.green > 0.7f && above.blue > 0.7f) aboveCount++
+            if (below.red > 0.7f && below.green > 0.7f && below.blue > 0.7f) belowCount++
+        }
+        assertTrue(aboveCount >= 2 && belowCount >= 2, "Thumb dot should span symmetrically around track center (above=$aboveCount, below=$belowCount)")
+        assertTrue(kotlin.math.abs(aboveCount - belowCount) <= 1, "Thumb dot should be vertically centered (above=$aboveCount, below=$belowCount)")
+
+        onNodeWithTag("pip-seek").performTouchInput { click(center) }
+        mainClock.advanceTimeBy(100)
+        runOnIdle { assertTrue(lastSeekMs in 85_000L..95_000L, "Expected center seek near 90000ms, got $lastSeekMs") }
+    }
+
     companion object {
         fun fixtureArtwork(): File {
             val image=BufferedImage(512,512,BufferedImage.TYPE_INT_RGB)
