@@ -2024,20 +2024,8 @@ internal fun BitChordDesktopApp(
         if (playbackService.deferUntilRestored { setAutomix(enabled) }) return
         if (PhoneConnectController.remote.value.active) {
             if (enabled) {
-                val remoteMix = PhoneConnectController.remote.value.automix
-                val phoneName = PhoneConnectController.remote.value.deviceName
-                    ?.takeIf { it.isNotBlank() } ?: "your phone"
-                if (remoteMix == null) {
-                    DesktopPlayerHost.showMessage("$phoneName doesn't support remote AutoMix")
-                    return
-                }
-                if (!remoteMix.available) {
-                    val suffix = remoteMix.unavailableReason?.let { " ($it)" }.orEmpty()
-                    DesktopPlayerHost.showMessage("AutoMix is unavailable on $phoneName$suffix")
-                    return
-                }
+                DesktopPlayerHost.showMessage("AutoMix is controlled on the active playback device")
             }
-            PhoneConnectController.setAutomixEnabled(enabled)
             return
         }
         if (enabled) {
@@ -4681,10 +4669,10 @@ internal fun BitChordDesktopApp(
             },
             LocalDesktopQueueControls provides run {
                 val effAutoplay = if (phoneRemote.active) (phoneRemote.autoplay ?: autoplay) else DesktopAutoplay.enabled(partyState, autoplay)
-                val effAutomix = if (phoneRemote.active) (phoneRemote.automix?.enabled ?: false) else automix
+                val effAutomix = if (phoneRemote.active) false else automix
                 val effShuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle
                 val effRepeat = if (phoneRemote.active) {
-                    when (phoneRemote.repeatMode.uppercase()) {
+                    when (phoneRemote.repeatMode.lowercase()) {
                         ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
                         ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
                         else -> DesktopRepeatMode.OFF
@@ -5070,7 +5058,7 @@ internal fun BitChordDesktopApp(
                             volume = playback.volume,
                             shuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle,
                             repeatMode = if (phoneRemote.active) {
-                                when (phoneRemote.repeatMode.uppercase()) {
+                                when (phoneRemote.repeatMode.lowercase()) {
                                     ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
                                     ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
                                     else -> DesktopRepeatMode.OFF
@@ -5136,7 +5124,7 @@ internal fun BitChordDesktopApp(
                         hiddenBehindPlayer = playerOccludesBackgroundState.value,
                         shuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle,
                         repeatMode = if (phoneRemote.active) {
-                            when (phoneRemote.repeatMode.uppercase()) {
+                            when (phoneRemote.repeatMode.lowercase()) {
                                 ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
                                 ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
                                 else -> DesktopRepeatMode.OFF
@@ -5364,7 +5352,7 @@ internal fun BitChordDesktopApp(
                             hasNext = liveQueue.hasNext,
                             repeatMode = when (
                                 if (phoneRemote.active) {
-                                    when (phoneRemote.repeatMode.uppercase()) {
+                                    when (phoneRemote.repeatMode.lowercase()) {
                                         ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
                                         ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
                                         else -> DesktopRepeatMode.OFF
@@ -5400,7 +5388,7 @@ internal fun BitChordDesktopApp(
                             // The phone's order: off, all, one.
                             onCycleRepeat = {
                                 val currentRepeat = if (phoneRemote.active) {
-                                    when (phoneRemote.repeatMode.uppercase()) {
+                                    when (phoneRemote.repeatMode.lowercase()) {
                                         ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
                                         ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
                                         else -> DesktopRepeatMode.OFF
@@ -5552,7 +5540,6 @@ internal fun BitChordDesktopApp(
                         LocalDesktopHaze provides activeOverlayHaze,
                         LocalDesktopBackdrop provides activeOverlayBackdrop,
                     ) {
-                    DesktopConnectPairApprovalDialog()
                     if (overlays.accounts) {
                         DesktopAccountSelector(
                             accounts = accounts,
