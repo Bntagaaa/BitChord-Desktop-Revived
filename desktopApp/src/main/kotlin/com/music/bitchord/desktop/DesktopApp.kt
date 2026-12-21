@@ -2006,7 +2006,7 @@ internal fun BitChordDesktopApp(
     }
 
     fun desktopAutomixUnavailableReason(): String? {
-        val outputMode = DesktopAudioOutputSettings.outputMode.value
+        val outputMode = DesktopAudioOutputSettings.mode.value
         val bitPerfect = DesktopAudioOutputSettings.bitPerfect.value
         val activeOutput = DesktopAudioOutputSettings.activeState.value
         val bitPerfectBypass = DesktopPlatform.isWindows &&
