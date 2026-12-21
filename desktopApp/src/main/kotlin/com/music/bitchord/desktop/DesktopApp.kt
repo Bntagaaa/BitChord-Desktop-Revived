@@ -594,6 +594,7 @@ internal fun BitChordDesktopApp(
     // Filled once the audio engine exists. Local playback helpers use this single hook so every
     // transport and queue gesture reaches Listen Together without duplicating protocol logic.
     val partySyncHolder = remember(playbackService) { arrayOf<DesktopPartySync?>(playbackService.partySync) }
+    val remoteVersionSwapHolder = remember { arrayOf<((com.music.bitchord.data.connect.ConnectTrack?, Boolean?) -> Unit)?>(null) }
     val partyState by DesktopListenTogether.state.collectAsState()
     var showFirstLaunchWelcome by remember(welcomeLaunch.markerKey) {
         mutableStateOf(welcomeLaunch.showWelcome)
@@ -2282,6 +2283,9 @@ internal fun BitChordDesktopApp(
                     }
                 }
             },
+            onSwapRemoteVersion = { track, isVideo ->
+                remoteVersionSwapHolder[0]?.invoke(track, isVideo)
+            },
         )
         playbackService.attach(callbacks)
         onDispose { playbackService.detach(callbacks) }
@@ -2314,16 +2318,31 @@ internal fun BitChordDesktopApp(
         playbackEngine.setSkipSilence(skipSilence)
         playbackEngine.setOutputPrecision(outputPrecision)
     }
-    val karaokeOn by DesktopPlayerSettings.karaokeEnabled.collectAsState()
-    val karaokeMix by DesktopPlayerSettings.karaokeMix.collectAsState()
-    LaunchedEffect(karaokeOn) {
-        playbackEngine.setKaraokeEnabled(karaokeOn)
+    val karaokeOn by DesktopPlayerSettings.localKaraokeEnabled.collectAsState()
+    val karaokeMix by DesktopPlayerSettings.localKaraokeMix.collectAsState()
+    val karaokeRemoteActive by remember {
+        PhoneConnectController.remote.map { it.active }.distinctUntilChanged()
+    }.collectAsState(PhoneConnectController.remote.value.active)
+    LaunchedEffect(karaokeOn, karaokeRemoteActive) {
+        val activeLocal = karaokeOn && !karaokeRemoteActive
+        playbackEngine.setKaraokeEnabled(activeLocal)
+        if (!karaokeRemoteActive) {
+            DesktopConnectHost.onPlaybackChanged()
+        }
     }
-    LaunchedEffect(karaokeMix) {
+    LaunchedEffect(karaokeMix, karaokeRemoteActive) {
         playbackEngine.setKaraokeMix(karaokeMix)
+        if (!karaokeRemoteActive) {
+            DesktopConnectHost.onPlaybackChanged()
+        }
     }
-    LaunchedEffect(playbackEngine) {
-        playbackEngine.karaokeStatus.collect { DesktopPlayerSettings.karaokeStatus.value = it }
+    LaunchedEffect(playbackEngine, karaokeRemoteActive) {
+        playbackEngine.karaokeStatus.collect { status ->
+            if (!karaokeRemoteActive && DesktopPlayerSettings.localKaraokeStatus.value != status) {
+                DesktopPlayerSettings.localKaraokeStatus.value = status
+                DesktopConnectHost.onPlaybackChanged()
+            }
+        }
     }
     // Not while listening together, exactly as on the phone: a blend starts the next track early,
     // by a length this computer decides from its own copy of the audio, so every member would begin
@@ -2431,17 +2450,19 @@ internal fun BitChordDesktopApp(
     // draws it — see PlaybackPosition — so a tick never recomposes the player.
     val playerPosition = playbackService.position
 
-    LaunchedEffect(phoneRemote.active, phoneRemote.track?.videoId, phoneRemote.queue, phoneRemote.queueIndex) {
+    LaunchedEffect(phoneRemote.active, phoneRemote.track?.videoId, phoneRemote.track?.isVideo, phoneRemote.queue, phoneRemote.queueIndex) {
         if (!phoneRemote.active) return@LaunchedEffect
         phoneRemote.track?.toDesktopConnectSong()?.let { remoteSong ->
-            if (selectedSong?.videoId != remoteSong.videoId) {
+            if (selectedSong?.videoId != remoteSong.videoId || selectedSong?.isVideo != remoteSong.isVideo) {
                 selectedSong = remoteSong
             }
         }
         if (phoneRemote.queue.isNotEmpty()) {
             val remoteSongs = phoneRemote.queue.map { it.toDesktopConnectSong() }
             val safeIdx = phoneRemote.queueIndex.coerceIn(0, remoteSongs.lastIndex)
-            if (liveQueue.songs.map { it.videoId } != remoteSongs.map { it.videoId } || liveQueue.index != safeIdx) {
+            val localKeys = liveQueue.songs.map { it.videoId to it.isVideo }
+            val remoteKeys = remoteSongs.map { it.videoId to it.isVideo }
+            if (localKeys != remoteKeys || liveQueue.index != safeIdx) {
                 liveQueue = DesktopQueue(remoteSongs, safeIdx)
             }
         }
@@ -3970,6 +3991,28 @@ internal fun BitChordDesktopApp(
     LaunchedEffect(selectedSong?.videoId, activeAccountId, activeProfileId, videoBetaEnabled) { mediaVersionJob?.cancel() }
     fun switchMediaVersion(manual: Boolean = true) {
         if (!videoBetaEnabled || mediaVersionJob?.isActive == true || DesktopListenTogether.state.value.inParty) return
+        val remoteState = PhoneConnectController.remote.value
+        if (remoteState.active) {
+            val original = remoteState.track?.toDesktopConnectSong() ?: liveQueue.current ?: return
+            mediaVersionJob = scope.launch {
+                mediaVersionSwitching = true
+                try {
+                    val resolved = withContext(Dispatchers.IO) {
+                        if (original.isVideo) YtMusicRepository.resolveAudio(original)
+                        else YtMusicRepository.resolveVideo(original)
+                    }
+                    if (!PhoneConnectController.remote.value.active) return@launch
+                    if (resolved == null || resolved.isVideo == original.isVideo) {
+                        DesktopPlayerHost.showMessage("No matching version found")
+                        return@launch
+                    }
+                    PhoneConnectController.swapTrackVersion(resolved)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { DesktopPlayerHost.showMessage("Could not load this version; current playback continues") }
+                finally { mediaVersionSwitching = false }
+            }
+            return
+        }
         val original = liveQueue.current ?: return
         val slot = liveQueue.index
         val account = activeAccountId
@@ -4015,17 +4058,64 @@ internal fun BitChordDesktopApp(
                 history = history.map { if (it.videoId == original.videoId) replacement else it }.distinctBy { it.videoId }
                 saveQueue()
                 persistence.saveHistory(history)
+                DesktopConnectHost.onQueueChanged()
+                DesktopConnectHost.onPlaybackChanged()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { DesktopPlayerHost.showMessage("Could not load this version; current playback continues") }
             finally { mediaVersionSwitching = false }
         }
     }
 
+    remoteVersionSwapHolder[0] = { track, isVideo ->
+        val original = liveQueue.current
+        if (original != null && !PhoneConnectController.remote.value.active && !DesktopListenTogether.state.value.inParty) {
+            mediaVersionJob?.cancel()
+            mediaVersionJob = scope.launch {
+                mediaVersionSwitching = true
+                try {
+                    val resolved = withContext(Dispatchers.IO) {
+                        if (track != null) {
+                            track.toDesktopConnectSong()
+                        } else {
+                            val wantVideo = isVideo ?: return@withContext null
+                            if (original.isVideo == wantVideo) return@withContext null
+                            if (wantVideo) YtMusicRepository.resolveVideo(original)
+                            else YtMusicRepository.resolveAudio(original)
+                        }
+                    } ?: return@launch
+                    if (resolved.videoId == original.videoId && resolved.isVideo == original.isVideo) return@launch
+                    val updated = liveQueue.withMediaVersion(original, resolved) ?: return@launch
+                    val replacement = updated.current ?: return@launch
+                    val changed = withContext(Dispatchers.IO) {
+                        playbackEngine.switchVersion(original.videoId, replacement)
+                    }
+                    if (!changed) return@launch
+                    val entryKey: Any = replacement.queueEntryId ?: replacement.videoId
+                    manualVideoKeys = if (replacement.isVideo) {
+                        manualVideoKeys + entryKey
+                    } else {
+                        manualVideoKeys - entryKey - original.videoId
+                    }
+                    liveQueue = updated
+                    selectedSong = replacement
+                    history = history.map { if (it.videoId == original.videoId) replacement else it }.distinctBy { it.videoId }
+                    saveQueue()
+                    persistence.saveHistory(history)
+                    DesktopConnectHost.onQueueChanged()
+                    DesktopConnectHost.onPlaybackChanged()
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {}
+                finally { mediaVersionSwitching = false }
+            }
+        }
+    }
+
     // Convert playlist/queue video renditions to catalogue audio when the listener asks for music only,
     // while respecting manual video switches and videos played directly from Search.
-    LaunchedEffect(DesktopContentPreferences.preferMusicOnly, selectedSong?.videoId, selectedSong?.isVideo, activeAccountId, videoBetaEnabled, manualVideoKeys) {
+    LaunchedEffect(DesktopContentPreferences.preferMusicOnly, selectedSong?.videoId, selectedSong?.isVideo, activeAccountId, videoBetaEnabled, manualVideoKeys, phoneRemote.active) {
         val current = selectedSong ?: return@LaunchedEffect
         if (videoBetaEnabled &&
+            !phoneRemote.active &&
             !DesktopListenTogether.state.value.inParty &&
             shouldAutoPreferMusicAudio(current, DesktopContentPreferences.preferMusicOnly, manualVideoKeys)
         ) {

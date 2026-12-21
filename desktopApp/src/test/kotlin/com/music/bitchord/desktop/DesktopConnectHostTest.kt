@@ -3,6 +3,7 @@ package com.music.bitchord.desktop
 import com.music.bitchord.data.connect.ConnectClientFrame
 import com.music.bitchord.data.connect.ConnectCrypto
 import com.music.bitchord.data.connect.ConnectHostInfo
+import com.music.bitchord.data.connect.ConnectKaraokeState
 import com.music.bitchord.data.connect.ConnectPlaybackState
 import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.connect.ConnectQueueState
@@ -104,6 +105,7 @@ class DesktopConnectHostTest {
             positionMs: Long,
             play: Boolean,
             repeatMode: String?,
+            karaoke: ConnectKaraokeState?,
         ) {
             actions += "loadQueue:${tracks.size}:$index:$positionMs:$play"
             queueState = ConnectQueueState(index = index, items = tracks)
@@ -113,7 +115,17 @@ class DesktopConnectHostTest {
                 positionMs = positionMs,
                 isPlaying = play,
                 repeatMode = repeatMode ?: playbackState.repeatMode,
+                karaoke = karaoke ?: playbackState.karaoke,
             )
+        }
+
+        override fun swapVersion(track: ConnectTrack?, isVideo: Boolean?) {
+            actions += "swapVersion:${track?.videoId}:$isVideo"
+        }
+
+        override fun setKaraoke(karaoke: ConnectKaraokeState) {
+            actions += "setKaraoke:${karaoke.enabled}:${karaoke.vocals}"
+            playbackState = playbackState.copy(karaoke = karaoke)
         }
 
         override fun updateUpcoming(tracks: List<ConnectTrack>) {

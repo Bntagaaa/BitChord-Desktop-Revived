@@ -12,6 +12,8 @@ import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.data.canvas.CanvasArtwork
+import com.music.bitchord.data.connect.ConnectKaraokeState
+import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.lyrics.LyricsTranslation
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
@@ -341,9 +344,11 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val syncedLyrics = MutableStateFlow(true)
     override val translationLanguage: StateFlow<String> = DesktopTranslationSetting.language
     override val versionAlignmentInProgress = MutableStateFlow(false)
-    override val karaokeFeature = MutableStateFlow(persistence.boolean(KEY_KARAOKE_FEATURE, true))
-    override val karaokeEnabled = MutableStateFlow(false)
-    override val karaokeMix = MutableStateFlow(
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val localKaraokeFeature = MutableStateFlow(persistence.boolean(KEY_KARAOKE_FEATURE, true))
+    val localKaraokeEnabled = MutableStateFlow(false)
+    val localKaraokeMix = MutableStateFlow(
         KaraokeMix(
             vocals = persistence.float(KEY_KARAOKE_VOCALS, 0.2f).coerceIn(0f, 1f),
             drums = persistence.float(KEY_KARAOKE_DRUMS, 1f).coerceIn(0f, 1f),
@@ -351,7 +356,36 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
             other = persistence.float(KEY_KARAOKE_OTHER, 1f).coerceIn(0f, 1f),
         ),
     )
-    override val karaokeStatus = MutableStateFlow(KaraokeStatus.Off)
+    val localKaraokeStatus = MutableStateFlow(KaraokeStatus.Off)
+
+    override val karaokeFeature: StateFlow<Boolean> = combine(
+        PhoneConnectController.remote,
+        localKaraokeFeature,
+    ) { remote, local ->
+        if (remote.active) local || remote.karaoke != null else local
+    }.stateIn(scope, SharingStarted.Eagerly, localKaraokeFeature.value)
+
+    override val karaokeEnabled: StateFlow<Boolean> = combine(
+        PhoneConnectController.remote,
+        localKaraokeEnabled,
+    ) { remote, local ->
+        if (remote.active) remote.karaoke?.enabled ?: false else local
+    }.stateIn(scope, SharingStarted.Eagerly, localKaraokeEnabled.value)
+
+    override val karaokeMix: StateFlow<KaraokeMix> = combine(
+        PhoneConnectController.remote,
+        localKaraokeMix,
+    ) { remote, local ->
+        if (remote.active) remote.karaoke?.toKaraokeMix() ?: local else local
+    }.stateIn(scope, SharingStarted.Eagerly, localKaraokeMix.value)
+
+    override val karaokeStatus: StateFlow<KaraokeStatus> = combine(
+        PhoneConnectController.remote,
+        localKaraokeStatus,
+    ) { remote, local ->
+        if (remote.active) remote.karaoke?.status?.toKaraokeStatus() ?: KaraokeStatus.Off else local
+    }.stateIn(scope, SharingStarted.Eagerly, localKaraokeStatus.value)
+
     override val karaokeUnsupported = MutableStateFlow(false)
 
     override fun setLastPlayerScreen(value: LastPlayerScreen) {
@@ -366,13 +400,25 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     }
 
     override fun setKaraokeEnabled(on: Boolean) {
-        karaokeEnabled.value = on
-        if (!on) karaokeStatus.value = KaraokeStatus.Off
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.setKaraokeEnabled(on)
+            return
+        }
+        localKaraokeEnabled.value = on
+        if (!on) localKaraokeStatus.value = KaraokeStatus.Off
     }
 
     override fun setKaraokeLevel(stem: KaraokeStem, value: Float) {
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.setKaraokeLevel(stem, value)
+            return
+        }
+        setLocalKaraokeLevel(stem, value)
+    }
+
+    private fun setLocalKaraokeLevel(stem: KaraokeStem, value: Float) {
         val clamped = value.coerceIn(0f, 1f)
-        karaokeMix.value = karaokeMix.value.with(stem, clamped)
+        localKaraokeMix.value = localKaraokeMix.value.with(stem, clamped)
         val key = when (stem) {
             KaraokeStem.Vocals -> KEY_KARAOKE_VOCALS
             KaraokeStem.Drums -> KEY_KARAOKE_DRUMS
@@ -382,10 +428,35 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
         persistence.saveFloat(key, clamped)
     }
 
+    fun applyLocalKaraoke(state: ConnectKaraokeState) {
+        val clean = state.sanitized()
+        setLocalKaraokeLevel(KaraokeStem.Vocals, clean.vocals)
+        setLocalKaraokeLevel(KaraokeStem.Drums, clean.drums)
+        setLocalKaraokeLevel(KaraokeStem.Bass, clean.bass)
+        setLocalKaraokeLevel(KaraokeStem.Other, clean.other)
+        localKaraokeEnabled.value = clean.enabled
+        if (!clean.enabled) localKaraokeStatus.value = KaraokeStatus.Off
+    }
+
+    fun snapshotLocalKaraoke(): ConnectKaraokeState {
+        val mix = localKaraokeMix.value
+        return ConnectKaraokeState(
+            enabled = localKaraokeEnabled.value,
+            vocals = mix.vocals,
+            drums = mix.drums,
+            bass = mix.bass,
+            other = mix.other,
+            status = localKaraokeStatus.value.toWireStatus(),
+        )
+    }
+
     fun setKaraokeFeature(on: Boolean) {
-        karaokeFeature.value = on
+        localKaraokeFeature.value = on
         persistence.saveBoolean(KEY_KARAOKE_FEATURE, on)
-        if (!on) setKaraokeEnabled(false)
+        if (!on) {
+            localKaraokeEnabled.value = false
+            localKaraokeStatus.value = KaraokeStatus.Off
+        }
     }
 
     private const val KEY_LAST_SCREEN = "last_player_screen"
@@ -396,6 +467,29 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     private const val KEY_KARAOKE_BASS = "karaoke_bass"
     private const val KEY_KARAOKE_OTHER = "karaoke_other"
 }
+
+internal fun KaraokeStatus.toWireStatus(): String = when (this) {
+    KaraokeStatus.Off -> ConnectProtocol.KARAOKE_OFF
+    KaraokeStatus.Preparing -> ConnectProtocol.KARAOKE_PREPARING
+    KaraokeStatus.Singing -> ConnectProtocol.KARAOKE_SINGING
+    KaraokeStatus.NotOnThisOutput -> ConnectProtocol.KARAOKE_NOT_ON_THIS_OUTPUT
+    KaraokeStatus.Failed -> ConnectProtocol.KARAOKE_FAILED
+}
+
+internal fun String.toKaraokeStatus(): KaraokeStatus = when (trim().uppercase()) {
+    ConnectProtocol.KARAOKE_PREPARING -> KaraokeStatus.Preparing
+    ConnectProtocol.KARAOKE_SINGING -> KaraokeStatus.Singing
+    ConnectProtocol.KARAOKE_NOT_ON_THIS_OUTPUT -> KaraokeStatus.NotOnThisOutput
+    ConnectProtocol.KARAOKE_FAILED -> KaraokeStatus.Failed
+    else -> KaraokeStatus.Off
+}
+
+internal fun ConnectKaraokeState.toKaraokeMix(): KaraokeMix = KaraokeMix(
+    vocals = vocals.coerceIn(0f, 1f),
+    drums = drums.coerceIn(0f, 1f),
+    bass = bass.coerceIn(0f, 1f),
+    other = other.coerceIn(0f, 1f),
+)
 
 /**
  * Desktop endpoints do not expose Android's AudioDeviceInfo form factor. Use the

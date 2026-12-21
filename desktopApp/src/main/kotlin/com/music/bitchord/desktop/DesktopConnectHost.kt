@@ -5,6 +5,7 @@ import com.music.bitchord.data.connect.ConnectClientFrame
 import com.music.bitchord.data.connect.ConnectCrypto
 import com.music.bitchord.data.connect.ConnectDiscoveryPacket
 import com.music.bitchord.data.connect.ConnectHostInfo
+import com.music.bitchord.data.connect.ConnectKaraokeState
 import com.music.bitchord.data.connect.ConnectPairLink
 import com.music.bitchord.data.connect.ConnectPlaybackState
 import com.music.bitchord.data.connect.ConnectProtocol
@@ -136,9 +137,12 @@ internal interface ConnectPlaybackDelegate {
         positionMs: Long,
         play: Boolean,
         repeatMode: String?,
+        karaoke: ConnectKaraokeState? = null,
     )
     fun updateUpcoming(tracks: List<ConnectTrack>)
     fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean)
+    fun swapVersion(track: ConnectTrack?, isVideo: Boolean?) {}
+    fun setKaraoke(karaoke: ConnectKaraokeState) {}
 }
 
 /**
@@ -823,7 +827,10 @@ internal class DesktopConnectServer(
                     return
                 }
                 if (message.action == ConnectProtocol.ACTION_CLAIM_OUTPUT) {
-                    kotlinx.coroutines.withContext(Dispatchers.Swing) { PhoneConnectController.takeLocalOwnership() }
+                    kotlinx.coroutines.withContext(Dispatchers.Swing) {
+                        PhoneConnectController.takeLocalOwnership()
+                        message.karaoke?.let { delegate.setKaraoke(it.sanitized()) }
+                    }
                     return
                 }
                 if (message.action in setOf(
@@ -882,6 +889,7 @@ internal class DesktopConnectServer(
                         positionMs = (message.positionMs ?: 0L).coerceAtLeast(0L),
                         play = message.play ?: true,
                         repeatMode = message.repeatMode,
+                        karaoke = message.karaoke?.sanitized(),
                     )
                 }
             }
@@ -898,6 +906,12 @@ internal class DesktopConnectServer(
                     positionMs = (message.positionMs ?: 0L).coerceAtLeast(0L),
                     play = message.play ?: true,
                 )
+            }
+            ConnectProtocol.ACTION_SWAP_VERSION -> {
+                delegate.swapVersion(message.track?.sanitized(), message.isVideo)
+            }
+            ConnectProtocol.ACTION_SET_KARAOKE -> {
+                message.karaoke?.let { delegate.setKaraoke(it.sanitized()) }
             }
         }
     }
@@ -1717,6 +1731,7 @@ internal object DesktopConnectHost {
                 volume = DesktopPlayerHost.volumeLevel.value.coerceIn(0f, 1f),
                 repeatMode = service.repeatState.value,
                 shuffle = service.shuffleState.value,
+                karaoke = DesktopPlayerSettings.snapshotLocalKaraoke(),
             )
         }
 
@@ -1771,9 +1786,14 @@ internal object DesktopConnectHost {
             positionMs: Long,
             play: Boolean,
             repeatMode: String?,
+            karaoke: ConnectKaraokeState?,
         ) {
             PhoneConnectController.takeLocalOwnership()
             service.loadRemoteQueue(tracks, index, positionMs, play, repeatMode)
+            if (karaoke != null) {
+                DesktopPlayerSettings.applyLocalKaraoke(karaoke)
+                DesktopConnectHost.onPlaybackChanged()
+            }
         }
 
         override fun updateUpcoming(tracks: List<ConnectTrack>) = service.updateRemoteUpcoming(tracks)
@@ -1781,6 +1801,16 @@ internal object DesktopConnectHost {
         override fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean) {
             PhoneConnectController.takeLocalOwnership()
             service.jumpToRemote(videoId, index, positionMs, play)
+        }
+
+        override fun swapVersion(track: ConnectTrack?, isVideo: Boolean?) {
+            PhoneConnectController.takeLocalOwnership()
+            service.swapRemoteVersion(track, isVideo)
+        }
+
+        override fun setKaraoke(karaoke: ConnectKaraokeState) {
+            DesktopPlayerSettings.applyLocalKaraoke(karaoke)
+            DesktopConnectHost.onPlaybackChanged()
         }
     }
 }
