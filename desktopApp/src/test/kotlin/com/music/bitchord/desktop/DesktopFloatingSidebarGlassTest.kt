@@ -67,7 +67,7 @@ class DesktopFloatingSidebarGlassTest {
                                 }
                                 val mode = resolveDesktopSidebarSurfaceMode(
                                     floating = floating,
-                                    liquidGlassAvailable = LocalDesktopBackdrop.current != null,
+                                    blurAvailable = LocalDesktopBackdrop.current != null,
                                 )
                                 val surfaceMod = when (mode) {
                                     DesktopSidebarSurfaceMode.FLOATING_GLASS -> Modifier

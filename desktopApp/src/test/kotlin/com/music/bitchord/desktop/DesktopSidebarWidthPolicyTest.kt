@@ -37,17 +37,17 @@ class DesktopSidebarWidthPolicyTest {
                 DesktopSidebarSurfaceMode.FLOATING_GLASS,
                 resolveDesktopSidebarSurfaceMode(
                     floating = true,
-                    liquidGlassAvailable = liquidGlass,
+                    blurAvailable = liquidGlass,
                 ),
             )
         }
         assertEquals(
             DesktopSidebarSurfaceMode.LIQUID_GLASS,
-            resolveDesktopSidebarSurfaceMode(floating = false, liquidGlassAvailable = true),
+            resolveDesktopSidebarSurfaceMode(floating = false, blurAvailable = true),
         )
         assertEquals(
             DesktopSidebarSurfaceMode.SOLID,
-            resolveDesktopSidebarSurfaceMode(floating = false, liquidGlassAvailable = false),
+            resolveDesktopSidebarSurfaceMode(floating = false, blurAvailable = false),
         )
     }
 
@@ -58,7 +58,7 @@ class DesktopSidebarWidthPolicyTest {
                 DesktopSidebarSurfaceMode.WINDOWS_MICA,
                 resolveDesktopSidebarSurfaceMode(
                     floating = false,
-                    liquidGlassAvailable = liquidGlass,
+                    blurAvailable = liquidGlass,
                     windowsMicaActive = true,
                 ),
             )
@@ -66,7 +66,7 @@ class DesktopSidebarWidthPolicyTest {
                 DesktopSidebarSurfaceMode.FLOATING_GLASS,
                 resolveDesktopSidebarSurfaceMode(
                     floating = true,
-                    liquidGlassAvailable = liquidGlass,
+                    blurAvailable = liquidGlass,
                     windowsMicaActive = true,
                 ),
             )
