@@ -17,18 +17,18 @@ class DesktopWindowsAndBlurAdjustmentsTest {
     }
 
     @Test
-    fun `migration from 1_10_4 enables liquid glass when blur was enabled and keeps it off when blur was disabled`() {
+    fun `migration from 1_10_4 keeps liquid glass off by default regardless of blur setting`() {
         val nodeA = Preferences.userRoot().node("bitchord-test-migrate-a-${System.nanoTime()}")
         val nodeB = Preferences.userRoot().node("bitchord-test-migrate-b-${System.nanoTime()}")
         try {
             val prefsA = DesktopPersistence(nodeA)
             prefsA.saveBoolean(DesktopAppearanceSettings.KEY_REDUCE_DYNAMIC_BLUR, false)
-            assertTrue(resolveInitialLiquidGlass(prefsA))
-            assertTrue(prefsA.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, false))
-
-            // Subsequent user toggle off is preserved after migration.
-            prefsA.saveBoolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, false)
             assertFalse(resolveInitialLiquidGlass(prefsA))
+            assertFalse(prefsA.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, true))
+
+            // Subsequent user toggle on is preserved after migration.
+            prefsA.saveBoolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, true)
+            assertTrue(resolveInitialLiquidGlass(prefsA))
 
             val prefsB = DesktopPersistence(nodeB)
             prefsB.saveBoolean(DesktopAppearanceSettings.KEY_REDUCE_DYNAMIC_BLUR, true)

@@ -171,11 +171,10 @@ internal fun Modifier.desktopMicaEdgeGlow(
 ): Modifier {
     if (!DesktopAppearanceSettings.blurEnabled(area)) return this
 
-    // The glow follows Liquid Glass + Sidebar Glow toggles, while the backdrop node stays attached
+    // The glow works independently of Liquid Glass, while the backdrop node stays attached
     // when off so it never loses layout coordinates across toggles.
-    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
-    val glowActiveState = rememberUpdatedState(liquidGlassEnabled && sidebarGlowEnabled)
+    val glowActiveState = rememberUpdatedState(sidebarGlowEnabled)
     val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
         { drawBackdrop -> if (glowActiveState.value) drawBackdrop() }
     }

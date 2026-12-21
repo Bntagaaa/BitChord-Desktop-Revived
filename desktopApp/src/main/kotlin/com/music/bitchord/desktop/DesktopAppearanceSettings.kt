@@ -86,13 +86,11 @@ internal fun effectiveDesktopBlur(
 
 internal fun resolveInitialLiquidGlass(prefs: DesktopPersistence): Boolean {
     if (!prefs.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS_MIGRATED_1_10_5, false)) {
-        val blurWasDisabled = prefs.boolean(DesktopAppearanceSettings.KEY_REDUCE_DYNAMIC_BLUR, false)
-        val defaultLiquidGlass = !blurWasDisabled
-        prefs.saveBoolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, defaultLiquidGlass)
+        prefs.saveBoolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, false)
         prefs.saveBoolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS_MIGRATED_1_10_5, true)
-        return defaultLiquidGlass
+        return false
     }
-    return prefs.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, true)
+    return prefs.boolean(DesktopAppearanceSettings.KEY_LIQUID_GLASS, false)
 }
 
 /**

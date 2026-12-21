@@ -24,7 +24,7 @@ internal object DesktopWindowVisibility {
     private val _settingsRequest = MutableStateFlow(0L)
     val settingsRequest: StateFlow<Long> = _settingsRequest
 
-    private val _trayEnabled = MutableStateFlow(true)
+    private val _trayEnabled = MutableStateFlow(false)
     val trayEnabled: StateFlow<Boolean> = _trayEnabled
 
     /** Persistently configure the background tray, independent of main-window visibility. */

@@ -852,8 +852,8 @@ internal fun BitChordDesktopApp(
     var volume by remember { mutableStateOf(persistence.string("volume", "1.0").toFloatOrNull()?.coerceIn(0.0f, 1.0f) ?: 1.0f) }
     var crossfadeSeconds by remember { mutableStateOf(persistence.string("crossfade_seconds", "0").toIntOrNull()?.coerceIn(0, 12) ?: 0) }
     var downloadQuality by remember { mutableStateOf(persistence.string("download_quality", "LOSSLESS")) }
-    var trayIconEnabled by remember { mutableStateOf(persistence.boolean("tray_icon", true)) }
-    var closeToTray by remember { mutableStateOf(persistence.boolean("close_to_tray", true)) }
+    var trayIconEnabled by remember { mutableStateOf(persistence.boolean("tray_icon", false)) }
+    var closeToTray by remember { mutableStateOf(persistence.boolean("close_to_tray", false)) }
     // The three the FFmpeg engine unlocked: none of them could exist while JavaFX owned the decode,
     // because none of them can be done without the samples themselves.
     var spatialAudio by remember { mutableStateOf(persistence.boolean("spatial_audio", false)) }
@@ -7115,7 +7115,17 @@ private fun DesktopSidebar(
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
     val sidebarSurface = when (surfaceMode) {
-        DesktopSidebarSurfaceMode.SOLID -> Modifier.background(sidebarColor)
+        DesktopSidebarSurfaceMode.SOLID -> {
+            val baseMod = Modifier.background(sidebarColor)
+            if (micaGlowAvailable) {
+                baseMod.desktopMicaEdgeGlow(
+                    area = DesktopBlurArea.APP_CHROME,
+                    blurRadiusDp = 140f,
+                )
+            } else {
+                baseMod
+            }
+        }
         DesktopSidebarSurfaceMode.WINDOWS_MICA -> {
             // Keep Modifier.background unconditionally so the modifier chain before desktopMicaEdgeGlow
             // never changes shape and detaches the backdrop node when artist tint animates to/from 0.
@@ -7375,6 +7385,13 @@ private fun DesktopSidebar(
                     )
                 }
                 if (playlistsExpanded) {
+                    item(key = "playlists:all") {
+                        DesktopSidebarItem(
+                            icon = DesktopIcons.Navigation.AllPlaylistsGrid,
+                            label = "All Playlists",
+                            selected = !settingsOpen && openedCollectionId == null && destination == DesktopDestination.LIBRARY,
+                        ) { onDestinationSelected(DesktopDestination.LIBRARY) }
+                    }
                     items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
                         val isLiked = playlist.browseId == "VLLM" ||
                             playlist.browseId == "LM" ||
@@ -7452,19 +7469,28 @@ private fun DesktopSidebar(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        else -> items(spotifyPlaylists, key = { "spotify:${it.id}" }) { playlist ->
-                            DesktopSidebarItem(
-                                icon = DesktopIcons.Actions.PlaylistPlay,
-                                label = playlist.name,
-                                selected = !settingsOpen && openedCollectionId == SPOTIFY_PAGE_PREFIX + playlist.id,
-                                leading = {
-                                    DesktopSidebarPlaylistThumb(
-                                        thumbnailUrl = playlist.imageUrl,
-                                        isLikedMusic = false,
-                                        fallbackLogo = SharedUiRes.drawable.spotify_logo,
-                                    )
-                                },
-                            ) { onOpenSpotifyPlaylist(playlist) }
+                        else -> {
+                            item(key = "spotify:all") {
+                                DesktopSidebarItem(
+                                    icon = DesktopIcons.Navigation.AllPlaylistsGrid,
+                                    label = "All Spotify Playlists",
+                                    selected = !settingsOpen && openedCollectionId == null && destination == DesktopDestination.SPOTIFY,
+                                ) { onDestinationSelected(DesktopDestination.SPOTIFY) }
+                            }
+                            items(spotifyPlaylists, key = { "spotify:${it.id}" }) { playlist ->
+                                DesktopSidebarItem(
+                                    icon = DesktopIcons.Actions.PlaylistPlay,
+                                    label = playlist.name,
+                                    selected = !settingsOpen && openedCollectionId == SPOTIFY_PAGE_PREFIX + playlist.id,
+                                    leading = {
+                                        DesktopSidebarPlaylistThumb(
+                                            thumbnailUrl = playlist.imageUrl,
+                                            isLikedMusic = false,
+                                            fallbackLogo = SharedUiRes.drawable.spotify_logo,
+                                        )
+                                    },
+                                ) { onOpenSpotifyPlaylist(playlist) }
+                            }
                         }
                     }
                 }
