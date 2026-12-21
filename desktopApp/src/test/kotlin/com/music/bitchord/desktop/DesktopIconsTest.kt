@@ -218,8 +218,8 @@ class DesktopIconsTest {
         assertSame(BitChordIcons.TabLibrary, DesktopIcons.Navigation.Library)
 
         assertNotSame(DesktopIcons.Player.Repeat, DesktopIcons.Player.RepeatOne)
-        assertEquals(24f, DesktopIcons.Player.Repeat.viewportWidth)
-        assertEquals(24f, DesktopIcons.Player.RepeatOne.viewportWidth)
+        assertEquals(24f, DesktopIcons.Player.Repeat.defaultWidth.value)
+        assertEquals(24f, DesktopIcons.Player.RepeatOne.defaultWidth.value)
 
         assertNotSame(DesktopIcons.Player.Favorite, DesktopIcons.Player.FavoriteFilled)
         assertNotSame(DesktopIcons.Player.Like, DesktopIcons.Player.LikeFilled)

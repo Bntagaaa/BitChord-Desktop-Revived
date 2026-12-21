@@ -335,16 +335,20 @@ private fun desktopMain(
             !fullScreen &&
             !isPitchBlack &&
             windowsTransparencyAllowed
-        // System mode follows changes while the app remains open and visible. Native probes run off the UI thread.
-        LaunchedEffect(startup, visible, state.isMinimized, DesktopTheme.mode) {
-            if (!visible || state.isMinimized || DesktopTheme.mode != DesktopThemeMode.SYSTEM) {
+        // System mode and system accent follow changes while the app remains open and visible. Native probes run off the UI thread.
+        LaunchedEffect(startup, visible, state.isMinimized, DesktopTheme.mode, DesktopTheme.useSystemAccent) {
+            val pollDark = DesktopTheme.mode == DesktopThemeMode.SYSTEM
+            val pollAccent = DesktopTheme.useSystemAccent
+            if (!visible || state.isMinimized || (!pollDark && !pollAccent)) {
                 return@LaunchedEffect
             }
             startup.awaitInteractive()
-            DesktopTheme.updateSystemDark(withContext(Dispatchers.IO) { DesktopSystemTheme.isDark() })
+            if (pollDark) DesktopTheme.updateSystemDark(withContext(Dispatchers.IO) { DesktopSystemTheme.isDark() })
+            if (pollAccent) DesktopTheme.updateSystemAccent(withContext(Dispatchers.IO) { DesktopSystemTheme.accentColor() })
             while (true) {
                 delay(15_000)
-                DesktopTheme.updateSystemDark(withContext(Dispatchers.IO) { DesktopSystemTheme.isDark() })
+                if (pollDark) DesktopTheme.updateSystemDark(withContext(Dispatchers.IO) { DesktopSystemTheme.isDark() })
+                if (pollAccent) DesktopTheme.updateSystemAccent(withContext(Dispatchers.IO) { DesktopSystemTheme.accentColor() })
             }
         }
         // Update both the AWT surface and Windows' system caption without remounting UI.
