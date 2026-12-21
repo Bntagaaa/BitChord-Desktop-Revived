@@ -401,11 +401,23 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
 
     override fun setKaraokeEnabled(on: Boolean) {
         if (PhoneConnectController.remote.value.active) {
+            if (on) {
+                if (!localKaraokeFeature.value) {
+                    DesktopPlayerHost.showMessage("Enable Karaoke Mode in Desktop Settings first")
+                    return
+                }
+                if (PhoneConnectController.remote.value.karaoke?.featureEnabled == false) {
+                    val phoneName = PhoneConnectController.remote.value.deviceName
+                        ?.takeIf { it.isNotBlank() } ?: "your phone"
+                    DesktopPlayerHost.showMessage("Enable Karaoke Mode in Settings on $phoneName first")
+                    return
+                }
+            }
             PhoneConnectController.setKaraokeEnabled(on)
             return
         }
-        localKaraokeEnabled.value = on
-        if (!on) localKaraokeStatus.value = KaraokeStatus.Off
+        localKaraokeEnabled.value = on && localKaraokeFeature.value
+        if (!localKaraokeEnabled.value) localKaraokeStatus.value = KaraokeStatus.Off
     }
 
     override fun setKaraokeLevel(stem: KaraokeStem, value: Float) {
@@ -434,8 +446,8 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
         setLocalKaraokeLevel(KaraokeStem.Drums, clean.drums)
         setLocalKaraokeLevel(KaraokeStem.Bass, clean.bass)
         setLocalKaraokeLevel(KaraokeStem.Other, clean.other)
-        localKaraokeEnabled.value = clean.enabled
-        if (!clean.enabled) localKaraokeStatus.value = KaraokeStatus.Off
+        localKaraokeEnabled.value = clean.enabled && localKaraokeFeature.value
+        if (!localKaraokeEnabled.value) localKaraokeStatus.value = KaraokeStatus.Off
     }
 
     fun snapshotLocalKaraoke(): ConnectKaraokeState {
@@ -447,6 +459,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
             bass = mix.bass,
             other = mix.other,
             status = localKaraokeStatus.value.toWireStatus(),
+            featureEnabled = localKaraokeFeature.value,
         )
     }
 
@@ -457,6 +470,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
             localKaraokeEnabled.value = false
             localKaraokeStatus.value = KaraokeStatus.Off
         }
+        DesktopConnectHost.onPlaybackChanged()
     }
 
     private const val KEY_LAST_SCREEN = "last_player_screen"

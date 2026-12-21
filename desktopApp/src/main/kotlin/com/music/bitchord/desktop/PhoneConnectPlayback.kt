@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.connect.ConnectAutomixState
 import com.music.bitchord.data.connect.ConnectClientFrame
 import com.music.bitchord.data.connect.ConnectCrypto
 import com.music.bitchord.data.connect.ConnectFailureReason
@@ -102,6 +103,8 @@ internal data class PhoneRemotePlaybackState(
     val sessionId: String? = null,
     val sessionEpoch: Long = 0L,
     val karaoke: ConnectKaraokeState? = null,
+    val autoplay: Boolean? = null,
+    val automix: ConnectAutomixState? = null,
 ) {
     fun effectiveDurationMs(): Long =
         durationMs.takeIf { it > 0L } ?: track?.durationMs?.takeIf { it > 0L } ?: 0L
@@ -239,7 +242,12 @@ internal object PhoneConnectController {
     @Volatile private var pauseReceipt: Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>? = null
     private var karaokeDebounceJob: Job? = null
     @Volatile private var karaokeRequestedAtNanos = 0L
+    @Volatile private var repeatRequestedAtNanos = 0L
+    @Volatile private var shuffleRequestedAtNanos = 0L
+    @Volatile private var autoplayRequestedAtNanos = 0L
+    @Volatile private var automixRequestedAtNanos = 0L
     private const val KARAOKE_GRACE_NS = 600_000_000L
+    private const val MODE_GRACE_NS = 600_000_000L
     private const val KARAOKE_DEBOUNCE_MS = 60L
     @Volatile private var canReturnOutput = false
     @Volatile private var session: ConnectSecureChannel.SecureSession? = null
@@ -938,13 +946,31 @@ internal object PhoneConnectController {
     }
 
     fun setRepeat(repeatMode: String) {
+        repeatRequestedAtNanos = System.nanoTime()
         _remote.update { it.copy(repeatMode = repeatMode) }
         sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_SET_REPEAT, repeatMode = repeatMode))
     }
 
     fun setShuffle(shuffle: Boolean) {
+        shuffleRequestedAtNanos = System.nanoTime()
         _remote.update { it.copy(shuffle = shuffle) }
         sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_SET_SHUFFLE, shuffle = shuffle))
+    }
+
+    fun setAutoplay(enabled: Boolean) {
+        autoplayRequestedAtNanos = System.nanoTime()
+        _remote.update { it.copy(autoplay = enabled) }
+        sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_SET_AUTOPLAY, autoplay = enabled))
+    }
+
+    fun setAutomixEnabled(on: Boolean) {
+        if (!_remote.value.active) return
+        if (on && _remote.value.automix?.available == false) return
+        val base = _remote.value.automix ?: ConnectAutomixState()
+        val next = base.copy(enabled = on).sanitized()
+        automixRequestedAtNanos = System.nanoTime()
+        _remote.update { it.copy(automix = next) }
+        sendControl(ConnectClientFrame.control(ConnectProtocol.ACTION_SET_AUTOMIX, automix = next))
     }
 
     fun loadQueue(tracks: List<ConnectTrack>, index: Int, positionMs: Long = 0L, play: Boolean = true) {
@@ -988,6 +1014,7 @@ internal object PhoneConnectController {
 
     fun setKaraokeEnabled(on: Boolean) {
         if (!_remote.value.active) return
+        if (on && _remote.value.karaoke?.featureEnabled == false) return
         karaokeDebounceJob?.cancel()
         karaokeDebounceJob = null
         val base = _remote.value.karaoke ?: DesktopPlayerSettings.snapshotLocalKaraoke()
@@ -1194,6 +1221,8 @@ internal object PhoneConnectController {
                     sessionId = currentSessionId,
                     sessionEpoch = currentSessionEpoch,
                     karaoke = s?.karaoke?.sanitized(),
+                    autoplay = s?.autoplay,
+                    automix = s?.automix?.sanitized(),
                 )
                 scheduleDurationSyncIfMissing(s?.track?.videoId, effectiveDur)
                 _state.update {
@@ -1249,6 +1278,8 @@ internal object PhoneConnectController {
                     ConnectClientFrame.control(
                         action = ConnectProtocol.ACTION_LOAD_QUEUE, tracks = tracks, index = index - start,
                         positionMs = position, play = playing, repeatMode = service.repeatState.value,
+                        shuffle = service.shuffleState.value,
+                        autoplay = service.autoplayState.value,
                         karaoke = kToSend,
                     )
                 }
@@ -1296,6 +1327,7 @@ internal object PhoneConnectController {
                         previous = prev,
                     )
                     resolvedForSync = preservedDur
+                    val nowNs = System.nanoTime()
                     prev.copy(
                         track = s.track,
                         queueIndex = s.queueIndex,
@@ -1306,9 +1338,11 @@ internal object PhoneConnectController {
                         anchorMs = s.anchorMs,
                         durationMs = preservedDur,
                         volume = s.volume,
-                        repeatMode = s.repeatMode,
-                        shuffle = s.shuffle,
-                        karaoke = if (System.nanoTime() - karaokeRequestedAtNanos >= KARAOKE_GRACE_NS) {
+                        repeatMode = if (nowNs - repeatRequestedAtNanos >= MODE_GRACE_NS) s.repeatMode else prev.repeatMode,
+                        shuffle = if (nowNs - shuffleRequestedAtNanos >= MODE_GRACE_NS) s.shuffle else prev.shuffle,
+                        autoplay = if (nowNs - autoplayRequestedAtNanos >= MODE_GRACE_NS) s.autoplay else prev.autoplay,
+                        automix = if (nowNs - automixRequestedAtNanos >= MODE_GRACE_NS) s.automix?.sanitized() else prev.automix,
+                        karaoke = if (nowNs - karaokeRequestedAtNanos >= KARAOKE_GRACE_NS) {
                             s.karaoke?.sanitized()
                         } else {
                             prev.karaoke
@@ -1566,3 +1600,19 @@ internal object PhoneConnectController {
         }
     }
 }
+
+internal fun PhoneRemotePlaybackState.toVideoClockState(
+    seeks: Int,
+    nowMs: Long = System.currentTimeMillis(),
+    nowNanos: Long = System.nanoTime(),
+): DesktopPlaybackState = DesktopPlaybackState(
+    song = track?.toDesktopConnectSong(),
+    isPlaying = isPlaying,
+    volume = volume,
+    isLoading = isLoading,
+    positionMs = estimatedPositionMs(nowMs),
+    positionSampledAtNanos = nowNanos,
+    seeks = seeks,
+    awaitingAudio = isLoading || buffering,
+    durationMs = effectiveDurationMs(),
+)

@@ -91,6 +91,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -2237,10 +2238,15 @@ internal fun LyricsPanel(
                             else Modifier,
                         )
                         .clip(RoundedCornerShape(10.dp))
+                        .focusProperties { canFocus = false }
                         // A gap is nothing to pick, so it only ever seeks — and
                         // not even that while a pick is open, where a stray tap
                         // in the silence would jump the song.
-                        .clickable(enabled = isSynced && !picking) { onSeekToLine(line.timeMs) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = isSynced && !picking,
+                        ) { onSeekToLine(line.timeMs) }
                         // Matches the inset every sung line carries, so the
                         // rhythm of the list doesn't break at a break.
                         .padding(GLOW_ROOM)
@@ -2400,6 +2406,7 @@ internal fun LyricsPanel(
                         else Modifier,
                     )
                     .clip(RoundedCornerShape(10.dp))
+                    .focusProperties { canFocus = false }
                     // The chosen lines are marked on the row itself rather
                     // than with a mark beside it: a lane down the side would
                     // have to be reserved for every line whether or not
@@ -2425,7 +2432,7 @@ internal fun LyricsPanel(
                             Modifier.combinedClickable(
                                 enabled = picking || isSynced,
                                 interactionSource = interaction,
-                                indication = LocalIndication.current,
+                                indication = null,
                                 onLongClick = { onPickLine(index) },
                                 onClick = {
                                     if (picking) {
@@ -2443,7 +2450,7 @@ internal fun LyricsPanel(
                             Modifier.clickable(
                                 enabled = isSynced,
                                 interactionSource = interaction,
-                                indication = LocalIndication.current,
+                                indication = null,
                             ) { onSeekToLine(line.timeMs) }
                         },
                     )

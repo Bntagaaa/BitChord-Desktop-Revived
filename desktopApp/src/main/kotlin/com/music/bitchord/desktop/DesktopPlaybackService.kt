@@ -42,6 +42,8 @@ internal class DesktopPlaybackService(
         val onRateChanged: (Double) -> Unit,
         val onVolumeChanged: (Double) -> Unit,
         val onPartyAutoplay: () -> Unit = {},
+        val onAutoplayChanged: ((Boolean) -> Unit)? = null,
+        val onAutomixChanged: ((Boolean) -> Unit)? = null,
         val onLoadRemoteQueue: ((List<ConnectTrack>, Int, Long, Boolean, String?) -> Unit)? = null,
         val onUpdateRemoteUpcoming: ((List<ConnectTrack>) -> Unit)? = null,
         val onJumpToRemote: ((String, Int?, Long, Boolean) -> Unit)? = null,
@@ -58,6 +60,9 @@ internal class DesktopPlaybackService(
     val pipPlayback = mutableStateOf(DesktopPlaybackState())
     val shuffleState = mutableStateOf(persistence.boolean("shuffle", false))
     val repeatState = mutableStateOf(persistence.string("repeat_mode", "OFF"))
+    val autoplayState = mutableStateOf(persistence.boolean("autoplay", true))
+    val automixState = mutableStateOf(persistence.boolean("automix", false))
+    val automixUnavailableReason = mutableStateOf<String?>(null)
     val rateState = mutableStateOf(persistence.string("playback_speed", "1.0").toFloatOrNull() ?: 1f)
     val lyricsSession = DesktopLyricsSession()
     val lyricsSettings = mutableStateOf(
@@ -300,6 +305,27 @@ internal class DesktopPlaybackService(
             persistence.saveBoolean("shuffle", enabled)
             shuffleState.value = enabled
         }
+        DesktopConnectHost.onPlaybackChanged()
+    }
+
+    fun setAutoplay(enabled: Boolean) = transport {
+        val cb = activeUi?.onAutoplayChanged
+        if (cb != null) cb(enabled)
+        else {
+            persistence.saveBoolean("autoplay", enabled)
+            autoplayState.value = enabled
+        }
+        DesktopConnectHost.onPlaybackChanged()
+    }
+
+    fun setAutomix(enabled: Boolean) = transport {
+        val cb = activeUi?.onAutomixChanged
+        if (cb != null) cb(enabled)
+        else {
+            persistence.saveBoolean("automix", enabled)
+            automixState.value = enabled
+        }
+        DesktopConnectHost.onPlaybackChanged()
     }
 
     fun loopStatus(status: String) {
@@ -313,6 +339,7 @@ internal class DesktopPlaybackService(
             }
             persistence.saveString("repeat_mode", repeatState.value)
         }
+        DesktopConnectHost.onPlaybackChanged()
     }
 
     fun rate(value: Double) {
@@ -440,6 +467,11 @@ internal class DesktopPlaybackService(
             }
             if (!changed) return@launch
             withContext(Dispatchers.Swing) {
+                if (replacement.isVideo) {
+                    DesktopContentPreferences.markManualVideo(replacement)
+                } else {
+                    DesktopContentPreferences.clearManualVideo(replacement, original.videoId)
+                }
                 liveQueue.value = updated
                 selectedSong.value = replacement
                 history.value = history.value.map { if (it.videoId == original.videoId) replacement else it }.distinctBy { it.videoId }

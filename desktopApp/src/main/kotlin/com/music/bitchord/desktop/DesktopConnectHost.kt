@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.connect.ConnectApiError
+import com.music.bitchord.data.connect.ConnectAutomixState
 import com.music.bitchord.data.connect.ConnectClientFrame
 import com.music.bitchord.data.connect.ConnectCrypto
 import com.music.bitchord.data.connect.ConnectDiscoveryPacket
@@ -143,6 +144,8 @@ internal interface ConnectPlaybackDelegate {
     fun jumpTo(videoId: String, index: Int?, positionMs: Long, play: Boolean)
     fun swapVersion(track: ConnectTrack?, isVideo: Boolean?) {}
     fun setKaraoke(karaoke: ConnectKaraokeState) {}
+    fun setAutoplay(enabled: Boolean) {}
+    fun setAutomix(enabled: Boolean) {}
 }
 
 /**
@@ -879,6 +882,8 @@ internal class DesktopConnectServer(
             ConnectProtocol.ACTION_SET_VOLUME -> message.volume?.let { delegate.setVolume(it.coerceIn(0f, 1f)) }
             ConnectProtocol.ACTION_SET_REPEAT -> message.repeatMode?.let { delegate.setRepeat(it) }
             ConnectProtocol.ACTION_SET_SHUFFLE -> message.shuffle?.let { delegate.setShuffle(it) }
+            ConnectProtocol.ACTION_SET_AUTOPLAY -> message.autoplay?.let { delegate.setAutoplay(it) }
+            ConnectProtocol.ACTION_SET_AUTOMIX -> message.automix?.let { delegate.setAutomix(it.enabled) }
             ConnectProtocol.ACTION_LOAD_QUEUE -> {
                 val tracks = message.tracks.orEmpty().take(ConnectProtocol.MAX_QUEUE_ITEMS).map(ConnectTrack::sanitized)
                 if (tracks.isNotEmpty()) {
@@ -891,6 +896,8 @@ internal class DesktopConnectServer(
                         repeatMode = message.repeatMode,
                         karaoke = message.karaoke?.sanitized(),
                     )
+                    message.shuffle?.let { delegate.setShuffle(it) }
+                    message.autoplay?.let { delegate.setAutoplay(it) }
                 }
             }
             ConnectProtocol.ACTION_UPDATE_UPCOMING -> {
@@ -1732,6 +1739,12 @@ internal object DesktopConnectHost {
                 repeatMode = service.repeatState.value,
                 shuffle = service.shuffleState.value,
                 karaoke = DesktopPlayerSettings.snapshotLocalKaraoke(),
+                autoplay = service.autoplayState.value,
+                automix = ConnectAutomixState(
+                    enabled = service.automixState.value && service.automixUnavailableReason.value == null,
+                    available = service.automixUnavailableReason.value == null,
+                    unavailableReason = service.automixUnavailableReason.value,
+                ),
             )
         }
 
@@ -1771,6 +1784,8 @@ internal object DesktopConnectHost {
         override fun previous() = service.previous()
         override fun setVolume(volume: Float) = service.volume(volume.toDouble())
         override fun setShuffle(shuffle: Boolean) = service.shuffle(shuffle)
+        override fun setAutoplay(enabled: Boolean) = service.setAutoplay(enabled)
+        override fun setAutomix(enabled: Boolean) = service.setAutomix(enabled)
         override fun setRepeat(repeatMode: String) {
             val loopStatus = when (repeatMode.uppercase()) {
                 ConnectProtocol.REPEAT_ONE -> "Track"

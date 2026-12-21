@@ -497,5 +497,8 @@ class DesktopPlayerMorphAndCenteredVideoTest {
         assertFalse(shouldAutoPreferMusicAudio(searchVideo, preferMusicOnly = true, manualVideoKeys = emptySet()))
         // Video explicitly switched to by the user is respected, not forced back to audio.
         assertFalse(shouldAutoPreferMusicAudio(playlistVideo, preferMusicOnly = true, manualVideoKeys = setOf("entry-1")))
+        // Also respected by videoId even when queueEntryId changes or is absent after sync.
+        assertFalse(shouldAutoPreferMusicAudio(playlistVideo.copy(queueEntryId = "entry-changed"), preferMusicOnly = true, manualVideoKeys = setOf("vid-playlist")))
+        assertFalse(shouldAutoPreferMusicAudio(playlistVideo.copy(queueEntryId = null), preferMusicOnly = true, manualVideoKeys = setOf("vid-playlist")))
     }
 }

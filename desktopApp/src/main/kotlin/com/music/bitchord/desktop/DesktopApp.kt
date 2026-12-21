@@ -1913,9 +1913,14 @@ internal fun BitChordDesktopApp(
      */
     fun setAutoplay(enabled: Boolean) {
         if (playbackService.deferUntilRestored { setAutoplay(enabled) }) return
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.setAutoplay(enabled)
+            return
+        }
         if (DesktopListenTogether.state.value.controlsLocked) return
         autoplay = enabled
         persistence.saveBoolean("autoplay", enabled)
+        playbackService.autoplayState.value = enabled
         autoplayJob?.cancel()
         autoplayJob = null
         autoplaySeed = null
@@ -1924,6 +1929,7 @@ internal fun BitChordDesktopApp(
             // Keep the personal preference for after leaving, but do not trim or top up this one
             // device ahead of the server's state broadcast.
             DesktopListenTogether.setAutoplay(enabled)
+            DesktopConnectHost.onPlaybackChanged()
             return
         }
         if (enabled) {
@@ -1935,6 +1941,8 @@ internal fun BitChordDesktopApp(
                 saveQueue()
             }
         }
+        DesktopConnectHost.onQueueChanged()
+        DesktopConnectHost.onPlaybackChanged()
     }
 
     fun playNext() {
@@ -1984,17 +1992,76 @@ internal fun BitChordDesktopApp(
      * Shuffle rearranges the queue rather than switching playback to a hidden random order, so what
      * the queue shows stays what plays.
      */
+    fun setRepeatMode(next: DesktopRepeatMode) {
+        if (playbackService.deferUntilRestored { setRepeatMode(next) }) return
+        if (PhoneConnectController.remote.value.active) {
+            PhoneConnectController.setRepeat(next.name)
+            return
+        }
+        repeatMode = next
+        persistence.saveString("repeat_mode", next.name)
+        playbackService.repeatState.value = next.name
+        DesktopConnectHost.onPlaybackChanged()
+    }
+
+    fun desktopAutomixUnavailableReason(): String? {
+        val outputMode = DesktopAudioOutputSettings.outputMode.value
+        val bitPerfect = DesktopAudioOutputSettings.bitPerfect.value
+        val activeOutput = DesktopAudioOutputSettings.activeState.value
+        val bitPerfectBypass = DesktopPlatform.isWindows &&
+            outputMode.isExclusiveHardware &&
+            bitPerfect &&
+            !activeOutput.isFallbackToShared
+        return when {
+            bitPerfectBypass -> "Bit-perfect mode is active"
+            DesktopListenTogether.state.value.inParty -> "Listen Together is active"
+            else -> null
+        }
+    }
+
+    fun setAutomix(enabled: Boolean) {
+        if (playbackService.deferUntilRestored { setAutomix(enabled) }) return
+        if (PhoneConnectController.remote.value.active) {
+            if (enabled) {
+                val remoteMix = PhoneConnectController.remote.value.automix
+                val phoneName = PhoneConnectController.remote.value.deviceName
+                    ?.takeIf { it.isNotBlank() } ?: "your phone"
+                if (remoteMix == null) {
+                    DesktopPlayerHost.showMessage("$phoneName doesn't support remote AutoMix")
+                    return
+                }
+                if (!remoteMix.available) {
+                    val suffix = remoteMix.unavailableReason?.let { " ($it)" }.orEmpty()
+                    DesktopPlayerHost.showMessage("AutoMix is unavailable on $phoneName$suffix")
+                    return
+                }
+            }
+            PhoneConnectController.setAutomixEnabled(enabled)
+            return
+        }
+        if (enabled) {
+            val reason = desktopAutomixUnavailableReason()
+            if (reason != null) {
+                DesktopPlayerHost.showMessage("AutoMix is unavailable ($reason)")
+                return
+            }
+        }
+        automix = enabled
+        persistence.saveBoolean("automix", enabled)
+        playbackService.automixState.value = enabled
+        DesktopConnectHost.onPlaybackChanged()
+    }
+
     fun setShuffle(enabled: Boolean) {
         if (playbackService.deferUntilRestored { setShuffle(enabled) }) return
         if (PhoneConnectController.remote.value.active) {
-            shuffle = enabled
-            persistence.saveBoolean("shuffle", enabled)
             PhoneConnectController.setShuffle(enabled)
             return
         }
         if (DesktopListenTogether.state.value.controlsLocked) return
         shuffle = enabled
         persistence.saveBoolean("shuffle", enabled)
+        playbackService.shuffleState.value = enabled
         liveQueue = if (enabled) {
             preShuffleOrder = liveQueue.orderKeys()
             liveQueue.shuffledAhead()
@@ -2003,6 +2070,8 @@ internal fun BitChordDesktopApp(
         }
         saveQueue()
         partySyncHolder[0]?.onLocalIntent()
+        DesktopConnectHost.onQueueChanged()
+        DesktopConnectHost.onPlaybackChanged()
     }
 
     fun closePlaylistDialogs() {
@@ -2168,10 +2237,18 @@ internal fun BitChordDesktopApp(
         playbackEngine.pause()
         partySync.onLocalIntent()
     }
+    val localAutomixUnavailableReason = desktopAutomixUnavailableReason()
     SideEffect {
         playbackService.shuffleState.value = shuffle
         playbackService.repeatState.value = repeatMode.name
+        playbackService.autoplayState.value = autoplay
+        playbackService.automixState.value = automix
+        val prevReason = playbackService.automixUnavailableReason.value
+        playbackService.automixUnavailableReason.value = localAutomixUnavailableReason
         playbackService.rateState.value = playbackSpeed
+        if (prevReason != localAutomixUnavailableReason) {
+            DesktopConnectHost.onPlaybackChanged()
+        }
     }
     // The main UI contributes richer queue/party actions only while it is mounted. On tray/PiP
     // the process playback service owns the callbacks and does not retain this composition.
@@ -2211,16 +2288,24 @@ internal fun BitChordDesktopApp(
                 }
             },
             onShuffleChanged = { enabled ->
-                shuffle = enabled
-                persistence.saveBoolean("shuffle", enabled)
+                if (enabled != shuffle) setShuffle(enabled)
             },
             onLoopStatusChanged = { status ->
-                repeatMode = when (status) {
+                val next = when (status) {
                     "Track" -> DesktopRepeatMode.ONE
                     "Playlist" -> DesktopRepeatMode.ALL
                     else -> DesktopRepeatMode.OFF
                 }
-                persistence.saveString("repeat_mode", repeatMode.name)
+                repeatMode = next
+                persistence.saveString("repeat_mode", next.name)
+                playbackService.repeatState.value = next.name
+                DesktopConnectHost.onPlaybackChanged()
+            },
+            onAutoplayChanged = { enabled ->
+                if (enabled != autoplay) setAutoplay(enabled)
+            },
+            onAutomixChanged = { enabled ->
+                if (enabled != automix) setAutomix(enabled)
             },
             onRateChanged = { value ->
                 playbackSpeed = value.toFloat().coerceIn(0.25f, 3.0f)
@@ -2250,6 +2335,9 @@ internal fun BitChordDesktopApp(
                         persistence.saveString("repeat_mode", repeatMode.name)
                     }
                     liveQueue.current?.let { target ->
+                        if (target.isVideo) {
+                            DesktopContentPreferences.markManualVideo(target)
+                        }
                         selectedSong = target
                         history = (listOf(target) + history.filterNot { it.videoId == target.videoId }).take(50)
                         playbackEngine.load(target, play, startAtMs = positionMs.coerceAtLeast(0L))
@@ -2273,6 +2361,9 @@ internal fun BitChordDesktopApp(
                 if (targetIndex != null) {
                     liveQueue = liveQueue.copy(index = targetIndex)
                     liveQueue.current?.let { target ->
+                        if (target.isVideo) {
+                            DesktopContentPreferences.markManualVideo(target)
+                        }
                         selectedSong = target
                         history = (listOf(target) + history.filterNot { it.videoId == target.videoId }).take(50)
                         playbackEngine.load(target, play, startAtMs = positionMs.coerceAtLeast(0L))
@@ -2349,8 +2440,8 @@ internal fun BitChordDesktopApp(
     // the next song at a different moment and be dragged back by a correcting seek. The transition a
     // party shares is the plain one. The settings themselves are left alone and come back after.
     val inParty = partyState.inParty
-    LaunchedEffect(automix, crossfadeSeconds, inParty, sleepAfterTrack, audioQuality, selectedSong?.videoId, queue, liveQueue.index, shuffle, repeatMode) {
-        playbackEngine.setAutomixEnabled(automix && !inParty)
+    LaunchedEffect(automix, crossfadeSeconds, inParty, phoneRemote.active, sleepAfterTrack, audioQuality, selectedSong?.videoId, queue, liveQueue.index, shuffle, repeatMode) {
+        playbackEngine.setAutomixEnabled(automix && !inParty && !phoneRemote.active)
         playbackEngine.setCrossfadeSeconds(if (inParty) 0 else crossfadeSeconds)
         // Exactly what Next would play, so a crossfade can never blend into anything else. Shuffle
         // is already the queue's order; picking "the first track that is not this one" under it
@@ -3987,7 +4078,6 @@ internal fun BitChordDesktopApp(
 
     var mediaVersionJob by remember { mutableStateOf<Job?>(null) }
     var mediaVersionSwitching by remember { mutableStateOf(false) }
-    var manualVideoKeys by remember { mutableStateOf(emptySet<Any>()) }
     LaunchedEffect(selectedSong?.videoId, activeAccountId, activeProfileId, videoBetaEnabled) { mediaVersionJob?.cancel() }
     fun switchMediaVersion(manual: Boolean = true) {
         if (!videoBetaEnabled || mediaVersionJob?.isActive == true || DesktopListenTogether.state.value.inParty) return
@@ -4005,6 +4095,12 @@ internal fun BitChordDesktopApp(
                     if (resolved == null || resolved.isVideo == original.isVideo) {
                         DesktopPlayerHost.showMessage("No matching version found")
                         return@launch
+                    }
+                    if (resolved.isVideo) {
+                        DesktopContentPreferences.markManualVideo(resolved)
+                        original.queueEntryId?.let { DesktopContentPreferences.markManualVideo(resolved.copy(queueEntryId = it)) }
+                    } else {
+                        DesktopContentPreferences.clearManualVideo(resolved, original.videoId)
                     }
                     PhoneConnectController.swapTrackVersion(resolved)
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -4026,11 +4122,11 @@ internal fun BitChordDesktopApp(
                 if (liveQueue.index != slot || liveQueue.current !== original ||
                     activeAccountId != account || !DesktopVideoBeta.enabled.value || DesktopListenTogether.state.value.inParty) return@launch
                 if (resolved == null || resolved.isVideo == original.isVideo) {
-                    DesktopPlayerHost.showMessage("No matching version found")
+                    if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
                 val updated = liveQueue.withMediaVersion(original, resolved) ?: run {
-                    DesktopPlayerHost.showMessage("No matching version found")
+                    if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
                 val replacement = updated.current ?: return@launch
@@ -4040,17 +4136,16 @@ internal fun BitChordDesktopApp(
                     playbackEngine.switchVersion(original.videoId, replacement)
                 }
                 if (!changed) {
-                    if (liveQueue.current === original) {
+                    if (manual && liveQueue.current === original) {
                         DesktopPlayerHost.showMessage("Could not switch version during this transition")
                     }
                     return@launch
                 }
                 if (manual) {
-                    val entryKey: Any = replacement.queueEntryId ?: replacement.videoId
-                    manualVideoKeys = if (replacement.isVideo) {
-                        manualVideoKeys + entryKey
+                    if (replacement.isVideo) {
+                        DesktopContentPreferences.markManualVideo(replacement)
                     } else {
-                        manualVideoKeys - entryKey - original.videoId
+                        DesktopContentPreferences.clearManualVideo(replacement, original.videoId)
                     }
                 }
                 liveQueue = updated
@@ -4061,7 +4156,9 @@ internal fun BitChordDesktopApp(
                 DesktopConnectHost.onQueueChanged()
                 DesktopConnectHost.onPlaybackChanged()
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { DesktopPlayerHost.showMessage("Could not load this version; current playback continues") }
+            catch (_: Exception) {
+                if (manual) DesktopPlayerHost.showMessage("Could not load this version; current playback continues")
+            }
             finally { mediaVersionSwitching = false }
         }
     }
@@ -4090,11 +4187,10 @@ internal fun BitChordDesktopApp(
                         playbackEngine.switchVersion(original.videoId, replacement)
                     }
                     if (!changed) return@launch
-                    val entryKey: Any = replacement.queueEntryId ?: replacement.videoId
-                    manualVideoKeys = if (replacement.isVideo) {
-                        manualVideoKeys + entryKey
+                    if (replacement.isVideo) {
+                        DesktopContentPreferences.markManualVideo(replacement)
                     } else {
-                        manualVideoKeys - entryKey - original.videoId
+                        DesktopContentPreferences.clearManualVideo(replacement, original.videoId)
                     }
                     liveQueue = updated
                     selectedSong = replacement
@@ -4112,10 +4208,27 @@ internal fun BitChordDesktopApp(
 
     // Convert playlist/queue video renditions to catalogue audio when the listener asks for music only,
     // while respecting manual video switches and videos played directly from Search.
-    LaunchedEffect(DesktopContentPreferences.preferMusicOnly, selectedSong?.videoId, selectedSong?.isVideo, activeAccountId, videoBetaEnabled, manualVideoKeys, phoneRemote.active) {
+    val manualVideoKeys = DesktopContentPreferences.manualVideoKeys
+    LaunchedEffect(
+        DesktopContentPreferences.preferMusicOnly,
+        selectedSong?.videoId,
+        selectedSong?.isVideo,
+        playback.song?.videoId,
+        playback.isLoading,
+        playback.awaitingAudio,
+        mediaVersionSwitching,
+        activeAccountId,
+        videoBetaEnabled,
+        manualVideoKeys,
+        phoneRemote.active,
+    ) {
         val current = selectedSong ?: return@LaunchedEffect
         if (videoBetaEnabled &&
             !phoneRemote.active &&
+            !mediaVersionSwitching &&
+            !playback.isLoading &&
+            !playback.awaitingAudio &&
+            playback.song?.videoId == current.videoId &&
             !DesktopListenTogether.state.value.inParty &&
             shouldAutoPreferMusicAudio(current, DesktopContentPreferences.preferMusicOnly, manualVideoKeys)
         ) {
@@ -4565,31 +4678,42 @@ internal fun BitChordDesktopApp(
                     thumbOpacity = if (translucent) 0.92f else 1f,
                 )
             },
-            LocalDesktopQueueControls provides DesktopQueueControls(
-                autoplayEnabled = DesktopAutoplay.enabled(partyState, autoplay),
-                onToggleAutoplay = { setAutoplay(!DesktopAutoplay.enabled(partyState, autoplay)) },
-                automixEnabled = automix,
-                onToggleAutomix = {
-                    automix = !automix
-                    persistence.saveBoolean("automix", automix)
-                },
-                shuffleEnabled = shuffle,
-                onToggleShuffle = { setShuffle(!shuffle) },
-                repeatMode = when (repeatMode) {
-                    DesktopRepeatMode.OFF -> RepeatModes.OFF
-                    DesktopRepeatMode.ONE -> RepeatModes.ONE
-                    DesktopRepeatMode.ALL -> RepeatModes.ALL
-                },
-                onCycleRepeat = {
-                    repeatMode = when (repeatMode) {
-                        DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
-                        DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
-                        DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
+            LocalDesktopQueueControls provides run {
+                val effAutoplay = if (phoneRemote.active) (phoneRemote.autoplay ?: autoplay) else DesktopAutoplay.enabled(partyState, autoplay)
+                val effAutomix = if (phoneRemote.active) (phoneRemote.automix?.enabled ?: false) else automix
+                val effShuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle
+                val effRepeat = if (phoneRemote.active) {
+                    when (phoneRemote.repeatMode.uppercase()) {
+                        ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
+                        ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
+                        else -> DesktopRepeatMode.OFF
                     }
-                    persistence.saveString("repeat_mode", repeatMode.name)
-                },
-                controlsLocked = partyState.controlsLocked,
-            ),
+                } else {
+                    repeatMode
+                }
+                DesktopQueueControls(
+                    autoplayEnabled = effAutoplay,
+                    onToggleAutoplay = { setAutoplay(!effAutoplay) },
+                    automixEnabled = effAutomix,
+                    onToggleAutomix = { setAutomix(!effAutomix) },
+                    shuffleEnabled = effShuffle,
+                    onToggleShuffle = { setShuffle(!effShuffle) },
+                    repeatMode = when (effRepeat) {
+                        DesktopRepeatMode.OFF -> RepeatModes.OFF
+                        DesktopRepeatMode.ONE -> RepeatModes.ONE
+                        DesktopRepeatMode.ALL -> RepeatModes.ALL
+                    },
+                    onCycleRepeat = {
+                        val next = when (effRepeat) {
+                            DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
+                            DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
+                            DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
+                        }
+                        setRepeatMode(next)
+                    },
+                    controlsLocked = partyState.controlsLocked,
+                )
+            },
             LocalDesktopModalPortal provides remember { DesktopModalPortalState() },
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,
@@ -4943,16 +5067,19 @@ internal fun BitChordDesktopApp(
                             progress = 0f,
                             progressProvider = progressProvider,
                             volume = playback.volume,
-                            shuffle = shuffle,
-                            repeatMode = repeatMode,
+                            shuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle,
+                            repeatMode = if (phoneRemote.active) {
+                                when (phoneRemote.repeatMode.uppercase()) {
+                                    ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
+                                    ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
+                                    else -> DesktopRepeatMode.OFF
+                                }
+                            } else repeatMode,
                             onPlayPause = ::togglePlayPauseFromUser,
                             onPrevious = ::playPrevious,
                             onNext = ::playNext,
                             onShuffleChange = ::setShuffle,
-                            onRepeatModeChange = {
-                                repeatMode = it
-                                persistence.saveString("repeat_mode", it.name)
-                            },
+                            onRepeatModeChange = ::setRepeatMode,
                             onOpenNowPlaying = {
                                 releaseShortcutTextFocus()
                                 overlays.nowPlaying = true
@@ -5006,8 +5133,14 @@ internal fun BitChordDesktopApp(
                         morphProgress = { if (!oldTopPlayerEnabled) playerMorphProgress.floatValue else 0f },
                         onMiniPlayerBoundsChanged = { floatingMiniPlayerBounds = it },
                         hiddenBehindPlayer = playerOccludesBackgroundState.value,
-                        shuffle = shuffle,
-                        repeatMode = repeatMode,
+                        shuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle,
+                        repeatMode = if (phoneRemote.active) {
+                            when (phoneRemote.repeatMode.uppercase()) {
+                                ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
+                                ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
+                                else -> DesktopRepeatMode.OFF
+                            }
+                        } else repeatMode,
                         sidePanel = overlays.sidePanel,
                         onDestinationSelected = ::selectDestination,
                         onExpand = {
@@ -5018,10 +5151,7 @@ internal fun BitChordDesktopApp(
                         onPrevious = ::playPrevious,
                         onNext = ::playNext,
                         onShuffleChange = ::setShuffle,
-                        onRepeatModeChange = {
-                            repeatMode = it
-                            persistence.saveString("repeat_mode", it.name)
-                        },
+                        onRepeatModeChange = ::setRepeatMode,
                         onVolumeChange = {
                             volume = it
                             persistence.saveString("volume", it.toString())
@@ -5231,13 +5361,21 @@ internal fun BitChordDesktopApp(
                             queueIndex = liveQueue.index,
                             hasPrevious = liveQueue.hasPrevious,
                             hasNext = liveQueue.hasNext,
-                            repeatMode = when (repeatMode) {
+                            repeatMode = when (
+                                if (phoneRemote.active) {
+                                    when (phoneRemote.repeatMode.uppercase()) {
+                                        ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
+                                        ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
+                                        else -> DesktopRepeatMode.OFF
+                                    }
+                                } else repeatMode
+                            ) {
                                 DesktopRepeatMode.OFF -> RepeatModes.OFF
                                 DesktopRepeatMode.ONE -> RepeatModes.ONE
                                 DesktopRepeatMode.ALL -> RepeatModes.ALL
                             },
-                            shuffleEnabled = shuffle,
-                            autoplayEnabled = DesktopAutoplay.enabled(partyState, autoplay),
+                            shuffleEnabled = if (phoneRemote.active) phoneRemote.shuffle else shuffle,
+                            autoplayEnabled = if (phoneRemote.active) (phoneRemote.autoplay ?: autoplay) else DesktopAutoplay.enabled(partyState, autoplay),
                             signedIn = youtubeSignedIn,
                             accountName = activeAccount?.name?.takeIf(String::isNotBlank),
                             likeStatus = when (current.videoId) {
@@ -5254,21 +5392,30 @@ internal fun BitChordDesktopApp(
                             },
                             onSeek = ::seekPlayer,
                             onSeekFraction = { fraction ->
-                                val duration = playbackEngine.state.value.durationMs
+                                val duration = if (phoneRemote.active) phoneRemote.effectiveDurationMs() else playbackEngine.state.value.durationMs
                                 if (duration > 0) seekPlayer((fraction * duration).toLong())
                             },
-                            onToggleShuffle = { setShuffle(!shuffle) },
+                            onToggleShuffle = { setShuffle(!(if (phoneRemote.active) phoneRemote.shuffle else shuffle)) },
                             // The phone's order: off, all, one.
                             onCycleRepeat = {
-                                repeatMode = when (repeatMode) {
-                                    DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
-                                    DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
-                                    DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
-                                }
-                                persistence.saveString("repeat_mode", repeatMode.name)
+                                val currentRepeat = if (phoneRemote.active) {
+                                    when (phoneRemote.repeatMode.uppercase()) {
+                                        ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
+                                        ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
+                                        else -> DesktopRepeatMode.OFF
+                                    }
+                                } else repeatMode
+                                setRepeatMode(
+                                    when (currentRepeat) {
+                                        DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
+                                        DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
+                                        DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
+                                    },
+                                )
                             },
                             onToggleAutoplay = {
-                                setAutoplay(!DesktopAutoplay.enabled(DesktopListenTogether.state.value, autoplay))
+                                val currentAutoplay = if (phoneRemote.active) (phoneRemote.autoplay ?: autoplay) else DesktopAutoplay.enabled(DesktopListenTogether.state.value, autoplay)
+                                setAutoplay(!currentAutoplay)
                             },
                             onJumpTo = ::playQueueIndex,
                             onRemoveFromQueue = ::removeFromQueue,
@@ -5899,10 +6046,7 @@ internal fun BitChordDesktopApp(
                                                 autoplay = autoplay,
                                                 onAutoplayChange = ::setAutoplay,
                                                 automix = automix,
-                                                onAutomixChange = {
-                                                    automix = it
-                                                    persistence.saveBoolean("automix", it)
-                                                },
+                                                onAutomixChange = { setAutomix(it) },
                                                 automixArtwork = automixArtwork,
                                                 onAutomixArtworkChange = {
                                                     DesktopPlayerSettings.skipArtworkThrough =
@@ -5930,10 +6074,7 @@ internal fun BitChordDesktopApp(
                                                 shuffle = shuffle,
                                                 onShuffleChange = ::setShuffle,
                                                 repeatMode = repeatMode,
-                                                onRepeatModeChange = {
-                                                    repeatMode = it
-                                                    persistence.saveString("repeat_mode", it.name)
-                                                },
+                                                onRepeatModeChange = ::setRepeatMode,
                                                 playbackSpeed = playbackSpeed,
                                                 onPlaybackSpeedChange = {
                                                     playbackSpeed = it

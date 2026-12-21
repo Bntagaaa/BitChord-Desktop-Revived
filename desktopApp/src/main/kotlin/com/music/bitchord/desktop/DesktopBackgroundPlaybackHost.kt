@@ -90,8 +90,47 @@ internal fun DesktopBackgroundPlaybackHost(
                     seekIdentity = state.seeks,
                     advancing = !state.awaitingAudio,
                 )
+                DesktopPlayerHost.videoClock.value = state
             }
-            DesktopPlayerHost.videoClock.value = state
+        }
+    }
+    // Keep Desktop's music-video decoder clocked to Phone playback while Cross Control is active.
+    LaunchedEffect(service) {
+        var remoteSeeks = 0
+        var lastRemoteTrackId: String? = null
+        var lastRemotePosMs = 0L
+        var lastRemoteAtNanos = 0L
+        var lastRemotePlaying = false
+        var wasRemoteActive = false
+        PhoneConnectController.remote.collect { remote ->
+            if (remote.active) {
+                val nowMs = System.currentTimeMillis()
+                val nowNanos = System.nanoTime()
+                val estPos = remote.estimatedPositionMs(nowMs)
+                val expectedPos = if (wasRemoteActive && lastRemotePlaying && lastRemoteAtNanos > 0L) {
+                    lastRemotePosMs + ((nowNanos - lastRemoteAtNanos) / 1_000_000L)
+                } else {
+                    lastRemotePosMs
+                }
+                if (!wasRemoteActive ||
+                    remote.track?.videoId != lastRemoteTrackId ||
+                    kotlin.math.abs(estPos - expectedPos) > 1_500L
+                ) {
+                    remoteSeeks++
+                }
+                DesktopPlayerHost.videoClock.value = remote.toVideoClockState(remoteSeeks, nowMs, nowNanos)
+                wasRemoteActive = true
+                lastRemoteTrackId = remote.track?.videoId
+                lastRemotePosMs = estPos
+                lastRemoteAtNanos = nowNanos
+                lastRemotePlaying = remote.isPlaying && !remote.isLoading && !remote.buffering
+            } else if (wasRemoteActive) {
+                DesktopPlayerHost.videoClock.value = service.engine.state.value
+                wasRemoteActive = false
+                lastRemoteTrackId = null
+                lastRemoteAtNanos = 0L
+                lastRemotePlaying = false
+            }
         }
     }
     LaunchedEffect(service) {

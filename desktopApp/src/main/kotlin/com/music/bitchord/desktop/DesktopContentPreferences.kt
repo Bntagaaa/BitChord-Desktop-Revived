@@ -95,6 +95,31 @@ internal object DesktopContentPreferences {
         updateHomeLayout(HomeLayout(updated))
     }
 
+    /**
+     * Session-scoped videos chosen explicitly (by manual switch or handoff from a peer)
+     * so "Prefer music-only version" does not revert them back to audio even if their
+     * [Song.queueEntryId] changes during queue sync.
+     */
+    var manualVideoKeys by mutableStateOf<Set<Any>>(emptySet())
+        private set
+
+    fun markManualVideo(song: Song) {
+        val keys = buildSet<Any> {
+            add(song.videoId)
+            song.queueEntryId?.let(::add)
+        }
+        manualVideoKeys = manualVideoKeys + keys
+    }
+
+    fun clearManualVideo(song: Song, alsoRemoveVideoId: String? = null) {
+        val keys = buildSet<Any> {
+            add(song.videoId)
+            song.queueEntryId?.let(::add)
+            alsoRemoveVideoId?.let(::add)
+        }
+        manualVideoKeys = manualVideoKeys - keys
+    }
+
     private const val KEY_HOME_LAYOUT = "home_layout_v1"
 }
 
@@ -114,8 +139,10 @@ internal fun shouldAutoPreferMusicAudio(
     if (!preferMusicOnly || !song.isVideo) return false
     if (song.localUri != null || song.localPath != null) return false
     if (song.playbackSourceType == PlaybackSourceType.SEARCH) return false
-    val key: Any = song.queueEntryId ?: song.videoId
-    return key !in manualVideoKeys
+    if (song.videoId in manualVideoKeys) return false
+    val entryId = song.queueEntryId
+    if (entryId != null && entryId in manualVideoKeys) return false
+    return true
 }
 
 internal fun DesktopSettingsRows.contentPreferenceRows(

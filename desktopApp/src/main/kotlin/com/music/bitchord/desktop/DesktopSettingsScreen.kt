@@ -398,7 +398,7 @@ internal fun DesktopSettingsScreen(
                 onAutomixMiniArtworkChange,
             )
         }
-        val karaokeFeature by DesktopPlayerSettings.karaokeFeature.collectAsState()
+        val karaokeFeature by DesktopPlayerSettings.localKaraokeFeature.collectAsState()
         var confirmEnableKaraoke by remember { mutableStateOf(false) }
         toggle(
             "Karaoke",

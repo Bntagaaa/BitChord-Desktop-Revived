@@ -71,6 +71,8 @@ object ConnectProtocol {
     const val ACTION_STOP = "stop"
     const val ACTION_SWAP_VERSION = "swapVersion"
     const val ACTION_SET_KARAOKE = "setKaraoke"
+    const val ACTION_SET_AUTOPLAY = "setAutoplay"
+    const val ACTION_SET_AUTOMIX = "setAutomix"
 
     // Karaoke status wire values
     const val KARAOKE_OFF = "OFF"
@@ -305,6 +307,7 @@ data class ConnectKaraokeState(
     val bass: Float = 1f,
     val other: Float = 1f,
     val status: String = ConnectProtocol.KARAOKE_OFF,
+    val featureEnabled: Boolean = true,
 ) {
     fun sanitized(): ConnectKaraokeState = copy(
         vocals = vocals.coerceIn(0f, 1f),
@@ -312,6 +315,17 @@ data class ConnectKaraokeState(
         bass = bass.coerceIn(0f, 1f),
         other = other.coerceIn(0f, 1f),
         status = status.trim().uppercase().take(32).ifBlank { ConnectProtocol.KARAOKE_OFF },
+    )
+}
+
+@Serializable
+data class ConnectAutomixState(
+    val enabled: Boolean = false,
+    val available: Boolean = true,
+    val unavailableReason: String? = null,
+) {
+    fun sanitized(): ConnectAutomixState = copy(
+        unavailableReason = unavailableReason?.trim()?.take(160)?.takeIf { it.isNotEmpty() },
     )
 }
 
@@ -336,6 +350,8 @@ data class ConnectPlaybackState(
     val ownerDeviceId: String? = null,
     val isLive: Boolean = false,
     val karaoke: ConnectKaraokeState? = null,
+    val autoplay: Boolean? = null,
+    val automix: ConnectAutomixState? = null,
 ) {
     /** Returns [durationMs] if valid, falling back to [track.durationMs] when engine duration is not yet available. */
     fun effectiveDurationMs(): Long =
@@ -397,6 +413,8 @@ data class ConnectClientFrame(
     val track: ConnectTrack? = null,
     val isVideo: Boolean? = null,
     val karaoke: ConnectKaraokeState? = null,
+    val autoplay: Boolean? = null,
+    val automix: ConnectAutomixState? = null,
 ) {
     companion object {
         fun ping(clientMs: Long) = ConnectClientFrame(type = ConnectProtocol.FRAME_PING, clientMs = clientMs)
@@ -416,6 +434,8 @@ data class ConnectClientFrame(
             track: ConnectTrack? = null,
             isVideo: Boolean? = null,
             karaoke: ConnectKaraokeState? = null,
+            autoplay: Boolean? = null,
+            automix: ConnectAutomixState? = null,
         ) = ConnectClientFrame(
             type = ConnectProtocol.FRAME_CONTROL,
             action = action,
@@ -430,6 +450,8 @@ data class ConnectClientFrame(
             track = track,
             isVideo = isVideo,
             karaoke = karaoke,
+            autoplay = autoplay,
+            automix = automix,
         )
     }
 }
