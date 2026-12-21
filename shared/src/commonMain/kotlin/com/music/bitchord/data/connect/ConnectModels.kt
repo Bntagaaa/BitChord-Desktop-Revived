@@ -69,6 +69,15 @@ object ConnectProtocol {
     const val ACTION_UPDATE_UPCOMING = "updateUpcoming"
     const val ACTION_JUMP_TO = "jumpTo"
     const val ACTION_STOP = "stop"
+    const val ACTION_SWAP_VERSION = "swapVersion"
+    const val ACTION_SET_KARAOKE = "setKaraoke"
+
+    // Karaoke status wire values
+    const val KARAOKE_OFF = "OFF"
+    const val KARAOKE_PREPARING = "PREPARING"
+    const val KARAOKE_SINGING = "SINGING"
+    const val KARAOKE_NOT_ON_THIS_OUTPUT = "NOT_ON_THIS_OUTPUT"
+    const val KARAOKE_FAILED = "FAILED"
 
     // Repeat mode values
     const val REPEAT_OFF = "OFF"
@@ -289,6 +298,24 @@ enum class ConnectFailureReason {
 }
 
 @Serializable
+data class ConnectKaraokeState(
+    val enabled: Boolean = false,
+    val vocals: Float = 0.2f,
+    val drums: Float = 1f,
+    val bass: Float = 1f,
+    val other: Float = 1f,
+    val status: String = ConnectProtocol.KARAOKE_OFF,
+) {
+    fun sanitized(): ConnectKaraokeState = copy(
+        vocals = vocals.coerceIn(0f, 1f),
+        drums = drums.coerceIn(0f, 1f),
+        bass = bass.coerceIn(0f, 1f),
+        other = other.coerceIn(0f, 1f),
+        status = status.trim().uppercase().take(32).ifBlank { ConnectProtocol.KARAOKE_OFF },
+    )
+}
+
+@Serializable
 data class ConnectPlaybackState(
     val seq: Long = 0L,
     val queueSeq: Long = 0L,
@@ -308,6 +335,7 @@ data class ConnectPlaybackState(
     val sessionEpoch: Long = 0L,
     val ownerDeviceId: String? = null,
     val isLive: Boolean = false,
+    val karaoke: ConnectKaraokeState? = null,
 ) {
     /** Returns [durationMs] if valid, falling back to [track.durationMs] when engine duration is not yet available. */
     fun effectiveDurationMs(): Long =
@@ -366,6 +394,9 @@ data class ConnectClientFrame(
     val sessionEpoch: Long? = null,
     val commandId: String? = null,
     val protocolVersion: Int = ConnectProtocol.VERSION,
+    val track: ConnectTrack? = null,
+    val isVideo: Boolean? = null,
+    val karaoke: ConnectKaraokeState? = null,
 ) {
     companion object {
         fun ping(clientMs: Long) = ConnectClientFrame(type = ConnectProtocol.FRAME_PING, clientMs = clientMs)
@@ -382,6 +413,9 @@ data class ConnectClientFrame(
             index: Int? = null,
             videoId: String? = null,
             play: Boolean? = null,
+            track: ConnectTrack? = null,
+            isVideo: Boolean? = null,
+            karaoke: ConnectKaraokeState? = null,
         ) = ConnectClientFrame(
             type = ConnectProtocol.FRAME_CONTROL,
             action = action,
@@ -393,6 +427,9 @@ data class ConnectClientFrame(
             index = index,
             videoId = videoId,
             play = play,
+            track = track,
+            isVideo = isVideo,
+            karaoke = karaoke,
         )
     }
 }

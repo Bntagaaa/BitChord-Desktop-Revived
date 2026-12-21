@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import androidx.compose.runtime.mutableStateOf
 import com.music.bitchord.data.connect.ConnectTrack
+import com.music.bitchord.data.innertube.YtMusicRepository
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
 import java.awt.EventQueue
@@ -44,6 +45,7 @@ internal class DesktopPlaybackService(
         val onLoadRemoteQueue: ((List<ConnectTrack>, Int, Long, Boolean, String?) -> Unit)? = null,
         val onUpdateRemoteUpcoming: ((List<ConnectTrack>) -> Unit)? = null,
         val onJumpToRemote: ((String, Int?, Long, Boolean) -> Unit)? = null,
+        val onSwapRemoteVersion: ((ConnectTrack?, Boolean?) -> Unit)? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -405,6 +407,48 @@ internal class DesktopPlaybackService(
         selectedSong.value = song
         persistQueue()
         engine.load(song, playWhenReady = play, startAtMs = positionMs.coerceAtLeast(0L))
+    }
+
+    /** Switches the current track between audio and music video as requested by a paired LAN remote. */
+    fun swapRemoteVersion(track: ConnectTrack?, isVideo: Boolean?) = transport {
+        if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        val cb = activeUi?.onSwapRemoteVersion
+        if (cb != null) {
+            cb(track, isVideo)
+            return@transport
+        }
+        val current = liveQueue.value
+        val original = current.current ?: return@transport
+        scope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                if (track != null) {
+                    track.toDesktopConnectSong()
+                } else {
+                    val wantVideo = isVideo ?: return@withContext null
+                    if (original.isVideo == wantVideo) return@withContext null
+                    runCatching {
+                        if (wantVideo) YtMusicRepository.resolveVideo(original)
+                        else YtMusicRepository.resolveAudio(original)
+                    }.getOrNull()
+                }
+            } ?: return@launch
+            if (resolved.videoId == original.videoId && resolved.isVideo == original.isVideo) return@launch
+            val updated = liveQueue.value.withMediaVersion(original, resolved) ?: return@launch
+            val replacement = updated.current ?: return@launch
+            val changed = withContext(Dispatchers.IO) {
+                engine.switchVersion(original.videoId, replacement)
+            }
+            if (!changed) return@launch
+            withContext(Dispatchers.Swing) {
+                liveQueue.value = updated
+                selectedSong.value = replacement
+                history.value = history.value.map { if (it.videoId == original.videoId) replacement else it }.distinctBy { it.videoId }
+                persistQueue()
+                persistence.saveHistory(history.value)
+                DesktopConnectHost.onQueueChanged()
+                DesktopConnectHost.onPlaybackChanged()
+            }
+        }
     }
 
     fun close() {

@@ -54,7 +54,14 @@ class CrossControlRegressionTest {
         override fun setVolume(volume: Float) { actions += "volume:$volume"; state = state.copy(volume = volume) }
         override fun setRepeat(repeatMode: String) { actions += "repeat:$repeatMode"; state = state.copy(repeatMode = repeatMode) }
         override fun setShuffle(shuffle: Boolean) { actions += "shuffle:$shuffle"; state = state.copy(shuffle = shuffle) }
-        override fun loadQueue(tracks: List<ConnectTrack>, index: Int, positionMs: Long, play: Boolean, repeatMode: String?) {
+        override fun loadQueue(
+            tracks: List<ConnectTrack>,
+            index: Int,
+            positionMs: Long,
+            play: Boolean,
+            repeatMode: String?,
+            karaoke: com.music.bitchord.data.connect.ConnectKaraokeState?,
+        ) {
             actions += "loadQueue"
         }
         override fun updateUpcoming(tracks: List<ConnectTrack>) { actions += "updateUpcoming" }
