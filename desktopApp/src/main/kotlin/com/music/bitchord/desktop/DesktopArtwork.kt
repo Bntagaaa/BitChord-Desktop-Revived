@@ -39,6 +39,9 @@ import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -92,6 +95,44 @@ internal object DesktopArtworkCache {
     suspend fun load(url: String?): ImageBitmap? {
         if (url.isNullOrBlank()) return null
         return images.value.load(url) {
+            // Local file:// artwork URIs cannot go through OkHttp.
+            if (url.startsWith("file:")) {
+                return@load try {
+                    val path = Path.of(URI(url))
+                    if (!Files.isRegularFile(path)) return@load null
+                    val bytes = withContext(Dispatchers.IO) { Files.readAllBytes(path) }
+                    currentCoroutineContext().ensureActive()
+                    decodePermits.withPermit {
+                        withContext(Dispatchers.Default) {
+                            currentCoroutineContext().ensureActive()
+                            bytes.decodeToImageBitmap()
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            // Prefer the persistent offline cover cache so downloaded tracks & playlists
+            // render instantly without waiting on network retries.
+            val cachedBytes = withContext(Dispatchers.IO) { DesktopOfflineArtwork.read(url) }
+            if (cachedBytes != null) {
+                val cached = try {
+                    currentCoroutineContext().ensureActive()
+                    decodePermits.withPermit {
+                        withContext(Dispatchers.Default) {
+                            currentCoroutineContext().ensureActive()
+                            cachedBytes.decodeToImageBitmap()
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (cached != null) return@load cached
+            }
             var loaded: ImageBitmap? = null
             for (attempt in 0 until ARTWORK_ATTEMPTS) {
                 if (attempt > 0) delay(ARTWORK_RETRY_BASE_MS * attempt)

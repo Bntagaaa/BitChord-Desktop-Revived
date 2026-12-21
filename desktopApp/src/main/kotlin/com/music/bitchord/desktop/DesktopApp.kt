@@ -781,7 +781,19 @@ internal fun BitChordDesktopApp(
     LaunchedEffect(localLibrary) {
         startup.awaitInteractive()
         playbackService.awaitRestored()
-        localLibrary.await()?.collect { playlistDownloadRecords = it }
+        val recordsFlow = localLibrary.await() ?: return@LaunchedEffect
+        // Warm persistent offline cover art for already-downloaded songs & playlists.
+        scope.launch(Dispatchers.IO) {
+            val urls = buildList {
+                for (record in recordsFlow.value) {
+                    add(record.thumbnailUrl)
+                    record.songs.forEach { add(it.thumbnailUrl) }
+                }
+                downloads.forEach { add(it.thumbnailUrl) }
+            }
+            DesktopOfflineArtwork.prefetchAll(urls)
+        }
+        recordsFlow.collect { playlistDownloadRecords = it }
     }
 
     fun deferUntilLibraryRestored(action: () -> Unit): Boolean {
@@ -1478,6 +1490,37 @@ internal fun BitChordDesktopApp(
             showCollection(current)
             return
         }
+        val offlineRecord = DesktopPlaylistDownloads.recordOf(browseId)
+        if (offlineRecord != null) {
+            val offlineView = offlineRecord.toCollection(downloads)
+            showCollection(offlineView)
+            // Refresh quietly in the background when online; offline stays usable with no error.
+            if (!browseId.startsWith("spotify:playlist:")) {
+                scope.launch {
+                    DesktopSearchClient.browse(
+                        browseId = browseId,
+                        fallback = fallback ?: offlineRecord.toBrowseItem(),
+                    ).onSuccess { loaded ->
+                        val localById = (downloads + offlineRecord.songs.filter {
+                            it.localPath != null || it.localUri != null
+                        }).associateBy(Song::videoId)
+                        val mergedSongs = loaded.songs.map { song ->
+                            val local = localById[song.videoId]
+                            if (local != null && (song.localPath == null && song.localUri == null)) {
+                                song.copy(localUri = local.localUri, localPath = local.localPath)
+                            } else {
+                                song
+                            }
+                        }
+                        if (openedCollection?.browseId == browseId) {
+                            openedCollection = loaded.copy(songs = mergedSongs)
+                        }
+                        notePlaylistDownloadState(loaded)
+                    }
+                }
+            }
+            return
+        }
         showCollection(
             DesktopCollection(
                 browseId = browseId,
@@ -1550,8 +1593,14 @@ internal fun BitChordDesktopApp(
                 }
             }.onFailure { failure ->
                 if (openedCollection?.browseId == pending.browseId) {
-                    collectionError = failure.message ?: "Could not open Spotify playlist"
-                    openedCollection = openedCollection?.copy(loading = false)
+                    val record = DesktopPlaylistDownloads.recordOf(pending.browseId)
+                    if (record != null) {
+                        collectionError = null
+                        openedCollection = record.toCollection(downloads)
+                    } else {
+                        collectionError = failure.message ?: "Could not open Spotify playlist"
+                        openedCollection = openedCollection?.copy(loading = false)
+                    }
                 }
             }
             return@LaunchedEffect
@@ -1639,6 +1688,9 @@ internal fun BitChordDesktopApp(
             listing.copy(songs = listing.songs.filter { it.unresolvedSpotifyTrack() == null }),
             downloads,
         )
+        scope.launch(Dispatchers.IO) {
+            DesktopOfflineArtwork.prefetchAll(listOf(record.thumbnailUrl) + record.songs.map(Song::thumbnailUrl))
+        }
         stalePlaylistDownloads = stalePlaylistDownloads - record.id
         val missing = tracksMissingOffline(
             record.songs,
@@ -3443,6 +3495,7 @@ internal fun BitChordDesktopApp(
             downloads = (listOf(saved) + downloads.filterNot { it.videoId == saved.videoId }).take(2000)
             persistence.saveDownloads(downloads)
             DesktopPlaylistDownloads.hydrate(saved)
+            scope.launch(Dispatchers.IO) { DesktopOfflineArtwork.prefetch(saved.thumbnailUrl) }
         }
     }
 

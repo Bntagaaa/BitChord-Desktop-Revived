@@ -1,12 +1,11 @@
 package com.music.bitchord.desktop
 
-import com.music.bitchord.ui.cursor.IconButton
-import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.desktop.icons.DesktopIcons
-
+import com.music.bitchord.ui.cursor.IconButton
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,14 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * What the download queue is doing, and the two things that can be done to it.
+ * What the download queue is doing, and the actions that can be applied to it.
  *
- * Android's `DownloadManagerSheet`: newest ask last, which is the order the queue reaches them in.
+ * Uses the app's Minimal Glass dialog shell ([DesktopDialogFrame] + [DesktopDialogButtons])
+ * to match newer desktop popups such as Open artist and Add to playlist.
  */
 @Composable
 internal fun DesktopDownloadManagerDialog(onDismiss: () -> Unit) {
@@ -51,9 +52,11 @@ internal fun DesktopDownloadManagerDialog(onDismiss: () -> Unit) {
     val busy = items.any { it.state !is DesktopDownloadState.Failed }
     val downloadListState = rememberLazyListState()
 
-    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 520) {
+    DesktopDialogFrame(onDismiss = onDismiss, maxWidth = 500.dp, dismissOnEscape = true) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 20.dp, bottom = 10.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -67,19 +70,23 @@ internal fun DesktopDownloadManagerDialog(onDismiss: () -> Unit) {
                     summary(items.size, failed, busy),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (failed > 0 && !busy) DesktopDestructive else DesktopSecondary,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 3.dp),
                 )
             }
             if (busy) {
-                TextButton(onClick = DesktopDownloadQueue::cancelAll) {
-                    Text(DesktopStrings["cancel_all", "Cancel all"], color = DesktopSecondary)
-                }
+                HeaderPillAction(
+                    label = DesktopStrings["cancel_all", "Cancel all"],
+                    onClick = DesktopDownloadQueue::cancelAll,
+                )
             } else if (items.isNotEmpty()) {
-                TextButton(onClick = DesktopDownloadQueue::clearFinished) {
-                    Text(DesktopStrings["clear", "Clear"], color = DesktopSecondary)
-                }
+                HeaderPillAction(
+                    label = DesktopStrings["clear", "Clear"],
+                    onClick = DesktopDownloadQueue::clearFinished,
+                )
             }
         }
+
+        HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
 
         if (items.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
@@ -92,32 +99,77 @@ internal fun DesktopDownloadManagerDialog(onDismiss: () -> Unit) {
         } else {
             LazyColumn(
                 state = downloadListState,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).desktopTopScrollFade(downloadListState),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .desktopTopScrollFade(downloadListState),
             ) {
-                items(items, key = { it.song.videoId }) { item -> DownloadRow(item) }
+                itemsIndexed(items, key = { _, item -> item.song.videoId }) { index, item ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            Modifier.padding(start = 74.dp),
+                            thickness = 0.5.dp,
+                            color = DesktopCardEdge,
+                        )
+                    }
+                    DownloadRow(item)
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onDismiss) { Text(DesktopStrings["done", "Done"], color = DesktopAccent) }
+
+        HorizontalDivider(thickness = 0.5.dp, color = DesktopCardEdge)
+
+        if (failed > 0) {
+            DesktopDialogButtons(
+                confirmLabel = DesktopStrings["retry_all", "Retry all"],
+                dismissLabel = DesktopStrings["done", "Done"],
+                onConfirm = DesktopDownloadQueue::retryAll,
+                onDismiss = onDismiss,
+            )
+        } else {
+            DesktopDialogButtons(
+                confirmLabel = DesktopStrings["done", "Done"],
+                dismissLabel = null,
+                onConfirm = onDismiss,
+                onDismiss = onDismiss,
+            )
         }
+    }
+}
+
+@Composable
+private fun HeaderPillAction(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(DesktopForeground.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = DesktopForeground,
+        )
     }
 }
 
 @Composable
 private fun DownloadRow(item: DesktopDownloadItem) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DesktopArtwork(
             item.song.thumbnailUrl,
-            Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)),
+            Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),
             px = 120,
         )
         Spacer(Modifier.width(12.dp))
@@ -125,6 +177,7 @@ private fun DownloadRow(item: DesktopDownloadItem) {
             Text(
                 item.song.title,
                 style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
                 color = DesktopForeground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -151,13 +204,13 @@ private fun DownloadRow(item: DesktopDownloadItem) {
                     if (state.fraction > 0f) {
                         LinearProgressIndicator(
                             progress = { state.fraction },
-                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
                             color = DesktopAccent,
                             trackColor = DesktopForeground.copy(alpha = 0.15f),
                         )
                     } else {
                         LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
                             color = DesktopAccent,
                             trackColor = DesktopForeground.copy(alpha = 0.15f),
                         )
@@ -167,27 +220,43 @@ private fun DownloadRow(item: DesktopDownloadItem) {
                     Icon(
                         DesktopIcons.Status.Error,
                         contentDescription = null,
-                        tint = DesktopAccent,
+                        tint = DesktopDestructive,
                         modifier = Modifier.size(13.dp),
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         state.reason,
                         style = MaterialTheme.typography.bodySmall,
-                        color = DesktopAccent,
+                        color = DesktopSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-        if (item.state is DesktopDownloadState.Failed) {
-            IconButton(onClick = { DesktopDownloadQueue.retry(item.song.videoId) }) {
-                Icon(DesktopIcons.Actions.Refresh, DesktopStrings["retry", "Retry"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.state is DesktopDownloadState.Failed) {
+                IconButton(onClick = { DesktopDownloadQueue.retry(item.song.videoId) }) {
+                    Icon(
+                        DesktopIcons.Actions.Refresh,
+                        DesktopStrings["retry", "Retry"],
+                        tint = DesktopSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
-        }
-        IconButton(onClick = { DesktopDownloadQueue.cancel(item.song.videoId) }) {
-            Icon(DesktopIcons.Actions.Close, DesktopStrings["cancel", "Cancel"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+            IconButton(onClick = { DesktopDownloadQueue.cancel(item.song.videoId) }) {
+                Icon(
+                    DesktopIcons.Actions.Close,
+                    DesktopStrings["cancel", "Cancel"],
+                    tint = DesktopSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

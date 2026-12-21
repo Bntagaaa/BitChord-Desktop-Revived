@@ -142,6 +142,20 @@ object DesktopDownloadQueue {
         enqueue(song)
     }
 
+    /** Re-queues every failed track in its original request order. */
+    fun retryAll() {
+        val failedSongs = synchronized(lock) {
+            val failed = _active.value.values
+                .filter { it.state is DesktopDownloadState.Failed }
+                .sortedBy(DesktopDownloadItem::sequence)
+            if (failed.isEmpty()) return
+            val failedIds = failed.mapTo(HashSet()) { it.song.videoId }
+            _active.update { current -> current.filterKeys { it !in failedIds } }
+            failed.map(DesktopDownloadItem::song)
+        }
+        enqueueAll(failedSongs)
+    }
+
     private fun ensureWorkers() {
         val toStart = synchronized(lock) {
             val wanted = minOf(WORKERS, pending.size + running.size)

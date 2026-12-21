@@ -205,14 +205,24 @@ internal fun songsUnclaimedBy(
 }
 
 /** The record back as a page — the offline copy of the collection it was asked for. */
-internal fun DesktopPlaylistDownload.toCollection(): DesktopCollection = DesktopCollection(
-    browseId = id,
-    title = title,
-    subtitle = subtitle,
-    thumbnailUrl = thumbnailUrl,
-    type = if (playlist) BrowseType.PLAYLIST else BrowseType.ALBUM,
-    songs = songs,
-)
+internal fun DesktopPlaylistDownload.toCollection(downloaded: List<Song> = emptyList()): DesktopCollection {
+    val byId = if (downloaded.isEmpty()) emptyMap() else downloaded.associateBy(Song::videoId)
+    val hydrated = if (byId.isEmpty()) {
+        songs
+    } else {
+        songs.map { song ->
+            if (song.localPath != null || song.localUri != null) song else byId[song.videoId] ?: song
+        }
+    }
+    return DesktopCollection(
+        browseId = id,
+        title = title,
+        subtitle = subtitle,
+        thumbnailUrl = thumbnailUrl,
+        type = if (playlist) BrowseType.PLAYLIST else BrowseType.ALBUM,
+        songs = hydrated,
+    )
+}
 
 /** The record as a loading placeholder for [DesktopApp.openCollection]. */
 internal fun DesktopPlaylistDownload.toBrowseItem(): BrowseItem = BrowseItem(
