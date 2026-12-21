@@ -499,6 +499,7 @@ internal fun DesktopSettingsScreen(
             DesktopStrings["d_keep_the_music_going_with_similar_songs", "Keep the music going with similar songs"],
             autoplay,
             onAutoplayChange,
+            icon = DesktopIcons.Player.Autoplay,
         )
         toggle(
             DesktopStrings["shuffle", "Shuffle"],
@@ -549,6 +550,35 @@ internal fun DesktopSettingsScreen(
                 DesktopTheme::updatePitchBlack,
             )
         }
+        val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+        val powerSavingActive by DesktopPowerSaving.active.collectAsState()
+        val effectiveReduceBlur = reduceBlur || powerSavingActive
+        val liquidGlass by DesktopAppearanceSettings.liquidGlass.collectAsState()
+        val sidebarGlow by DesktopAppearanceSettings.sidebarGlow.collectAsState()
+        toggle(
+            "Liquid Glass",
+            if (effectiveReduceBlur) {
+                "Not available with Reduce Blur"
+            } else {
+                "Refractive glass material for the floating sidebar, player, menus, and panels"
+            },
+            liquidGlass && !effectiveReduceBlur,
+            DesktopAppearanceSettings::setLiquidGlass,
+            icon = DesktopIcons.Settings.LiquidGlass,
+            enabled = !effectiveReduceBlur,
+        )
+        toggle(
+            "Sidebar glow",
+            if (effectiveReduceBlur) {
+                "Not available with Reduce Blur"
+            } else {
+                "Subtle ambient color bleed along the sidebar from behind the window"
+            },
+            sidebarGlow && !effectiveReduceBlur,
+            DesktopAppearanceSettings::setSidebarGlow,
+            icon = DesktopIcons.Settings.SidebarGlow,
+            enabled = !effectiveReduceBlur,
+        )
         toggle(
             "Use system accent color",
             "Match switches, buttons, and navigation highlights to your system accent color",
@@ -756,9 +786,6 @@ internal fun DesktopSettingsScreen(
     sections.section(PERFORMANCE) {
         val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
         val powerSavingActive by DesktopPowerSaving.active.collectAsState()
-        val effectiveReduceBlur = reduceBlur || powerSavingActive
-        val liquidGlass by DesktopAppearanceSettings.liquidGlass.collectAsState()
-        val sidebarGlow by DesktopAppearanceSettings.sidebarGlow.collectAsState()
         val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
         val disableBlendEffects by DesktopAppearanceSettings.disableBlendEffects.collectAsState()
         toggle(
@@ -785,24 +812,6 @@ internal fun DesktopSettingsScreen(
             disableBlendEffects,
             DesktopAppearanceSettings::setDisableBlendEffects,
         )
-        if (!effectiveReduceBlur || searching) {
-            toggle(
-                "Liquid Glass",
-                "Refractive glass material for the floating sidebar, player, menus, and panels",
-                liquidGlass,
-                DesktopAppearanceSettings::setLiquidGlass,
-                icon = DesktopIcons.Settings.Appearance,
-            )
-            if (liquidGlass || searching) {
-                toggle(
-                    "Sidebar glow",
-                    "Subtle ambient color bleed along the sidebar from behind the window",
-                    sidebarGlow,
-                    DesktopAppearanceSettings::setSidebarGlow,
-                    icon = DesktopIcons.Settings.Appearance,
-                )
-            }
-        }
     }
 
     sections.section(WINDOW_SYSTEM) {

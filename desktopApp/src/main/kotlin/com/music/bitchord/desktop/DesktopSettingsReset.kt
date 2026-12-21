@@ -128,6 +128,27 @@ internal object DesktopSettingsReset {
     }
 
     /**
+     * Clears inherited AppImage mount environment variables so a newly spawned AppImage
+     * mounts cleanly instead of pointing into the exiting process's FUSE directory.
+     */
+    internal fun sanitizeRelaunchEnvironment(env: MutableMap<String, String>) {
+        val appDir = env["APPDIR"]?.takeIf { it.isNotBlank() }
+        env.remove("APPDIR")
+        env.remove("APPIMAGE")
+        env.remove("ARGV0")
+        env.remove("OWD")
+        if (appDir != null) {
+            listOf("LD_LIBRARY_PATH", "LD_PRELOAD", "LIBGL_DRIVERS_PATH", "PATH").forEach { key ->
+                val value = env[key] ?: return@forEach
+                val filtered = value.split(':')
+                    .filter { it.isNotBlank() && !it.startsWith(appDir) }
+                    .joinToString(":")
+                if (filtered.isEmpty()) env.remove(key) else env[key] = filtered
+            }
+        }
+    }
+
+    /**
      * Spawns a fresh instance of BitChord and exits the current process. Returns an error message
      * only if relaunching could not be started.
      */
@@ -138,11 +159,17 @@ internal object DesktopSettingsReset {
                 "Unable to determine the BitChord executable. Please restart BitChord manually.",
             ]
         return runCatching {
-            ProcessBuilder(command)
+            // Release the single-instance lock before spawning so the fresh instance never
+            // mistakes the exiting process for an already-running window in the tray.
+            DesktopSingleInstance.release()
+            val builder = ProcessBuilder(command)
                 .redirectInput(ProcessBuilder.Redirect.DISCARD)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
+            val homeDir = Path.of(System.getProperty("user.home", ".")).toFile()
+            if (homeDir.isDirectory) builder.directory(homeDir)
+            sanitizeRelaunchEnvironment(builder.environment())
+            builder.start()
             DesktopApplicationResources.close()
             exitProcess(0)
         }.exceptionOrNull()?.let { error ->

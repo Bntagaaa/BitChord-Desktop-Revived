@@ -158,6 +158,64 @@ internal fun Modifier.desktopLiquidGlass(
 }
 
 /**
+ * Renders the docked sidebar ambient color bleed independently of the Liquid Glass toggle.
+ *
+ * The backdrop node stays attached whenever blur and a backdrop exist so toggling Sidebar glow
+ * or Liquid Glass never detaches the node or loses its layout coordinates.
+ */
+@Composable
+internal fun Modifier.desktopSidebarGlow(
+    fallbackColor: Color,
+    area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
+    blurRadiusDp: Float = 140f,
+    surfaceOpacity: Float = if (DesktopTheme.isDark) 0.46f else 0.66f,
+    saturation: Float = 1.12f,
+    contrast: Float = 0.80f,
+    brightness: Float = if (DesktopTheme.isDark) -0.03f else 0f,
+): Modifier {
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(area)
+    val backdrop = LocalDesktopBackdrop.current
+    if (!allowBlur || backdrop == null || !isRuntimeShaderSupported()) {
+        return this.background(fallbackColor)
+    }
+
+    val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
+    val glowActiveState = rememberUpdatedState(sidebarGlowEnabled)
+    val fallbackColorState = rememberUpdatedState(fallbackColor)
+    val surfaceTintState = rememberUpdatedState(if (DesktopTheme.isDark) Color(0xFF121212) else Color(0xFFFAFAFA))
+    val surfaceOpacityState = rememberUpdatedState(surfaceOpacity)
+    val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
+        { drawBackdrop -> if (glowActiveState.value) drawBackdrop() }
+    }
+    val density = LocalDensity.current
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * LIQUID_RESOLUTION_SCALE
+
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { RectangleShape },
+        effects = {
+            colorControls(
+                brightness = brightness,
+                contrast = contrast,
+                saturation = saturation,
+            )
+            blur(blurPx)
+        },
+        highlight = null,
+        shadow = null,
+        onDrawBackdrop = onDrawBackdrop,
+        onDrawSurface = {
+            if (glowActiveState.value) {
+                drawRect(color = surfaceTintState.value.copy(alpha = surfaceOpacityState.value), size = size)
+            } else {
+                drawRect(color = fallbackColorState.value, size = size)
+            }
+        },
+        backdropScale = LIQUID_RESOLUTION_SCALE,
+    )
+}
+
+/**
  * Draws an alpha-masked card edge-bleed glow over an un-darkened Windows 11 DWM Mica sidebar
  * without applying any tinted fill surface over the native Mica material.
  */
@@ -171,11 +229,10 @@ internal fun Modifier.desktopMicaEdgeGlow(
 ): Modifier {
     if (!DesktopAppearanceSettings.blurEnabled(area)) return this
 
-    // The glow follows Liquid Glass + Sidebar Glow toggles, while the backdrop node stays attached
+    // The glow works independently of Liquid Glass, while the backdrop node stays attached
     // when off so it never loses layout coordinates across toggles.
-    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
-    val glowActiveState = rememberUpdatedState(liquidGlassEnabled && sidebarGlowEnabled)
+    val glowActiveState = rememberUpdatedState(sidebarGlowEnabled)
     val onDrawBackdrop = remember<DrawScope.(DrawScope.() -> Unit) -> Unit> {
         { drawBackdrop -> if (glowActiveState.value) drawBackdrop() }
     }

@@ -52,6 +52,9 @@ import org.jetbrains.compose.resources.painterResource
 
 fun main() {
     DesktopStartupDiagnostics.processEntry()
+    if (!DesktopSingleInstance.acquireOrNotifyExisting()) {
+        kotlin.system.exitProcess(0)
+    }
     val bootstrapStarted = System.nanoTime()
     DesktopStartupDiagnostics.record(DesktopStartupDiagnostics.Milestone.BOOTSTRAP_START)
     DesktopApplicationResources.installShutdownHook()
@@ -80,8 +83,8 @@ fun main() {
     }
     val preferences = DesktopPersistence()
     DesktopWindowVisibility.configureTray(
-        preferences.boolean("tray_icon", true),
-        preferences.boolean("close_to_tray", true),
+        preferences.boolean("tray_icon", false),
+        preferences.boolean("close_to_tray", false),
     )
     // Unlike the main Window, this service survives tray/PiP transitions.
     val playbackService = DesktopPlaybackService(preferences)
@@ -94,6 +97,7 @@ fun main() {
     try { desktopMain(welcomeLaunch, playbackService) } finally {
         playbackService.close()
         DesktopApplicationResources.close()
+        DesktopSingleInstance.release()
     }
 }
 
