@@ -11297,6 +11297,16 @@ private fun DesktopAlbumAppleTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(barHeight)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type != PointerEventType.Scroll) {
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                    }
                     .graphicsLayer { alpha = scrollBlurAlpha }
                     .background(backdropColor)
                     .desktopLiquidGlass(
