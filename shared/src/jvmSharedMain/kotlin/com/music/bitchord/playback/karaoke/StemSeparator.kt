@@ -4,7 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import com.music.bitchord.playback.smart.AnalysisLog
-import java.io.File
+import com.music.bitchord.playback.smart.openOnnxSession
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -51,29 +51,9 @@ class StemSeparator(
         synchronized(lock) {
             session?.let { return it }
             return runCatching {
-                val path = File(modelPath()).absolutePath
-                // Same fallback as the Automix trackers, for the same reduced Android runtime.
-                runCatching { open(path, OrtSession.SessionOptions.OptLevel.ALL_OPT) }
-                    .recoverCatching {
-                        AnalysisLog.warn("Stem model failed at ALL_OPT; retrying at BASIC_OPT", it)
-                        open(path, OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                    }
-                    .getOrThrow()
-                    .also { session = it }
+                openOnnxSession("Stem", modelPath(), threads).also { session = it }
             }.onFailure { AnalysisLog.warn("Stem model unavailable", it) }.getOrNull()
         }
-    }
-
-    private fun open(path: String, level: OrtSession.SessionOptions.OptLevel): OrtSession {
-        val options = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(threads)
-            setOptimizationLevel(level)
-            // Without the arena a segment peaks at ~0.85 GB on a phone rather than ~1.6 GB,
-            // for about a sixth more time.
-            setCPUArenaAllocator(false)
-            setMemoryPatternOptimization(false)
-        }
-        return OrtEnvironment.getEnvironment().createSession(path, options)
     }
 
     /** Lets the model go, with the memory it holds. The next [separate] opens it again. */

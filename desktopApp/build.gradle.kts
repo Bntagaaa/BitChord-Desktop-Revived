@@ -97,19 +97,85 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val ortVersion = "1.29.0"
-val ortArtifact = "com.microsoft.onnxruntime:onnxruntime:$ortVersion"
+val ortVersion = if (targetOs == "windows") "1.24.3" else "1.29.0"
+val ortArtifact = if (targetOs == "windows") {
+    "com.microsoft.onnxruntime:onnxruntime:$ortVersion"
+} else {
+    "com.microsoft.onnxruntime:onnxruntime_gpu:$ortVersion"
+}
 val ortPlatform = if (targetOs == "windows") "win-x64" else "linux-x64"
 val ortDistribution by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
 }
+val windowsDirectMlOrtNupkg = layout.buildDirectory.file("onnxruntime/microsoft.ml.onnxruntime.directml-1.24.3.nupkg")
+val downloadWindowsDirectMlOrt by tasks.registering {
+    description = "Downloads Microsoft.ML.OnnxRuntime.DirectML 1.24.3 NuGet package for Windows GPU acceleration."
+    outputs.file(windowsDirectMlOrtNupkg)
+    onlyIf { targetOs == "windows" }
+    doLast {
+        val dest = windowsDirectMlOrtNupkg.get().asFile
+        if (!dest.isFile || dest.length() == 0L) {
+            dest.parentFile.mkdirs()
+            java.net.URI(
+                "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.3/microsoft.ml.onnxruntime.directml.1.24.3.nupkg",
+            ).toURL().openStream().use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+}
+val windowsDirectMlRuntimeNupkg = layout.buildDirectory.file("onnxruntime/microsoft.ai.directml-1.15.4.nupkg")
+val downloadWindowsDirectMlRuntime by tasks.registering {
+    description = "Downloads Microsoft.AI.DirectML 1.15.4 NuGet package for DirectML.dll."
+    outputs.file(windowsDirectMlRuntimeNupkg)
+    onlyIf { targetOs == "windows" }
+    doLast {
+        val dest = windowsDirectMlRuntimeNupkg.get().asFile
+        if (!dest.isFile || dest.length() == 0L) {
+            dest.parentFile.mkdirs()
+            java.net.URI(
+                "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg",
+            ).toURL().openStream().use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+}
+val windowsDirectMlNativeDir = layout.buildDirectory.dir("onnxruntime/directml-native")
+val extractWindowsDirectMlDll by tasks.registering(Copy::class) {
+    dependsOn(downloadWindowsDirectMlRuntime)
+    onlyIf { targetOs == "windows" }
+    from({ zipTree(windowsDirectMlRuntimeNupkg.get().asFile) }) {
+        include("bin/x64-win/DirectML.dll")
+        eachFile { path = "DirectML.dll" }
+    }
+    includeEmptyDirs = false
+    into(windowsDirectMlNativeDir)
+    doLast {
+        check(File(windowsDirectMlNativeDir.get().asFile, "DirectML.dll").isFile) {
+            "DirectML.dll was not extracted from Microsoft.AI.DirectML NuGet package"
+        }
+    }
+}
 val targetOnnxRuntime by tasks.registering(Zip::class) {
     description = "Copies the official ONNX Runtime Java API and native binaries for $ortPlatform."
     archiveFileName.set("onnxruntime-$ortVersion-$ortPlatform.jar")
     destinationDirectory.set(layout.buildDirectory.dir("onnxruntime"))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     inputs.files(ortDistribution)
-    from({ zipTree(ortDistribution.singleFile) })
+    if (targetOs == "windows") {
+        dependsOn(downloadWindowsDirectMlOrt)
+        from({ zipTree(windowsDirectMlOrtNupkg.get().asFile) }) {
+            include("runtimes/win-x64/native/onnxruntime.dll")
+            eachFile { path = "ai/onnxruntime/native/win-x64/onnxruntime.dll" }
+        }
+    }
+    from({ zipTree(ortDistribution.singleFile) }) {
+        if (targetOs == "windows") {
+            exclude("ai/onnxruntime/native/win-x64/onnxruntime.dll")
+        }
+    }
     includeEmptyDirs = false
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
@@ -499,6 +565,13 @@ tasks.named<ProcessResources>("processResources") {
     from(audioNativeDir) {
         include("*.dll")
         into("native")
+    }
+    if (targetOs == "windows") {
+        dependsOn(extractWindowsDirectMlDll)
+        from(windowsDirectMlNativeDir) {
+            include("DirectML.dll")
+            into("native")
+        }
     }
 }
 

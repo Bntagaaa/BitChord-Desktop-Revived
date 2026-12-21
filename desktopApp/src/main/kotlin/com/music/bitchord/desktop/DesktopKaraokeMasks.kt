@@ -16,7 +16,9 @@ import kotlinx.coroutines.launch
  * Computes [TrackMasks] for the playing track and the next one on a single background
  * thread while Karaoke is enabled.
  */
-internal class DesktopKaraokeMasks {
+internal class DesktopKaraokeMasks(
+    private val onStateChanged: () -> Unit = {},
+) {
     data class Item(
         val id: String,
         val stream: DesktopStream,
@@ -26,7 +28,7 @@ internal class DesktopKaraokeMasks {
 
     private val separator = StemSeparator(
         modelPath = { DesktopKaraokeModels.pathIfReady().orEmpty() },
-        threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+        threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8),
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,6 +45,8 @@ internal class DesktopKaraokeMasks {
 
     @Synchronized
     fun follow(current: Item?, next: Item?): Pair<TrackMasks?, TrackMasks?> {
+        DesktopAnalysisRuntime.ensureStarted()
+        DesktopAnalysisRuntime.ensureDirectMlLoaded()
         cancelled = false
         val held = order.toMap()
         order = listOfNotNull(current, next).distinctBy { it.id }.map { item ->
@@ -53,7 +57,12 @@ internal class DesktopKaraokeMasks {
                 while (isActive && !cancelled) {
                     val tracks = synchronized(this@DesktopKaraokeMasks) { order.map { it.second } }
                     if (tracks.isEmpty()) break
-                    if (tracks.none { it.step() }) delay(IDLE_MS)
+                    val progressed = tracks.count { track ->
+                        val didStep = track.step()
+                        if (didStep) onStateChanged()
+                        didStep
+                    } > 0
+                    if (!progressed) delay(IDLE_MS)
                 }
             }
         }
@@ -76,11 +85,17 @@ internal class DesktopKaraokeMasks {
         if (item.durationSeconds > 0 && start >= item.durationSeconds) return Result.PastEnd
         val modelPath = DesktopKaraokeModels.pathIfReady()
         if (modelPath == null) {
-            awaitingModel = true
+            if (!awaitingModel) {
+                awaitingModel = true
+                onStateChanged()
+            }
             DesktopKaraokeModels.download()
             return Result.NotYet
         }
-        awaitingModel = false
+        if (awaitingModel) {
+            awaitingModel = false
+            onStateChanged()
+        }
         if (cancelled) return Result.NotYet
 
         val end = start + WINDOW_SECONDS

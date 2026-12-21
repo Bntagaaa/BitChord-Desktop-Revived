@@ -1245,7 +1245,7 @@ class DesktopPlaybackEngine internal constructor(
     private var equalizer = DesktopEqualizer()
     private var equalizerIncoming = DesktopEqualizer()
     private var karaokeProcessor: DesktopKaraokeProcessor? = null
-    private val karaokeMasks = DesktopKaraokeMasks()
+    private val karaokeMasks = DesktopKaraokeMasks(onStateChanged = { refreshKaraokeStatus() })
     @Volatile private var currentKaraokeMasks: com.music.bitchord.playback.karaoke.TrackMasks? = null
     private var silence: DesktopSilenceSkipper? = null
 

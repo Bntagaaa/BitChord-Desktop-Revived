@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.playback.smart.AnalysisLog
 import com.music.bitchord.playback.smart.NativeAnalysisLibrary
+import com.music.bitchord.playback.smart.OnnxRuntimeConfig
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -29,10 +30,14 @@ internal object DesktopAnalysisRuntime {
     /** True once the native analyser is loaded and usable. */
     val available: Boolean get() = ensureStarted().let { NativeAnalysisLibrary.available }
 
-    fun ensureStarted() { installation.value }
+    fun ensureStarted() {
+        installation.value
+        ensureDirectMlLoaded()
+    }
 
     private val installation = lazy {
         val started = System.nanoTime()
+        OnnxRuntimeConfig.desktopAccelerated = true
         AnalysisLog.install { message, error ->
             DesktopTrackLog.log(
                 when {
@@ -80,6 +85,21 @@ internal object DesktopAnalysisRuntime {
             val fileName = System.mapLibraryName(name)
             System.load(unpack("/native/$fileName", fileName).toString())
             loadedNatives += name
+        }
+    }
+
+    /** Preloads bundled DirectML.dll on Windows before ONNX Runtime initializes its providers. */
+    fun ensureDirectMlLoaded() {
+        if (!DesktopPlatform.isWindows) return
+        synchronized(nativeLoadLock) {
+            if ("DirectML" in loadedNatives) return
+            if (javaClass.getResourceAsStream("/native/DirectML.dll") == null) return
+            runCatching {
+                System.load(unpack("/native/DirectML.dll", "DirectML.dll").toString())
+                loadedNatives += "DirectML"
+            }.onFailure {
+                DesktopTrackLog.log("DirectML preload unavailable: ${it.message}")
+            }
         }
     }
 
