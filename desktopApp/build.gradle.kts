@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -117,7 +118,7 @@ val downloadWindowsDirectMlOrt by tasks.registering {
         val dest = windowsDirectMlOrtNupkg.get().asFile
         if (!dest.isFile || dest.length() == 0L) {
             dest.parentFile.mkdirs()
-            java.net.URI(
+            URI(
                 "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.3/microsoft.ml.onnxruntime.directml.1.24.3.nupkg",
             ).toURL().openStream().use { input ->
                 dest.outputStream().use { output -> input.copyTo(output) }
@@ -134,7 +135,7 @@ val downloadWindowsDirectMlRuntime by tasks.registering {
         val dest = windowsDirectMlRuntimeNupkg.get().asFile
         if (!dest.isFile || dest.length() == 0L) {
             dest.parentFile.mkdirs()
-            java.net.URI(
+            URI(
                 "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg",
             ).toURL().openStream().use { input ->
                 dest.outputStream().use { output -> input.copyTo(output) }
