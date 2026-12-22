@@ -1151,6 +1151,7 @@ private fun PipQueueRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PipVolumePopover(
     volume: Float,
@@ -1231,7 +1232,7 @@ private fun PipOutputPopover(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    currentMode.label,
+                    currentMode.displayName(),
                     fontSize = 10.5.sp,
                     color = Color.White.copy(alpha = 0.62f),
                 )
@@ -1467,7 +1468,7 @@ private fun rememberPipArtwork(url: String?): ImageBitmap? {
 
 private fun pipSubtitle(song: Song?): String {
     if (song == null) return "Choose a song in BitChord"
-    val album = song.album?.takeIf { it.isNotBlank() }
+    val album = song.albumName?.takeIf { it.isNotBlank() }
     return if (album != null) "${song.artist} — $album" else song.artist
 }
 

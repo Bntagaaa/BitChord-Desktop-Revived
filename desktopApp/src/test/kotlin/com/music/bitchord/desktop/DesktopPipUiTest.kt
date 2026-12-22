@@ -22,7 +22,7 @@ class DesktopPipUiTest {
     @BeforeTest fun installHost() { com.music.bitchord.ui.player.PlayerPlatform.install(DesktopPlayerHost) }
 
     private fun state(url: String? = null) = DesktopPipState(
-        song = Song("fixture", "A very long song title that should stay inside the floating window", "BitChord · Studio session", url, album = "Liquid Skies"),
+        song = Song("fixture", "A very long song title that should stay inside the floating window", "BitChord · Studio session", url, albumName = "Liquid Skies"),
         playing = false,
         loading = false,
         buffering = false,
@@ -42,7 +42,7 @@ class DesktopPipUiTest {
         streamFormat = DesktopStreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 48_000, channels = 2),
         queueSongs = listOf(
             Song("fixture", "A very long song title", "BitChord"),
-            Song("next-1", "Coastal Horizon", "Soraia", album = "Golden Drift"),
+            Song("next-1", "Coastal Horizon", "Soraia", albumName = "Golden Drift"),
         ),
         queueIndex = 0,
     )
