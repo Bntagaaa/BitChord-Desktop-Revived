@@ -19,7 +19,7 @@ Status: implementation in progress; not accepted as a complete re-architecture.
 | `sharedUi` | Android presentation target; shared layouts/resources remain one physical source reused by `desktopUi` |
 | `app` | Existing Android app, retaining its Android UI dependency and data/storage paths |
 
-This does not duplicate the player or redesign it. Existing JVM implementations and tests move to desktop ownership; layout/assets remain shared to preserve appearance. Linux/Windows Compose, Skiko and Haze compatibility pins are preserved. The desktop app no longer depends on the Android UI project. This is a build/presentation boundary improvement, not evidence that the old JVM runtime contained Android framework libraries.
+This does not duplicate the player or redesign it. Existing JVM implementations and tests move to desktop ownership; layout/assets remain shared to preserve appearance. Linux and Windows now use the same Compose 1.12.0 and Haze 1.7.3 pins. The desktop app no longer depends on the Android UI project. This is a build/presentation boundary improvement, not evidence that the old JVM runtime contained Android framework libraries.
 
 The large `DesktopApp.kt` still combines application state and callbacks. Its remaining domain/navigation extraction is explicitly unfinished.
 

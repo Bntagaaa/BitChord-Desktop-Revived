@@ -5,16 +5,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val hostIsWindows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
-val windows = providers.gradleProperty("bitchord.target").orNull?.equals("windows", ignoreCase = true)
-    ?: hostIsWindows
-val hazeVersion = if (windows) "1.7.2" else "1.7.3"
-val composeVersion = if (windows) "1.10.3" else "1.12.0"
-val sourceChecksum = if (windows) {
-    "9f2b5a1466e40fcb3f6441d4cc4e688dd764ddd0e41aa647243340344f19cbb9"
-} else {
-    "99c979733db9f4ba813946609ce61b85bb14ca63fbb11b7f6084609956c65cae"
-}
+// Windows and Linux share one Compose/Haze pair so both renderers behave alike.
+val hazeVersion = "1.7.3"
+val composeVersion = "1.12.0"
+val sourceChecksum = "99c979733db9f4ba813946609ce61b85bb14ca63fbb11b7f6084609956c65cae"
 
 val hazeSources by configurations.creating {
     isTransitive = false
