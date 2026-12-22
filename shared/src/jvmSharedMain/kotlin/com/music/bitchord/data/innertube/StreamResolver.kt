@@ -492,10 +492,48 @@ object StreamResolver {
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
             skip += found.profileId
             // InnerTubeX carries the same client under its own id; don't spend an attempt on it.
-            if (found.profileId == VisionOsClient.PROFILE_ID) skip += "VISIONOS_0_1"
+            if (found.profileId == VisionOsClient.PROFILE_ID) {
+                skip += "VISIONOS_0_1"
+                // A fresh extraction takes about a second and often mints a good URL; the
+                // clients behind this one can spend the whole time budget finding nothing.
+                freshExtraction(videoId, maxKbps, requireM4a)?.let { return it }
+            }
         }
         return null
     }
+
+    /**
+     * NewPipe's extraction, probed, and asked again when the URL is refused.
+     *
+     * Each extraction starts a new visitor session, and googlevideo accepts some
+     * and refuses others past the opening, so a refusal is worth another ask.
+     */
+    private suspend fun freshExtraction(videoId: String, maxKbps: Int, requireM4a: Boolean): Stream? {
+        repeat(FRESH_EXTRACTIONS) { attempt ->
+            val found = try {
+                extractStream(videoId) { candidates ->
+                    underCeiling(if (requireM4a) candidates.filter { it.second.isM4a } else candidates, maxKbps)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: LinkageError) {
+                TrackLog.w(TAG, "fresh extraction cannot run for $videoId: $e")
+                return null
+            } catch (e: Exception) {
+                TrackLog.w(TAG, "fresh extraction failed for $videoId: ${e.message}")
+                return null
+            }
+            val verdict = timed("$videoId fresh extraction ${attempt + 1} probe") { probe(found.url) }
+            if (verdict == Probe.OK) {
+                TrackLog.d(TAG, "resolved $videoId via fresh extraction ${attempt + 1} @ ${found.kbps}kbps")
+                return found
+            }
+            TrackLog.w(TAG, "fresh extraction ${attempt + 1} of $FRESH_EXTRACTIONS unusable for $videoId: $verdict")
+        }
+        return null
+    }
+
+    private const val FRESH_EXTRACTIONS = 5
 
     /** The headers a media fetch for [url] must carry to match whoever minted it. */
     fun mediaHeadersFor(url: String): Map<String, String> =
