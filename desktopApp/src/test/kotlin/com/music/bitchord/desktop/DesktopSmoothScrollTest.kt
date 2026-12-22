@@ -73,45 +73,33 @@ class DesktopSmoothScrollTest {
     }
 
     @Test
-    fun windowsScrollClassifierSeparatesWheelTicksFromPrecisionTouchpad() {
+    fun windowsScrollClassifierSmoothsWheelAndPrecisionTouchpad() {
         val classifier = DesktopScrollInputClassifier(isWindows = true)
-        var nowNs = 1_000_000_000L
 
-        // Discrete mouse wheel notches spaced 50ms apart receive smoothing.
-        assertTrue(classifier.shouldSmoothWheel(0f, 1f, nowNs))
-        nowNs += 50_000_000L
-        assertTrue(classifier.shouldSmoothWheel(0f, -1f, nowNs))
-        nowNs += 50_000_000L
-        assertTrue(classifier.shouldSmoothWheel(0f, 2f, nowNs))
+        // Mouse wheel notches.
+        assertTrue(classifier.shouldSmoothWheel(0f, 1f, 1_000_000_000L))
+        assertTrue(classifier.shouldSmoothWheel(0f, -2f, 1_050_000_000L))
 
-        // Windows precision touchpad half-steps stay 1:1 native.
-        classifier.reset()
-        assertFalse(classifier.shouldSmoothWheel(0f, 0.5f, nowNs))
-        assertFalse(classifier.shouldSmoothWheel(0f, -0.5f, nowNs + 10_000_000L))
-        assertFalse(classifier.shouldSmoothWheel(0f, 1.5f, nowNs + 20_000_000L))
+        // Precision touchpad deltas, down to a single WHEEL_DELTA unit (1/120).
+        assertTrue(classifier.shouldSmoothWheel(0f, 1f / 120f, 2_000_000_000L))
+        assertTrue(classifier.shouldSmoothWheel(0f, -0.31f, 2_010_000_000L))
+        assertTrue(classifier.shouldSmoothWheel(0f, 0.5f, 2_020_000_000L))
 
-        // Precision touchpad swipe hitting 1.0f mid-gesture stays latched 1:1 native,
-        // and recovers to mouse wheel smoothing after 450ms idle.
-        classifier.reset()
-        nowNs = 2_000_000_000L
-        assertFalse(classifier.shouldSmoothWheel(0f, 0.2f, nowNs))
-        nowNs += 10_000_000L
-        assertFalse(classifier.shouldSmoothWheel(0f, 0.5f, nowNs))
-        nowNs += 10_000_000L
-        assertFalse(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
-        nowNs += 10_000_000L
-        assertFalse(classifier.shouldSmoothWheel(0f, 0.75f, nowNs))
-        nowNs += 10_000_000L
-        assertFalse(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
-        nowNs += 450_000_000L
-        assertTrue(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
+        // Horizontal, empty and huge synthetic deltas still pass through, without latching.
+        assertFalse(classifier.shouldSmoothWheel(0.4f, 0f, 3_000_000_000L))
+        assertFalse(classifier.shouldSmoothWheel(0f, 0f, 3_010_000_000L))
+        assertFalse(classifier.shouldSmoothWheel(0f, 1500f, 3_020_000_000L))
+        assertTrue(classifier.shouldSmoothWheel(0f, 0.2f, 3_030_000_000L))
+    }
 
-        // Horizontal scroll latches touchpad mode.
-        classifier.reset()
-        nowNs = 3_000_000_000L
-        assertFalse(classifier.shouldSmoothWheel(0.4f, 0.0f, nowNs))
-        nowNs += 50_000_000L
-        assertFalse(classifier.shouldSmoothWheel(0f, 1.0f, nowNs))
+    @Test
+    fun nonWindowsScrollClassifierKeepsFractionalGesturesLatched() {
+        val classifier = DesktopScrollInputClassifier(isWindows = false)
+
+        assertTrue(classifier.shouldSmoothWheel(0f, 1f, 1_000_000_000L))
+        assertFalse(classifier.shouldSmoothWheel(0f, 0.2f, 2_000_000_000L))
+        assertFalse(classifier.shouldSmoothWheel(0f, 1f, 2_010_000_000L))
+        assertTrue(classifier.shouldSmoothWheel(0f, 1f, 2_500_000_000L))
     }
 
     @Test
