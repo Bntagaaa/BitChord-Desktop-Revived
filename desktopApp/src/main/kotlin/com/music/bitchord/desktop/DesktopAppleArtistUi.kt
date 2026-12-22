@@ -84,6 +84,29 @@ internal fun appleArtistWash(
     return Color(com.music.bitchord.ui.graphics.ColorUtils.HSLToColor(hsl))
 }
 
+/**
+ * Artwork-derived backdrop wash for album and playlist pages.
+ *
+ * Keeps [appleArtistWash]'s dark tinted ground in dark mode, and switches to a soft,
+ * high-lightness tint in light mode so the page blends with light chrome and keeps dark
+ * foreground ink legible.
+ */
+internal fun resolveCollectionBackdropWash(
+    argb: Int?,
+    isLightTheme: Boolean = DesktopTheme.isLight,
+    fallbackSurface: Color = DesktopBackground,
+): Color {
+    if (!isLightTheme) {
+        return appleArtistWash(argb, isLightTheme = false, fallbackSurface = fallbackSurface)
+    }
+    if (argb == null) return fallbackSurface
+    val hsl = FloatArray(3).also { com.music.bitchord.ui.graphics.ColorUtils.colorToHSL(argb, it) }
+    if (hsl[1] < 0.08f) return fallbackSurface
+    hsl[1] = hsl[1].coerceIn(0.16f, 0.34f)
+    hsl[2] = hsl[2].coerceIn(0.90f, 0.94f)
+    return Color(com.music.bitchord.ui.graphics.ColorUtils.HSLToColor(hsl))
+}
+
 @Composable
 private fun artistHeaderImage(url: String?): State<Result<ImageBitmap?>?> = produceState(null, url) {
     value = null

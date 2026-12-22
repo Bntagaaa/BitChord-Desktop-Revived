@@ -102,6 +102,43 @@ class DesktopArtistBannerParityTest {
     }
 
     @Test
+    fun collectionBackdropWashUsesSoftLightTintInLightModeAndDarkWashInDarkMode() {
+        val lightFallback = Color(0xFFF5F5F7)
+        val darkFallback = Color(0xFF18181A)
+
+        val warmLightWash = resolveCollectionBackdropWash(
+            argb = 0xFF8A6838.toInt(),
+            isLightTheme = true,
+            fallbackSurface = lightFallback,
+        )
+        assertTrue(warmLightWash.luminance() > 0.75f)
+
+        val monochromeLightWash = resolveCollectionBackdropWash(
+            argb = 0xFF202020.toInt(),
+            isLightTheme = true,
+            fallbackSurface = lightFallback,
+        )
+        assertEquals(lightFallback, monochromeLightWash)
+
+        val nullLightWash = resolveCollectionBackdropWash(
+            argb = null,
+            isLightTheme = true,
+            fallbackSurface = lightFallback,
+        )
+        assertEquals(lightFallback, nullLightWash)
+
+        val warmDarkWash = resolveCollectionBackdropWash(
+            argb = 0xFF8A6838.toInt(),
+            isLightTheme = false,
+            fallbackSurface = darkFallback,
+        )
+        assertEquals(
+            appleArtistWash(0xFF8A6838.toInt(), isLightTheme = false, fallbackSurface = darkFallback),
+            warmDarkWash,
+        )
+    }
+
+    @Test
     fun heroControlsLiftStaysZeroWhenClearOfFloatingPlayerOrTopPlayerMode() {
         // 1920x1080 @ 100% scale (~1040dp viewport height): hero ends at 820dp, well above floating player.
         assertEquals(

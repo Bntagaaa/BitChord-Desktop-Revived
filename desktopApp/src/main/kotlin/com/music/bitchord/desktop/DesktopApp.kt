@@ -10875,7 +10875,11 @@ private fun DesktopCollectionPage(
     val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
     val collectionWashPalette = rememberDesktopArtworkPaletteOrNull(if (useAppleTopBar) coverUrl else null)
     val targetBackdropColor = if (useAppleTopBar && collectionWashPalette != null) {
-        appleArtistWash(collectionWashPalette.primary.toArgb())
+        resolveCollectionBackdropWash(
+            argb = collectionWashPalette.primary.toArgb(),
+            isLightTheme = DesktopTheme.isLight,
+            fallbackSurface = DesktopBackground,
+        )
     } else {
         DesktopBackground
     }
@@ -10890,8 +10894,24 @@ private fun DesktopCollectionPage(
         if (useAppleTopBar) onBackdropColor?.invoke(pageBackdropColor)
         onDispose {}
     }
-    val collectionForeground = if (useAppleTopBar) Color.White else LocalContentColor.current
-    val collectionSecondary = Color.White.copy(alpha = 0.72f)
+    val useDarkCollectionInk = useAppleTopBar && DesktopTheme.isLight
+    val collectionForeground = when {
+        !useAppleTopBar -> LocalContentColor.current
+        useDarkCollectionInk -> DesktopTheme.palette.foreground
+        else -> Color.White
+    }
+    val collectionSecondary = if (useDarkCollectionInk) {
+        DesktopTheme.palette.foreground.copy(alpha = 0.62f)
+    } else {
+        Color.White.copy(alpha = 0.72f)
+    }
+    val collectionSubtleFill = if (useDarkCollectionInk) {
+        Color.Black.copy(alpha = 0.06f)
+    } else {
+        Color.White.copy(alpha = 0.12f)
+    }
+    val collectionPlayBg = if (useDarkCollectionInk) Color(0xFF1C1C1E) else Color.White
+    val collectionPlayFg = if (useDarkCollectionInk) Color.White else Color.Black
     val collectionScheme = if (useAppleTopBar) {
         MaterialTheme.colorScheme.copy(
             background = pageBackdropColor,
@@ -11021,7 +11041,7 @@ private fun DesktopCollectionPage(
                                 }
                             }
                             val shadowColor = if (useAppleTopBar) {
-                                Color.Black.copy(alpha = 0.45f)
+                                Color.Black.copy(alpha = if (useDarkCollectionInk) 0.22f else 0.45f)
                             } else {
                                 glowColor.copy(alpha = 0.45f)
                             }
@@ -11078,7 +11098,7 @@ private fun DesktopCollectionPage(
                                 Spacer(Modifier.height(if (compactCollectionHeader) 2.dp else 6.dp))
                                 Text(
                                     visibleCredit,
-                                    color = if (isAlbum) DesktopForeground else DesktopAccent,
+                                    color = if (isAlbum) collectionForeground else DesktopAccent,
                                     style = if (compactCollectionHeader) {
                                         MaterialTheme.typography.titleMedium.copy(
                                             fontSize = if (stacked) 16.sp else 20.sp,
@@ -11094,7 +11114,7 @@ private fun DesktopCollectionPage(
                                 Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 8.dp))
                                 Text(
                                     metadata,
-                                    color = DesktopSecondary,
+                                    color = collectionSecondary,
                                     style = if (compactCollectionHeader) {
                                         MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
                                     } else MaterialTheme.typography.bodySmall,
@@ -11108,7 +11128,7 @@ private fun DesktopCollectionPage(
                         if (isPlaylist && description != null) {
                             Text(
                                 description,
-                                color = DesktopSecondary,
+                                color = collectionSecondary,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
@@ -11136,7 +11156,7 @@ private fun DesktopCollectionPage(
                                         Modifier
                                             .size(buttonSize)
                                             .clip(CircleShape)
-                                            .background(DesktopSubtleFill)
+                                            .background(collectionSubtleFill)
                                             .desktopHoverWash()
                                             .clickable { onShuffle(songs) },
                                         contentAlignment = Alignment.Center,
@@ -11144,7 +11164,7 @@ private fun DesktopCollectionPage(
                                         Icon(
                                             painter = painterResource(Res.drawable.album_shuffle),
                                             contentDescription = DesktopStrings["shuffle", "Shuffle"],
-                                            tint = DesktopForeground,
+                                            tint = collectionForeground,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
@@ -11153,7 +11173,7 @@ private fun DesktopCollectionPage(
                                             .height(buttonSize)
                                             .widthIn(min = playPillMinWidth)
                                             .clip(CircleShape)
-                                            .background(Color.White)
+                                            .background(collectionPlayBg)
                                             .desktopHoverWash()
                                             .clickable { if (songs.isNotEmpty()) onPlaySongs(songs, 0) }
                                             .padding(horizontal = 14.dp),
@@ -11163,14 +11183,14 @@ private fun DesktopCollectionPage(
                                         Icon(
                                             painter = painterResource(Res.drawable.album_play_fill),
                                             contentDescription = null,
-                                            tint = Color.Black,
+                                            tint = collectionPlayFg,
                                             modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             DesktopStrings["play", "Play"],
                                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
-                                            color = Color.Black,
+                                            color = collectionPlayFg,
                                         )
                                     }
                                     val canSave = libraryState != null || (onAddCollectionToPlaylist != null && playableSongs.isNotEmpty())
@@ -11179,7 +11199,7 @@ private fun DesktopCollectionPage(
                                             Modifier
                                                 .size(buttonSize)
                                                 .clip(CircleShape)
-                                                .background(DesktopSubtleFill)
+                                                .background(collectionSubtleFill)
                                                 .desktopHoverWash()
                                                 .clickable {
                                                     val status = libraryState
@@ -11211,7 +11231,7 @@ private fun DesktopCollectionPage(
                                                 } else {
                                                     DesktopStrings["save_to_library", "Save to library"]
                                                 },
-                                                tint = if (savedToLibrary) DesktopAccent else DesktopForeground,
+                                                tint = if (savedToLibrary) DesktopAccent else collectionForeground,
                                                 modifier = Modifier.size(17.dp),
                                             )
                                         }
@@ -11380,20 +11400,20 @@ private fun DesktopCollectionPage(
                             Text(
                                 text = date,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = DesktopSecondary,
+                                color = collectionSecondary,
                             )
                         }
                         val trackCount = if (songs.size == 1) "1 song" else "${songs.size} songs"
                         Text(
                             text = if (allDurationsKnown) "$trackCount • ${formatCollectionDuration(totalSeconds)}" else trackCount,
                             style = MaterialTheme.typography.bodySmall,
-                            color = DesktopSecondary,
+                            color = collectionSecondary,
                         )
                         appleAlbumInfo?.copyright?.let { copy ->
                             Text(
                                 text = copy,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = DesktopSecondary,
+                                color = collectionSecondary,
                             )
                         }
                     }
@@ -11924,11 +11944,11 @@ private fun DesktopCompactCollectionTrackColumns(
         if (artist != null) {
             Text(
                 artist, Modifier.weight(0.26f).padding(end = 12.dp),
-                color = DesktopSecondary, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 album, Modifier.weight(0.37f).padding(end = 12.dp),
-                color = DesktopSecondary, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         Box(Modifier.width(56.dp), contentAlignment = Alignment.CenterEnd) { timeContent() }
@@ -11943,10 +11963,10 @@ private fun DesktopPlaylistTrackHeader() {
         modifier = Modifier.height(32.dp),
         header = true,
         songContent = {
-            Text("Song", color = DesktopSecondary, style = MaterialTheme.typography.labelSmall)
+            Text("Song", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         },
         timeContent = {
-            Text("Time", color = DesktopSecondary, style = MaterialTheme.typography.labelSmall)
+            Text("Time", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         },
     )
     CompactTrackDivider(Modifier.padding(horizontal = CollectionTrackInset))
@@ -11960,13 +11980,15 @@ private fun DesktopCompactCollectionTrackRow(
     showDivider: Boolean,
     menu: @Composable (Color) -> Unit,
 ) {
+    val rowForeground = MaterialTheme.colorScheme.onSurface
+    val rowSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
     val highlight = hovered || focused
     val isPlaying = song.hasActivePlayback()
     val rowFill by animateColorAsState(
-        targetValue = if (highlight) DesktopForeground.copy(alpha = 0.08f) else Color.Transparent,
+        targetValue = if (highlight) rowForeground.copy(alpha = 0.08f) else Color.Transparent,
         animationSpec = tween(durationMillis = if (LocalReduceTrackMotion.current) 0 else 110),
         label = "compact-collection-row-hover",
     )
@@ -11998,8 +12020,8 @@ private fun DesktopCompactCollectionTrackRow(
                         hovered = highlight,
                         isPlaying = isPlaying,
                         modifier = Modifier.width(32.dp),
-                        numberColor = DesktopSecondary,
-                        indicatorColor = DesktopForeground,
+                        numberColor = rowSecondary,
+                        indicatorColor = rowForeground,
                     )
                 }
                 Spacer(Modifier.width(PlaylistTrackArtworkGap))
@@ -12007,8 +12029,8 @@ private fun DesktopCompactCollectionTrackRow(
                 ExplicitSongTitle(
                     song = song,
                     style = if (song.isNowPlaying()) titleStyle.copy(fontWeight = FontWeight.SemiBold) else titleStyle,
-                    color = DesktopForeground,
-                    badgeColor = DesktopSecondary,
+                    color = rowForeground,
+                    badgeColor = rowSecondary,
                 )
             }
         },
@@ -12016,12 +12038,12 @@ private fun DesktopCompactCollectionTrackRow(
             if (!highlight) {
                 Text(
                     song.durationText ?: "—",
-                    color = DesktopSecondary,
+                    color = rowSecondary,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                 )
             }
-            menu(if (highlight) DesktopForeground else Color.Transparent)
+            menu(if (highlight) rowForeground else Color.Transparent)
         },
     )
     if (showDivider) {
