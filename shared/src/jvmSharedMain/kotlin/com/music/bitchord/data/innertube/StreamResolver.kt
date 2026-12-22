@@ -482,12 +482,8 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // Direct VISIONOS streams bypass the blocking 1 MiB pre-probe so playback opens
-            // immediately like the web player; any mid-stream 403 triggers onPlaybackRefused.
-            if (found.clientName == VisionOsClient.CLIENT_NAME) {
-                TrackLog.d(TAG, "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)")
-                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
-            }
+            // VISIONOS is probed like every other client: its URLs can serve the first
+            // 1 MiB and then answer 403, which stalls playback about a minute in.
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
                 TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
@@ -495,6 +491,8 @@ object StreamResolver {
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
             skip += found.profileId
+            // InnerTubeX carries the same client under its own id; don't spend an attempt on it.
+            if (found.profileId == VisionOsClient.PROFILE_ID) skip += "VISIONOS_0_1"
         }
         return null
     }
@@ -503,7 +501,7 @@ object StreamResolver {
     fun mediaHeadersFor(url: String): Map<String, String> =
         InnerTubeXResolver.headersFor(url) ?: PlayerClient.forStreamUrl(url).mediaHeaders()
 
-    private const val INNERTUBEX_ATTEMPTS = 3
+    private const val INNERTUBEX_ATTEMPTS = 4
 
     /** Logs how long [block] took, whatever it returns — a timing probe, not a control flow change. */
     private suspend inline fun <T> timed(label: String, block: suspend () -> T): T {
