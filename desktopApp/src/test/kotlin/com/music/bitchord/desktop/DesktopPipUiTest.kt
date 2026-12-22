@@ -41,8 +41,8 @@ class DesktopPipUiTest {
         lyricsError = null,
         streamFormat = DesktopStreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 48_000, channels = 2),
         queueSongs = listOf(
-            Song("fixture", "A very long song title", "BitChord"),
-            Song("next-1", "Coastal Horizon", "Soraia", albumName = "Golden Drift"),
+            Song("fixture", "A very long song title", "BitChord", url),
+            Song("next-1", "Coastal Horizon", "Soraia", null, albumName = "Golden Drift"),
         ),
         queueIndex = 0,
     )
