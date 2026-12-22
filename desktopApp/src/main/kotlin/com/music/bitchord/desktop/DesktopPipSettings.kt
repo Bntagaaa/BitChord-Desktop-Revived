@@ -8,8 +8,9 @@ import java.util.prefs.Preferences
 
 internal data class DesktopPipPreferences(
     val onClose: Boolean = false,
-    val lyrics: Boolean = true,
+    val lyrics: Boolean = false,
     val pinned: Boolean = true,
+    val compact: Boolean = false,
     val bounds: DesktopPipBounds? = null,
 )
 
@@ -37,6 +38,7 @@ internal object DesktopPipSettings {
             preferences.putBoolean("on-close", snapshot.onClose)
             preferences.putBoolean("lyrics", snapshot.lyrics)
             preferences.putBoolean("pinned", snapshot.pinned)
+            preferences.putBoolean("compact", snapshot.compact)
             snapshot.bounds?.let { preferences.put("bounds", "${it.x},${it.y},${it.width},${it.height}") }
                 ?: preferences.remove("bounds")
             preferences.flush()
@@ -44,8 +46,13 @@ internal object DesktopPipSettings {
     }
     internal fun flush() { writer.submit(::persist).get() }
     private fun read() = runCatching {
-        DesktopPipPreferences(preferences.getBoolean("on-close", false), preferences.getBoolean("lyrics", true),
-            preferences.getBoolean("pinned", true), decodeBounds(preferences.get("bounds", "")))
+        DesktopPipPreferences(
+            preferences.getBoolean("on-close", false),
+            preferences.getBoolean("lyrics", false),
+            preferences.getBoolean("pinned", true),
+            preferences.getBoolean("compact", false),
+            decodeBounds(preferences.get("bounds", "")),
+        )
     }.getOrDefault(DesktopPipPreferences())
     internal fun decodeBounds(value: String): DesktopPipBounds? {
         val parts = value.split(',').map { it.toIntOrNull() }

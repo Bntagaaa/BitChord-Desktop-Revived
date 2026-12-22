@@ -17,6 +17,17 @@ internal data class DesktopPipState(
     val lyrics: List<LyricLine>?,
     val lyricsLoading: Boolean,
     val lyricsError: String?,
+    val shuffle: Boolean = false,
+    val repeatMode: String = "OFF",
+    val autoplay: Boolean = true,
+    val automix: Boolean = false,
+    val volume: Float = 1f,
+    val isLiked: Boolean = false,
+    val canLike: Boolean = true,
+    val streamFormat: DesktopStreamFormat? = null,
+    val queueSongs: List<Song> = emptyList(),
+    val queueIndex: Int = 0,
+    val historySongs: List<Song> = emptyList(),
 )
 
 internal data class DesktopPipLayout(val padding: Float, val gap: Float, val titleSp: Float,
@@ -50,3 +61,14 @@ internal fun desktopPipLyricSelection(lines: List<LyricLine>, adjustedPositionMs
 
 /** Prevent a composition between selection and the lookup effect from displaying the old song. */
 internal fun DesktopPipState.currentLyrics(): List<LyricLine>? = lyrics.takeIf { lyricsTrack == song?.videoId }
+
+internal fun DesktopPipState.qualityBadgeLabel(): String? {
+    val format = streamFormat ?: return null
+    return when {
+        format.isDolbyAtmos -> "Dolby Atmos"
+        format.isHiRes -> "Hi-Res Lossless"
+        format.isLossless -> "Lossless"
+        format.isHiQuality -> "High Quality"
+        else -> format.codecLabel
+    }
+}

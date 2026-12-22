@@ -14,7 +14,7 @@ class DesktopPipStateTest {
         assertTrue(right.contains(restored.x, restored.y))
         assertTrue(right.contains(restored.x + restored.width - 1, restored.y + restored.height - 1))
         val invalid = DesktopPipGeometry.restore(DesktopPipBounds(Int.MAX_VALUE, Int.MIN_VALUE, -4, 900000), listOf(right))
-        assertEquals(500, invalid.width); assertEquals(900, invalid.height)
+        assertEquals(DesktopPipGeometry.DEFAULT_WIDTH, invalid.width); assertEquals(900, invalid.height)
         assertTrue(right.contains(invalid.x, invalid.y))
     }
     @Test fun `arbitrary intermediate layout dimensions stay bounded and vary continuously`() {

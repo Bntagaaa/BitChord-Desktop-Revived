@@ -48,12 +48,17 @@ internal class DesktopPlaybackService(
         val onUpdateRemoteUpcoming: ((List<ConnectTrack>) -> Unit)? = null,
         val onJumpToRemote: ((String, Int?, Long, Boolean) -> Unit)? = null,
         val onSwapRemoteVersion: ((ConnectTrack?, Boolean?) -> Unit)? = null,
+        val onToggleLike: ((Song) -> Unit)? = null,
+        val onJumpToQueueIndex: ((Int) -> Unit)? = null,
+        val onRemoveFromQueue: ((Int) -> Unit)? = null,
+        val onClearUpcoming: (() -> Unit)? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val selectedSong = mutableStateOf<Song?>(null)
     val liveQueue = mutableStateOf(DesktopQueue())
     val history = mutableStateOf<List<Song>>(emptyList())
+    val likedIds = mutableStateOf<Set<String>>(persistence.likedIds())
     private val pendingActions = ArrayDeque<() -> Unit>()  // AWT event thread
     private var restored = false
     val position = PlaybackPosition()
@@ -361,6 +366,59 @@ internal class DesktopPlaybackService(
             DesktopPlayerHost.volumeLevel.value = volume
             persistence.saveString("volume", volume.toString())
             engine.setVolume(volume)
+        }
+    }
+
+    fun toggleLike(song: Song) = transport {
+        val cb = activeUi?.onToggleLike
+        if (cb != null) cb(song)
+        else {
+            val next = if (song.videoId in likedIds.value) {
+                likedIds.value - song.videoId
+            } else {
+                likedIds.value + song.videoId
+            }
+            likedIds.value = next
+            persistence.saveLikedIds(next)
+        }
+    }
+
+    fun jumpToQueueIndex(index: Int) = transport {
+        if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        val cb = activeUi?.onJumpToQueueIndex
+        if (cb != null) cb(index)
+        else {
+            val current = liveQueue.value
+            if (index !in current.songs.indices) return@transport
+            liveQueue.value = current.jumpTo(index)
+            liveQueue.value.current?.let(::adopt)
+        }
+    }
+
+    fun removeFromQueue(index: Int) = transport {
+        if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        val cb = activeUi?.onRemoveFromQueue
+        if (cb != null) cb(index)
+        else {
+            val edited = liveQueue.value.removeAt(index)
+            if (edited !== liveQueue.value) {
+                liveQueue.value = edited
+                persistQueue()
+            }
+        }
+    }
+
+    fun clearUpcoming() = transport {
+        if (DesktopListenTogether.state.value.controlsLocked) return@transport
+        val cb = activeUi?.onClearUpcoming
+        if (cb != null) cb()
+        else {
+            val current = liveQueue.value
+            val trimmed = current.copy(songs = current.songs.take((current.index + 1).coerceAtLeast(0)))
+            if (trimmed.songs.size != current.songs.size) {
+                liveQueue.value = trimmed
+                persistQueue()
+            }
         }
     }
 

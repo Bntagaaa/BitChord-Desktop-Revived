@@ -782,6 +782,9 @@ internal fun BitChordDesktopApp(
             restored.playlistDownloads
         }
     }
+    LaunchedEffect(likedIds) {
+        playbackService.likedIds.value = likedIds
+    }
     LaunchedEffect(localLibrary) {
         startup.awaitInteractive()
         playbackService.awaitRestored()
@@ -2377,6 +2380,28 @@ internal fun BitChordDesktopApp(
             },
             onSwapRemoteVersion = { track, isVideo ->
                 remoteVersionSwapHolder[0]?.invoke(track, isVideo)
+            },
+            onToggleLike = ::toggleLike,
+            onJumpToQueueIndex = ::playQueueIndex,
+            onRemoveFromQueue = { at ->
+                if (!DesktopListenTogether.state.value.controlsLocked) {
+                    val edited = liveQueue.removeAt(at)
+                    if (edited !== liveQueue) {
+                        liveQueue = edited
+                        saveQueue()
+                        partySyncHolder[0]?.onLocalIntent()
+                    }
+                }
+            },
+            onClearUpcoming = {
+                if (!DesktopListenTogether.state.value.controlsLocked) {
+                    val edited = liveQueue.copy(songs = liveQueue.songs.take((liveQueue.index + 1).coerceAtLeast(0)))
+                    if (edited.songs.size != liveQueue.songs.size) {
+                        liveQueue = edited
+                        saveQueue()
+                        partySyncHolder[0]?.onLocalIntent()
+                    }
+                }
             },
         )
         playbackService.attach(callbacks)
