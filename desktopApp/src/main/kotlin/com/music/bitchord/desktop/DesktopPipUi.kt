@@ -53,8 +53,8 @@ import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.model.CARD_ART_PX
-import com.music.bitchord.data.model.CanvasArtwork
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
@@ -672,6 +672,7 @@ private fun PipArtworkBackdrop(
             contentScale = ContentScale.Crop,
         )
     }
+    val activeCanvas = motionCanvas
     if (song?.isVideo == true) {
         DesktopMusicVideoSurface(
             song.videoId,
@@ -680,9 +681,9 @@ private fun PipArtworkBackdrop(
             modifier = Modifier.fillMaxSize(),
             showFailure = false,
         )
-    } else if (motionCanvas != null && song != null) {
+    } else if (activeCanvas != null && song != null) {
         CanvasArtworkPlayer(
-            canvas = motionCanvas!!,
+            canvas = activeCanvas,
             isPlaying = playing,
             contentMode = CanvasContentMode.CROP,
             frameCapturePx = 0,
