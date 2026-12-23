@@ -263,4 +263,51 @@ class DesktopRangeStreamTest {
         )
         stream.close()
     }
+
+    @Test
+    fun `read after close returns -1 cleanly`() = serve { url, _ ->
+        val stream = DesktopRangeStream(url, windowBytes = 32 * 1024, cache = null)
+        val buffer = ByteArray(16)
+        assertEquals(16, stream.read(buffer, buffer.size))
+        stream.close()
+        assertEquals(-1, stream.read(buffer, buffer.size))
+    }
+
+    @Test
+    fun `concurrent backward seeks and reads never throw out of bounds`() = serve { url, _ ->
+        val stream = DesktopRangeStream(url, windowBytes = 32 * 1024, cache = null)
+        val buffer = ByteArray(4096)
+        assertEquals(4096, stream.read(buffer, buffer.size))
+        stream.seek(200_000)
+        assertEquals(4096, stream.read(buffer, buffer.size))
+
+        val executor = Executors.newFixedThreadPool(2)
+        val error = AtomicReference<Throwable?>()
+        try {
+            val reader = executor.submit {
+                try {
+                    repeat(200) {
+                        stream.read(buffer, buffer.size)
+                    }
+                } catch (t: Throwable) {
+                    error.compareAndSet(null, t)
+                }
+            }
+            val seeker = executor.submit {
+                try {
+                    repeat(200) { i ->
+                        stream.seek(if (i % 2 == 0) 0L else 196_608L)
+                    }
+                } catch (t: Throwable) {
+                    error.compareAndSet(null, t)
+                }
+            }
+            reader.get()
+            seeker.get()
+        } finally {
+            stream.close()
+            executor.shutdownNow()
+        }
+        assertNull(error.get())
+    }
 }
