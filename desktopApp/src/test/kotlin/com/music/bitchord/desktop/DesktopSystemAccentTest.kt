@@ -144,4 +144,161 @@ class DesktopSystemAccentTest {
         assertTrue(lightHsl[1] in 0.47f..0.83f)
         assertTrue(lightHsl[2] in 0.37f..0.49f)
     }
+
+    @Test
+    fun parsesWinRtPackedColor() {
+        // Windows.UI.Color { A=0xFF, R=0xD1, G=0x34, B=0x38 } -> little-endian 0x3834D1FF.
+        assertEquals(Color(0xFFD13438), DesktopSystemTheme.parseWinRtColor(0x3834D1FF))
+    }
+
+    @Test
+    fun parsesWindowsAccentPaletteAndRejectsInvalidData() {
+        val redPalette = accentPaletteBytes(
+            light3 = Color(0xFFF4B8B5),
+            light2 = Color(0xFFE8807A),
+            light1 = Color(0xFFDF5958),
+            base = Color(0xFFD13438),
+            dark1 = Color(0xFFA81E24),
+            dark2 = Color(0xFF7D1014),
+            dark3 = Color(0xFF5B0B0D),
+        )
+        val parsed = DesktopSystemTheme.parseWindowsAccentPalette(redPalette)
+        assertNotNull(parsed)
+        assertEquals(Color(0xFFD13438), parsed!!.base)
+        assertEquals(Color(0xFFA81E24), parsed.light)
+        assertEquals(Color(0xFFE8807A), parsed.dark)
+
+        assertNull(DesktopSystemTheme.parseWindowsAccentPalette(ByteArray(16)))
+        assertNull(DesktopSystemTheme.parseWindowsAccentPalette(ByteArray(32)))
+    }
+
+    @Test
+    fun resolveWindowsRegistryPrefersLiveWallpaperColorWhenAutomatic() {
+        val staleRedPalette = accentPaletteBytes(
+            light3 = Color(0xFFF4B8B5),
+            light2 = Color(0xFFE8807A),
+            light1 = Color(0xFFDF5958),
+            base = Color(0xFFD13438),
+            dark1 = Color(0xFFA81E24),
+            dark2 = Color(0xFF7D1014),
+            dark3 = Color(0xFF5B0B0D),
+        )
+        val staleRedAbgr = 0xFF3834D1.toInt()
+        val liveBlueColorizationArgb = 0xC40078D4.toInt()
+
+        val withStalePalette = DesktopSystemTheme.resolveWindowsRegistryAccentColors(
+            autoColorization = true,
+            accentPalette = staleRedPalette,
+            accentColorAbgr = staleRedAbgr,
+            colorizationColorArgb = liveBlueColorizationArgb,
+        )
+        assertNotNull(withStalePalette)
+        assertEquals(Color(0xFF0078D4), withStalePalette!!.base)
+        assertTrue(withStalePalette.dark!!.blue > withStalePalette.dark!!.red)
+        assertTrue(withStalePalette.dark!!.red > withStalePalette.base.red)
+
+        val bluePalette = accentPaletteBytes(
+            light3 = Color(0xFF99EBFF),
+            light2 = Color(0xFF60CDFF),
+            light1 = Color(0xFF2899F5),
+            base = Color(0xFF0078D4),
+            dark1 = Color(0xFF005FB8),
+            dark2 = Color(0xFF004E8C),
+            dark3 = Color(0xFF002050),
+        )
+        val withFreshPalette = DesktopSystemTheme.resolveWindowsRegistryAccentColors(
+            autoColorization = true,
+            accentPalette = bluePalette,
+            accentColorAbgr = staleRedAbgr,
+            colorizationColorArgb = 0xC41A82D0.toInt(),
+        )
+        assertNotNull(withFreshPalette)
+        assertEquals(Color(0xFF60CDFF), withFreshPalette!!.dark)
+        assertEquals(Color(0xFF005FB8), withFreshPalette.light)
+    }
+
+    @Test
+    fun resolveWindowsRegistryUsesMatchingPaletteWhenManualAndGuardsStalePalette() {
+        val redPalette = accentPaletteBytes(
+            light3 = Color(0xFFF4B8B5),
+            light2 = Color(0xFFE8807A),
+            light1 = Color(0xFFDF5958),
+            base = Color(0xFFD13438),
+            dark1 = Color(0xFFA81E24),
+            dark2 = Color(0xFF7D1014),
+            dark3 = Color(0xFF5B0B0D),
+        )
+        val matching = DesktopSystemTheme.resolveWindowsRegistryAccentColors(
+            autoColorization = false,
+            accentPalette = redPalette,
+            accentColorAbgr = 0xFF3834D1.toInt(),
+            colorizationColorArgb = null,
+        )
+        assertEquals(Color(0xFFE8807A), matching!!.dark)
+        assertEquals(Color(0xFFA81E24), matching.light)
+
+        val mismatched = DesktopSystemTheme.resolveWindowsRegistryAccentColors(
+            autoColorization = false,
+            accentPalette = redPalette,
+            accentColorAbgr = 0xFFD47800.toInt(), // blue #0078D4 in 0xAABBGGRR
+            colorizationColorArgb = null,
+        )
+        assertEquals(Color(0xFF0078D4), mismatched!!.base)
+        assertTrue(mismatched.dark!!.green > mismatched.base.green)
+    }
+
+    @Test
+    fun resolvePaletteUsesThemeSpecificWindowsAccentShades() {
+        val windowsRed = DesktopSystemAccentColors(
+            base = Color(0xFFD13438),
+            light = Color(0xFFA81E24),
+            dark = Color(0xFFE8807A),
+        )
+
+        val dark = DesktopTheme.resolvePalette(
+            choice = DesktopThemeMode.DARK,
+            osDark = true,
+            pitchBlack = false,
+            useSystemAccent = true,
+            systemAccentColors = windowsRed,
+        )
+        assertEquals(Color(0xFFE8807A), dark.accent)
+        assertEquals(Color(0xFFE8807A), dark.navAccent)
+        assertEquals(Color(0xFFE8807A), dark.switchAccent)
+        assertEquals(Color.Black, dark.onAccent)
+
+        val light = DesktopTheme.resolvePalette(
+            choice = DesktopThemeMode.LIGHT,
+            osDark = false,
+            pitchBlack = false,
+            useSystemAccent = true,
+            systemAccentColors = windowsRed,
+        )
+        assertEquals(Color(0xFFA81E24), light.accent)
+        assertEquals(Color(0xFFA81E24), light.navAccent)
+        assertEquals(Color(0xFFA81E24), light.switchAccent)
+        assertEquals(Color.White, light.onAccent)
+    }
+
+    private fun accentPaletteBytes(
+        light3: Color,
+        light2: Color,
+        light1: Color,
+        base: Color,
+        dark1: Color,
+        dark2: Color,
+        dark3: Color,
+        unused: Color = Color.Black,
+    ): ByteArray {
+        val slots = listOf(light3, light2, light1, base, dark1, dark2, dark3, unused)
+        val out = ByteArray(slots.size * 4)
+        slots.forEachIndexed { index, color ->
+            val offset = index * 4
+            out[offset] = (color.red * 255f + 0.5f).toInt().toByte()
+            out[offset + 1] = (color.green * 255f + 0.5f).toInt().toByte()
+            out[offset + 2] = (color.blue * 255f + 0.5f).toInt().toByte()
+            out[offset + 3] = 0xFF.toByte()
+        }
+        return out
+    }
 }

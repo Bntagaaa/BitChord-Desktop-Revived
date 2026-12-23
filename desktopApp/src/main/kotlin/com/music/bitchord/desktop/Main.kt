@@ -348,11 +348,11 @@ private fun desktopMain(
             }
             startup.awaitInteractive()
             if (pollDark) DesktopTheme.updateSystemDark(withContext(Dispatchers.IO) { DesktopSystemTheme.isDark() })
-            if (pollAccent) DesktopTheme.updateSystemAccent(withContext(Dispatchers.IO) { DesktopSystemTheme.accentColor() })
+            if (pollAccent) DesktopTheme.updateSystemAccentColors(withContext(Dispatchers.IO) { DesktopSystemTheme.accentColors() })
             while (true) {
                 delay(15_000)
                 if (pollDark) DesktopTheme.updateSystemDark(withContext(Dispatchers.IO) { DesktopSystemTheme.isDark() })
-                if (pollAccent) DesktopTheme.updateSystemAccent(withContext(Dispatchers.IO) { DesktopSystemTheme.accentColor() })
+                if (pollAccent) DesktopTheme.updateSystemAccentColors(withContext(Dispatchers.IO) { DesktopSystemTheme.accentColors() })
             }
         }
         // Update both the AWT surface and Windows' system caption without remounting UI.
