@@ -482,12 +482,8 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // Direct VISIONOS streams bypass the blocking 1 MiB pre-probe so playback opens
-            // immediately like the web player; any mid-stream 403 triggers onPlaybackRefused.
-            if (found.clientName == VisionOsClient.CLIENT_NAME) {
-                TrackLog.d(TAG, "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)")
-                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
-            }
+            // VISIONOS is probed like every other client: its URLs can serve the first
+            // 1 MiB and then answer 403, which stalls playback about a minute in.
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
                 TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
@@ -495,15 +491,55 @@ object StreamResolver {
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
             skip += found.profileId
+            // InnerTubeX carries the same client under its own id; don't spend an attempt on it.
+            if (found.profileId == VisionOsClient.PROFILE_ID) {
+                skip += "VISIONOS_0_1"
+                // A fresh extraction takes about a second and often mints a good URL; the
+                // clients behind this one can spend the whole time budget finding nothing.
+                freshExtraction(videoId, maxKbps, requireM4a)?.let { return it }
+            }
         }
         return null
     }
+
+    /**
+     * NewPipe's extraction, probed, and asked again when the URL is refused.
+     *
+     * Each extraction starts a new visitor session, and googlevideo accepts some
+     * and refuses others past the opening, so a refusal is worth another ask.
+     */
+    private suspend fun freshExtraction(videoId: String, maxKbps: Int, requireM4a: Boolean): Stream? {
+        repeat(FRESH_EXTRACTIONS) { attempt ->
+            val found = try {
+                extractStream(videoId) { candidates ->
+                    underCeiling(if (requireM4a) candidates.filter { it.second.isM4a } else candidates, maxKbps)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: LinkageError) {
+                TrackLog.w(TAG, "fresh extraction cannot run for $videoId: $e")
+                return null
+            } catch (e: Exception) {
+                TrackLog.w(TAG, "fresh extraction failed for $videoId: ${e.message}")
+                return null
+            }
+            val verdict = timed("$videoId fresh extraction ${attempt + 1} probe") { probe(found.url) }
+            if (verdict == Probe.OK) {
+                TrackLog.d(TAG, "resolved $videoId via fresh extraction ${attempt + 1} @ ${found.kbps}kbps")
+                return found
+            }
+            TrackLog.w(TAG, "fresh extraction ${attempt + 1} of $FRESH_EXTRACTIONS unusable for $videoId: $verdict")
+        }
+        return null
+    }
+
+    private const val FRESH_EXTRACTIONS = 5
 
     /** The headers a media fetch for [url] must carry to match whoever minted it. */
     fun mediaHeadersFor(url: String): Map<String, String> =
         InnerTubeXResolver.headersFor(url) ?: PlayerClient.forStreamUrl(url).mediaHeaders()
 
-    private const val INNERTUBEX_ATTEMPTS = 3
+    private const val INNERTUBEX_ATTEMPTS = 4
 
     /** Logs how long [block] took, whatever it returns — a timing probe, not a control flow change. */
     private suspend inline fun <T> timed(label: String, block: suspend () -> T): T {
