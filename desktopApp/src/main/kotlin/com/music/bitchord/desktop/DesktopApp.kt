@@ -1360,6 +1360,7 @@ internal fun BitChordDesktopApp(
     fun rate(song: Song, status: LikeStatus) {
         if (deferUntilLibraryRestored { rate(song, status) }) return
         likedIds = if (status == LikeStatus.LIKE) likedIds + song.videoId else likedIds - song.videoId
+        playbackService.likedIds.value = likedIds
         dislikedIds = if (status == LikeStatus.DISLIKE) {
             dislikedIds + song.videoId
         } else {

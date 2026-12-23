@@ -34,9 +34,10 @@ internal fun DesktopPipHostWindow(host: DesktopPipHost, x11WindowScale: Float?) 
     if (!open) return
     // Engine position samples do not belong in the window presentation.
     val presentation by remember(session) { derivedStateOf { session.presentation() } }
+    val liveVolume by DesktopPlayerHost.volumeLevel.collectAsState()
     DesktopPipWindow(
         controller = host.controller,
-        presentation = presentation,
+        presentation = presentation.copy(volume = liveVolume),
         position = session.position,
         onPlayPause = session.onPlayPause,
         onPrevious = session.onPrevious,

@@ -122,6 +122,10 @@ class DesktopPipUiTest {
         onNodeWithTag("pip-shuffle").performClick()
         onNodeWithTag("pip-repeat").performClick()
         onNodeWithTag("pip-like").performClick()
+        onNodeWithTag("pip-action-Volume").performClick()
+        onNodeWithTag("pip-volume-popover").assertExists()
+        onNodeWithTag("pip-action-Volume").performClick()
+        onNodeWithTag("pip-volume-popover").assertDoesNotExist()
         onNodeWithTag("pip-seek").performTouchInput { click(center) }
         runOnIdle {
             assertEquals(1, plays); assertEquals(1, previous); assertEquals(1, next); assertEquals(1, seeks)

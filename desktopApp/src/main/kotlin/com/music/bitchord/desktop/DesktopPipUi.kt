@@ -23,16 +23,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -46,6 +55,9 @@ import coil3.request.SuccessResult
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.desktop.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.desktop.backdrop.isRuntimeShaderSupported
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.cursor.IconButton
@@ -114,10 +126,15 @@ internal fun DesktopPipUi(
     val cardShape = RoundedCornerShape(cornerRadius)
     val art = rememberPipArtwork(state.song?.thumbnailUrl)
     val drawerOpen = !preferences.compact && activeDrawer != DesktopPipDrawer.NONE
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val useLiveGlass = !reduceBlur && allowBlur && liquidGlassEnabled && isRuntimeShaderSupported()
+    val pipBackdrop = rememberLayerBackdrop()
 
     CompositionLocalProvider(
         LocalContentColor provides Color.White,
         LocalMinimumInteractiveComponentSize provides 0.dp,
+        LocalDesktopBackdrop provides if (useLiveGlass) pipBackdrop else null,
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -164,24 +181,31 @@ internal fun DesktopPipUi(
                             )
                             .testTag("pip-cover"),
                     ) {
-                        PipArtworkBackdrop(
-                            url = state.song?.thumbnailUrl,
-                            art = art,
-                            song = state.song,
-                            reduceBlur = reduceBlur,
-                            reduceAnimation = reduceAnimation,
-                        )
-                        // Legibility scrim: subtle top vignette + smooth dark fade at the bottom
                         Box(
-                            Modifier.fillMaxSize().background(
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.34f),
-                                    0.30f to Color.Transparent,
-                                    0.58f to Color.Black.copy(alpha = 0.48f),
-                                    1f to Color.Black.copy(alpha = 0.86f),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (useLiveGlass) Modifier.layerBackdrop(pipBackdrop) else Modifier),
+                        ) {
+                            PipArtworkBackdrop(
+                                url = state.song?.thumbnailUrl,
+                                art = art,
+                                song = state.song,
+                                reduceBlur = reduceBlur,
+                                reduceAnimation = reduceAnimation,
+                            )
+                            // Legibility scrim: subtle top vignette + smooth dark fade at the bottom
+                            Box(
+                                Modifier.fillMaxSize().background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Black.copy(alpha = 0.28f),
+                                        0.28f to Color.Transparent,
+                                        0.52f to Color.Black.copy(alpha = 0.36f),
+                                        0.76f to Color.Black.copy(alpha = 0.68f),
+                                        1f to Color.Black.copy(alpha = 0.86f),
+                                    ),
                                 ),
-                            ),
-                        )
+                            )
+                        }
 
                         // Top bar: Left (Restore + Pin), Right (Liquid Glass Pill + 1 single Close button). NO min/max!
                         PipTopBar(
@@ -407,78 +431,75 @@ private fun PipTopBar(
         }
     } else Modifier
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(dragModifier)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            PipGlassCircleButton(
-                label = "Return to main window",
-                icon = DesktopIcons.Navigation.OpenInNew,
-                onClick = onRestore,
-            )
-            PipGlassCircleButton(
-                label = if (pinned) "Disable always on top" else "Always on top",
-                icon = DesktopIcons.Actions.Pin,
-                onClick = onPin,
-                selected = pinned,
-                enabled = pinSupported,
-            )
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (onDragWindow != null) {
+            Box(modifier = Modifier.matchParentSize().then(dragModifier))
         }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Liquid Glass Pill (Lyrics, Queue, Output/Connect, Volume)
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f))
-                    .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                PipPillIconButton(
-                    label = if (lyricsActive) "Hide lyrics" else "Show lyrics",
-                    icon = DesktopIcons.Player.Lyrics,
-                    active = lyricsActive,
-                    activeAccent = true,
-                    onClick = onLyrics,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                PipGlassCircleButton(
+                    label = "Return to main window",
+                    icon = DesktopIcons.Navigation.OpenInNew,
+                    onClick = onRestore,
                 )
-                PipPillIconButton(
-                    label = if (queueActive) "Hide queue" else "Show queue",
-                    icon = DesktopIcons.Player.Queue,
-                    active = queueActive,
-                    activeAccent = true,
-                    onClick = onQueue,
-                )
-                val outputGlyph = rememberAudioOutputGlyph(DesktopPlayerHost)
-                PipPillIconButton(
-                    label = "Audio output",
-                    icon = outputGlyph.icon,
-                    active = outputActive,
-                    activeAccent = false,
-                    onClick = onOutput,
-                )
-                PipPillIconButton(
-                    label = "Volume",
-                    icon = DesktopIcons.Audio.VolumeUp,
-                    active = volumeActive,
-                    activeAccent = false,
-                    onClick = onVolume,
+                PipGlassCircleButton(
+                    label = if (pinned) "Disable always on top" else "Always on top",
+                    painter = painterResource(if (pinned) Res.drawable.pip_pin_fill else Res.drawable.pip_pin),
+                    onClick = onPin,
+                    selected = pinned,
+                    enabled = pinSupported,
                 )
             }
 
-            // Single Close button on top-right (NO minimize, NO maximize)
-            PipGlassCircleButton(
-                label = "Close picture in picture",
-                icon = DesktopIcons.Actions.Close,
-                onClick = onClose,
-                isClose = true,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Liquid Glass Pill (Lyrics, Queue, Output/Connect, Volume)
+                Row(
+                    modifier = Modifier
+                        .desktopApplePlayerLiquidGlass(CircleShape)
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    PipPillIconButton(
+                        label = if (lyricsActive) "Hide lyrics" else "Show lyrics",
+                        painter = painterResource(if (lyricsActive) Res.drawable.pip_lyrics_fill else Res.drawable.pip_lyrics),
+                        active = lyricsActive,
+                        onClick = onLyrics,
+                    )
+                    PipPillIconButton(
+                        label = if (queueActive) "Hide queue" else "Show queue",
+                        painter = painterResource(if (queueActive) Res.drawable.pip_queue_fill else Res.drawable.pip_queue),
+                        active = queueActive,
+                        onClick = onQueue,
+                    )
+                    PipPillIconButton(
+                        label = "Audio output",
+                        painter = painterResource(if (outputActive) Res.drawable.pip_output_fill else Res.drawable.pip_output),
+                        active = outputActive,
+                        onClick = onOutput,
+                    )
+                    PipPillIconButton(
+                        label = "Volume",
+                        painter = painterResource(if (volumeActive) Res.drawable.pip_volume_fill else Res.drawable.pip_volume),
+                        active = volumeActive,
+                        onClick = onVolume,
+                    )
+                }
+
+                // Single Close button on top-right (NO minimize, NO maximize)
+                PipGlassCircleButton(
+                    label = "Close picture in picture",
+                    icon = DesktopIcons.Actions.Close,
+                    onClick = onClose,
+                    isClose = true,
+                )
+            }
         }
     }
 }
@@ -611,7 +632,8 @@ private fun PipArtworkBackdrop(
     reduceBlur: Boolean,
     reduceAnimation: Boolean,
 ) {
-    PipBackgroundOnly(url, art, reduceBlur, reduceAnimation)
+    val prepared = if (!reduceBlur) rememberFullArtworkBlurImage(url, CARD_ART_PX, prepare = art != null, bitmapOverride = art) else art
+    PipBackgroundOnly(url, prepared, reduceBlur, reduceAnimation)
     if (art != null) {
         Image(
             painter = BitmapPainter(art),
@@ -637,11 +659,32 @@ private fun PipArtworkBackdrop(
             contentScale = ContentScale.Crop,
         )
     }
+    if (!reduceBlur && prepared != null) {
+        Image(
+            painter = BitmapPainter(prepared),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.40f to Color.Transparent,
+                            0.62f to Color.Black.copy(alpha = 0.72f),
+                            0.86f to Color.Black,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+        )
+    }
 }
 
 @Composable
-private fun PipBackgroundOnly(url: String?, art: ImageBitmap?, reduceBlur: Boolean, reduceAnimation: Boolean) {
-    val prepared = if (!reduceBlur) rememberFullArtworkBlurImage(url, CARD_ART_PX, prepare = art != null, bitmapOverride = art) else art
+private fun PipBackgroundOnly(url: String?, prepared: ImageBitmap?, reduceBlur: Boolean, reduceAnimation: Boolean) {
     var previous by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(reduceBlur) { previous = null }
     if (prepared != null || url == null) SideEffect { previous = prepared }
@@ -745,16 +788,17 @@ private fun PipProgressBar(
                     drag = null
                 },
                 thumb = {
-                    Canvas(Modifier.size(if (compact) 10.dp else 12.dp)) {
+                    val thumbSize = if (compact) 10.dp else 13.dp
+                    Canvas(Modifier.size(thumbSize).shadow(2.dp, CircleShape)) {
                         drawCircle(Color.White)
                     }
                 },
                 track = { slider ->
-                    Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 5.dp)) {
+                    Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 6.dp)) {
                         val radius = CornerRadius(size.height / 2f)
-                        drawRoundRect(Color.White.copy(alpha = 0.24f), cornerRadius = radius)
+                        drawRoundRect(Color.White.copy(alpha = 0.20f), cornerRadius = radius)
                         drawRoundRect(
-                            Color.White.copy(alpha = if (state.controlsLocked) 0.42f else 0.92f),
+                            Color.White.copy(alpha = if (state.controlsLocked) 0.35f else 0.62f),
                             size = Size(size.width * slider.value.coerceIn(0f, 1f), size.height),
                             cornerRadius = radius,
                         )
@@ -762,32 +806,32 @@ private fun PipProgressBar(
                 },
             )
         }
+        val timeStyle = TextStyle(
+            fontSize = 11.sp,
+            fontFeatureSettings = "tnum",
+            color = Color.White.copy(alpha = 0.68f),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(pipTime(elapsedMs), fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.78f))
-            state.qualityBadgeLabel()?.takeIf { !compact }?.let { badge ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        DesktopIcons.Audio.GraphicEq,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        badge,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.85f),
-                    )
+            Text(pipTime(elapsedMs), style = timeStyle)
+            state.qualityBadge()?.takeIf { !compact }?.let { badge ->
+                val badgeDrawable = when (badge) {
+                    DesktopPipQualityBadge.DOLBY_ATMOS -> Res.drawable.pip_badge_dolby_atmos
+                    DesktopPipQualityBadge.HI_RES_LOSSLESS -> Res.drawable.pip_badge_hi_res_lossless
+                    DesktopPipQualityBadge.LOSSLESS -> Res.drawable.pip_badge_lossless
                 }
+                Image(
+                    painter = painterResource(badgeDrawable),
+                    contentDescription = state.qualityBadgeLabel(),
+                    colorFilter = ColorFilter.tint(Color.White.copy(alpha = 0.78f)),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.height(13.dp).testTag("pip-quality-badge"),
+                )
             }
-            Text("−${pipTime(remainingMs)}", fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.78f))
+            Text("−${pipTime(remainingMs)}", style = timeStyle)
         }
     }
 }
@@ -803,8 +847,8 @@ private fun PipTransportRow(
     compact: Boolean = false,
 ) {
     val locked = state.controlsLocked
-    val secondarySize = if (compact) 30.dp else 34.dp
-    val mainSize = if (compact) 34.dp else 40.dp
+    val secondarySize = if (compact) 30.dp else 40.dp
+    val mainSize = if (compact) 36.dp else 48.dp
     val repeatActive = state.repeatMode == "ALL" || state.repeatMode == "ONE"
 
     Row(
@@ -825,7 +869,7 @@ private fun PipTransportRow(
                     state.shuffle -> PipAccent
                     else -> Color.White.copy(alpha = 0.78f)
                 },
-                modifier = Modifier.size(if (compact) 16.dp else 18.dp),
+                modifier = Modifier.size(if (compact) 16.dp else 22.dp),
             )
         }
         IconButton(
@@ -837,7 +881,7 @@ private fun PipTransportRow(
                 painterResource(Res.drawable.player_transport_previous),
                 contentDescription = "Previous",
                 tint = Color.White.copy(alpha = if (state.previous && !locked) 1f else 0.3f),
-                modifier = Modifier.size(if (compact) 20.dp else 23.dp),
+                modifier = Modifier.size(if (compact) 20.dp else 30.dp),
             )
         }
         IconButton(
@@ -849,7 +893,7 @@ private fun PipTransportRow(
                 .testTag("pip-play"),
         ) {
             if (state.loading || state.buffering) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
             } else {
                 Icon(
                     painterResource(
@@ -857,7 +901,7 @@ private fun PipTransportRow(
                     ),
                     contentDescription = if (state.playing) "Pause" else "Play",
                     tint = Color.White.copy(alpha = if (state.song != null && !locked) 1f else 0.35f),
-                    modifier = Modifier.size(if (compact) 24.dp else 28.dp),
+                    modifier = Modifier.size(if (compact) 24.dp else 36.dp),
                 )
             }
         }
@@ -870,7 +914,7 @@ private fun PipTransportRow(
                 painterResource(Res.drawable.player_transport_next),
                 contentDescription = "Next",
                 tint = Color.White.copy(alpha = if (state.next && !locked) 1f else 0.3f),
-                modifier = Modifier.size(if (compact) 20.dp else 23.dp),
+                modifier = Modifier.size(if (compact) 20.dp else 30.dp),
             )
         }
         IconButton(
@@ -886,7 +930,7 @@ private fun PipTransportRow(
                     repeatActive -> PipAccent
                     else -> Color.White.copy(alpha = 0.78f)
                 },
-                modifier = Modifier.size(if (compact) 16.dp else 18.dp),
+                modifier = Modifier.size(if (compact) 16.dp else 22.dp),
             )
         }
     }
@@ -1166,6 +1210,7 @@ private fun PipVolumePopover(
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xE61C1E26))
             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1210,6 +1255,7 @@ private fun PipOutputPopover(
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xE61C1E26))
             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1274,6 +1320,7 @@ private fun PipMoreMenuPopover(
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xEB1C1E26))
             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -1322,6 +1369,28 @@ private fun PipGlassCircleButton(
     isClose: Boolean = false,
     size: Dp = 30.dp,
 ) {
+    PipGlassCircleButton(
+        label = label,
+        painter = rememberVectorPainter(icon),
+        onClick = onClick,
+        selected = selected,
+        enabled = enabled,
+        isClose = isClose,
+        size = size,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PipGlassCircleButton(
+    label: String,
+    painter: Painter,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    isClose: Boolean = false,
+    size: Dp = 30.dp,
+) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     TooltipBox(
@@ -1333,29 +1402,42 @@ private fun PipGlassCircleButton(
         Box(
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape)
-                .background(
+                .then(
                     when {
-                        isClose && hovered -> PipAccent.copy(alpha = 0.92f)
-                        selected -> Color.White.copy(alpha = 0.92f)
-                        hovered -> Color.White.copy(alpha = 0.24f)
-                        else -> Color.Black.copy(alpha = 0.42f)
+                        selected -> Modifier
+                            .clip(CircleShape)
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    blendMode = BlendMode.SrcOut,
+                                )
+                            }
+                        isClose && hovered -> Modifier
+                            .clip(CircleShape)
+                            .background(PipAccent.copy(alpha = 0.92f))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        else -> Modifier
+                            .desktopApplePlayerLiquidGlass(CircleShape)
+                            .then(if (hovered) Modifier.background(Color.White.copy(alpha = 0.14f), CircleShape) else Modifier)
                     },
                 )
-                .border(1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.28f), CircleShape)
                 .hoverable(interaction, enabled = enabled)
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
                 .testTag("pip-action-$label"),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = icon,
+                painter = painter,
                 contentDescription = label,
-                tint = when {
-                    !enabled -> Color.White.copy(alpha = 0.30f)
-                    selected -> Color(0xFF14161A)
-                    else -> Color.White.copy(alpha = 0.95f)
-                },
+                tint = Color.White.copy(
+                    alpha = when {
+                        !enabled -> 0.30f
+                        selected || hovered -> 0.98f
+                        else -> 0.92f
+                    },
+                ),
                 modifier = Modifier.size(if (size <= 26.dp) 13.dp else 15.dp),
             )
         }
@@ -1366,9 +1448,8 @@ private fun PipGlassCircleButton(
 @Composable
 private fun PipPillIconButton(
     label: String,
-    icon: ImageVector,
+    painter: Painter,
     active: Boolean,
-    activeAccent: Boolean,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1383,12 +1464,19 @@ private fun PipPillIconButton(
             modifier = Modifier
                 .size(width = 29.dp, height = 25.dp)
                 .clip(CircleShape)
-                .background(
+                .then(
                     when {
-                        active && activeAccent -> PipAccent
-                        active -> Color.White.copy(alpha = 0.92f)
-                        hovered -> Color.White.copy(alpha = 0.22f)
-                        else -> Color.Transparent
+                        active -> Modifier
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    blendMode = BlendMode.SrcOut,
+                                )
+                            }
+                        hovered -> Modifier.background(Color.White.copy(alpha = 0.18f))
+                        else -> Modifier
                     },
                 )
                 .hoverable(interaction)
@@ -1397,9 +1485,9 @@ private fun PipPillIconButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = icon,
+                painter = painter,
                 contentDescription = label,
-                tint = if (active && !activeAccent) Color(0xFF14161A) else Color.White,
+                tint = Color.White.copy(alpha = if (active || hovered) 0.98f else 0.92f),
                 modifier = Modifier.size(15.dp),
             )
         }
@@ -1429,13 +1517,10 @@ private fun PipSoftActionCircle(
                 .size(28.dp)
                 .clip(CircleShape)
                 .background(
-                    when {
-                        active -> PipAccent
-                        hovered -> Color.White.copy(alpha = 0.28f)
-                        else -> Color.White.copy(alpha = 0.16f)
-                    },
+                    if (hovered) Color.White.copy(alpha = 0.26f)
+                    else Color.White.copy(alpha = 0.16f),
                 )
-                .border(0.8.dp, if (active) Color.White.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.22f), CircleShape)
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
                 .hoverable(interaction, enabled = enabled)
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
                 .testTag(testTag),
@@ -1444,7 +1529,7 @@ private fun PipSoftActionCircle(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
+                tint = Color.White.copy(alpha = if (enabled) (if (active) 1f else 0.90f) else 0.35f),
                 modifier = Modifier.size(14.dp),
             )
         }

@@ -62,13 +62,21 @@ internal fun desktopPipLyricSelection(lines: List<LyricLine>, adjustedPositionMs
 /** Prevent a composition between selection and the lookup effect from displaying the old song. */
 internal fun DesktopPipState.currentLyrics(): List<LyricLine>? = lyrics.takeIf { lyricsTrack == song?.videoId }
 
-internal fun DesktopPipState.qualityBadgeLabel(): String? {
+internal enum class DesktopPipQualityBadge { DOLBY_ATMOS, HI_RES_LOSSLESS, LOSSLESS }
+
+internal fun DesktopPipState.qualityBadge(): DesktopPipQualityBadge? {
     val format = streamFormat ?: return null
     return when {
-        format.isDolbyAtmos -> "Dolby Atmos"
-        format.isHiRes -> "Hi-Res Lossless"
-        format.isLossless -> "Lossless"
-        format.isHiQuality -> "High Quality"
-        else -> format.codecLabel
+        format.isDolbyAtmos -> DesktopPipQualityBadge.DOLBY_ATMOS
+        format.isHiRes -> DesktopPipQualityBadge.HI_RES_LOSSLESS
+        format.isLossless -> DesktopPipQualityBadge.LOSSLESS
+        else -> null
     }
+}
+
+internal fun DesktopPipState.qualityBadgeLabel(): String? = when (qualityBadge()) {
+    DesktopPipQualityBadge.DOLBY_ATMOS -> "Dolby Atmos"
+    DesktopPipQualityBadge.HI_RES_LOSSLESS -> "Hi-Res Lossless"
+    DesktopPipQualityBadge.LOSSLESS -> "Lossless"
+    null -> null
 }

@@ -63,4 +63,18 @@ class DesktopPipStateTest {
             assertEquals(DesktopPipBounds(-500,20,437,283), DesktopPipSettings.decodeBounds(prefs.get("bounds","")))
         } finally { DesktopPipSettings.update { before }; DesktopPipSettings.flush() }
     }
+    @Test fun `quality badge shows only lossless hi-res or dolby atmos and hides opus`() {
+        fun pipWith(format: DesktopStreamFormat?) = DesktopPipState(
+            song = Song("id", "Title", "Artist", null),
+            playing = true, loading = false, buffering = false, durationMs = 10000,
+            previous = false, next = false, controlsLocked = false,
+            lyricsTrack = null, lyrics = null, lyricsLoading = false, lyricsError = null,
+            streamFormat = format,
+        )
+        assertNull(pipWith(null).qualityBadgeLabel())
+        assertNull(pipWith(DesktopStreamFormat(codec = "opus", kbps = 128)).qualityBadgeLabel())
+        assertEquals("Lossless", pipWith(DesktopStreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100)).qualityBadgeLabel())
+        assertEquals("Hi-Res Lossless", pipWith(DesktopStreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 96_000)).qualityBadgeLabel())
+        assertEquals("Dolby Atmos", pipWith(DesktopStreamFormat(codec = "ec-3")).qualityBadgeLabel())
+    }
 }
