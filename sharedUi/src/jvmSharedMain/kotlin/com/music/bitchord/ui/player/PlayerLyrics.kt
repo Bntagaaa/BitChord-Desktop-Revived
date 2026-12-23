@@ -223,14 +223,14 @@ private const val UNSUNG_ALPHA_STRIP = 0.55f
  * — so a line of quick syllables has no glow at all and a carried note lights
  * up letter by letter, which is where the light was always meant to come from.
  */
-private const val GLOW_ALPHA = 0.78f
+private const val GLOW_ALPHA = 0.62f
 
 /**
  * How far the bloom spreads off a letter. Tight, because it is a letter's worth
  * of light now rather than a word's: a wide radius on something this small is
  * a smudge behind the text instead of a glow coming off it.
  */
-private val GLOW_RADIUS = 9.dp
+private val GLOW_RADIUS = 6.dp
 
 /**
  * Room reserved inside each copy of a line for the halo to spread into.
@@ -241,7 +241,7 @@ private val GLOW_RADIUS = 9.dp
  * out identically, and the list gives the width back by taking it off its own
  * padding and row spacing.
  */
-private val GLOW_ROOM = 13.dp
+private val GLOW_ROOM = 10.dp
 
 /** Applies group alpha while leaving [outset] available for draw overflow. */
 private fun Modifier.alphaLayerWithOutset(alpha: () -> Float, outset: Dp): Modifier = drawWithCache {
@@ -371,7 +371,7 @@ private val GAP_ROW_SPACING = 16.dp
  * only past that does the panel let go. The last entry stands for everything
  * further out, which is most of the list.
  */
-private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.72f, 0.62f, 0.58f, 0.54f)
+private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.65f, 0.50f, 0.38f, 0.28f)
 private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.3.dp, 2.0.dp, 2.8.dp, 3.4.dp)
 
 /**
@@ -436,8 +436,8 @@ private const val SCROLL_LEAD_MAX_MS = 620L
  * start together.
  */
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
-private val CASCADE_EASING = CubicBezierEasing(0.25f, 1.12f, 0.42f, 1f)
-private const val LYRIC_SETTLE_MS = 640
+private val CASCADE_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val LYRIC_SETTLE_MS = 560
 
 /**
  * How the rows fan out as the panel moves between lines.
@@ -453,8 +453,8 @@ private const val LYRIC_SETTLE_MS = 640
  * here the list has already moved underneath them, and the same delay reads as
  * the rows being dragged rather than following.
  */
-private const val STAGGER_STEPS = 5
-private const val STAGGER_FRACTION = 0.08f
+private const val STAGGER_STEPS = 3
+private const val STAGGER_FRACTION = 0.06f
 
 /** One handover: how far the panel is going, and how long it is taking. */
 private class ScrollRun(val id: Int, val delta: Float, val durationMs: Int) {
@@ -2274,12 +2274,11 @@ internal fun LyricsPanel(
                                 // Each dot owns its share of the break and
                                 // fills across it, so they light left to right.
                                 val lit = (through * GAP_DOTS - dot).coerceIn(0f, 1f)
-                                val pulse = kotlin.math.sin(lit * kotlin.math.PI.toFloat()) * 0.22f
                                 drawCircle(
                                     color = panelPalette.primary.copy(
                                         alpha = GAP_DOT_REST + (1f - GAP_DOT_REST) * lit,
                                     ),
-                                    radius = radius * (0.86f + 0.14f * lit + pulse),
+                                    radius = radius,
                                     center = Offset(radius + dot * stride, size.height / 2f),
                                 )
                             }
