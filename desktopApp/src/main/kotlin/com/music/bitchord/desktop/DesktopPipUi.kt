@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
@@ -24,8 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -53,6 +54,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.music.bitchord.data.model.CARD_ART_PX
+import com.music.bitchord.data.model.CanvasArtwork
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.desktop.backdrop.backdrops.layerBackdrop
@@ -64,6 +66,8 @@ import com.music.bitchord.ui.cursor.IconButton
 import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.cursor.handCursor
 import com.music.bitchord.ui.graphics.toImageBitmap
+import com.music.bitchord.ui.player.CanvasArtworkPlayer
+import com.music.bitchord.ui.player.CanvasContentMode
 import com.music.bitchord.ui.player.FullArtworkBlurBackdrop
 import com.music.bitchord.ui.player.playerGlassCircle
 import com.music.bitchord.ui.player.rememberAudioOutputGlyph
@@ -190,6 +194,7 @@ internal fun DesktopPipUi(
                                 url = state.song?.thumbnailUrl,
                                 art = art,
                                 song = state.song,
+                                playing = state.playing,
                                 reduceBlur = reduceBlur,
                                 reduceAnimation = reduceAnimation,
                             )
@@ -243,6 +248,7 @@ internal fun DesktopPipUi(
                         ) {
                             PipMetadataRow(
                                 state = state,
+                                reduceAnimation = reduceAnimation,
                                 onToggleLike = onToggleLike,
                                 onMore = { popover = if (popover == PipPopover.MORE) PipPopover.NONE else PipPopover.MORE },
                             )
@@ -606,7 +612,12 @@ private fun PipCompactCard(
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
-                PipGlassCircleButton("More options", DesktopIcons.Actions.More, onMore, size = 26.dp)
+                PipGlassCircleButton(
+                    label = "More options",
+                    painter = painterResource(Res.drawable.album_more),
+                    onClick = onMore,
+                    size = 26.dp,
+                )
                 PipGlassCircleButton("Close picture in picture", DesktopIcons.Actions.Close, onClose, size = 26.dp, isClose = true)
             }
 
@@ -629,10 +640,29 @@ private fun PipArtworkBackdrop(
     url: String?,
     art: ImageBitmap?,
     song: Song?,
+    playing: Boolean,
     reduceBlur: Boolean,
     reduceAnimation: Boolean,
 ) {
     val prepared = if (!reduceBlur) rememberFullArtworkBlurImage(url, CARD_ART_PX, prepare = art != null, bitmapOverride = art) else art
+    val animatedCanvasEnabled by DesktopPlayerSettings.animatedCanvas.collectAsState()
+    val motionCanvas by produceState<CanvasArtwork?>(
+        initialValue = if (animatedCanvasEnabled && !reduceAnimation && song != null && !song.isVideo) {
+            DesktopPlayerHost.cachedCanvas(song)
+        } else {
+            null
+        },
+        key1 = song?.videoId,
+        key2 = animatedCanvasEnabled,
+        key3 = reduceAnimation,
+    ) {
+        if (!animatedCanvasEnabled || reduceAnimation || song == null || song.isVideo) {
+            value = null
+            return@produceState
+        }
+        value = DesktopPlayerHost.cachedCanvas(song) ?: DesktopPlayerHost.canvasFor(song)
+    }
+
     PipBackgroundOnly(url, prepared, reduceBlur, reduceAnimation)
     if (art != null) {
         Image(
@@ -649,6 +679,15 @@ private fun PipArtworkBackdrop(
             onRendered = {},
             modifier = Modifier.fillMaxSize(),
             showFailure = false,
+        )
+    } else if (motionCanvas != null && song != null) {
+        CanvasArtworkPlayer(
+            canvas = motionCanvas!!,
+            isPlaying = playing,
+            contentMode = CanvasContentMode.CROP,
+            frameCapturePx = 0,
+            playbackIdentity = song.videoId,
+            modifier = Modifier.fillMaxSize(),
         )
     } else if (song != null) {
         DesktopAutoMixOverlay(
@@ -707,9 +746,20 @@ private fun PipBackgroundOnly(url: String?, prepared: ImageBitmap?, reduceBlur: 
 @Composable
 private fun PipMetadataRow(
     state: DesktopPipState,
+    reduceAnimation: Boolean,
     onToggleLike: () -> Unit,
     onMore: () -> Unit,
 ) {
+    val marqueeModifier = if (!reduceAnimation) {
+        Modifier.basicMarquee(
+            iterations = Int.MAX_VALUE,
+            initialDelayMillis = 1500,
+            repeatDelayMillis = 2500,
+            velocity = 30.dp,
+        )
+    } else {
+        Modifier
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -723,7 +773,7 @@ private fun PipMetadataRow(
                 lineHeight = 20.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("pip-title"),
+                modifier = Modifier.then(marqueeModifier).testTag("pip-title"),
             )
             Text(
                 text = pipSubtitle(state.song),
@@ -731,6 +781,7 @@ private fun PipMetadataRow(
                 fontSize = 12.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = marqueeModifier,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -744,7 +795,7 @@ private fun PipMetadataRow(
             )
             PipSoftActionCircle(
                 label = "More options",
-                icon = DesktopIcons.Actions.More,
+                painter = painterResource(Res.drawable.album_more),
                 active = false,
                 enabled = true,
                 onClick = onMore,
@@ -788,18 +839,34 @@ private fun PipProgressBar(
                     drag = null
                 },
                 thumb = {
-                    val thumbSize = if (compact) 10.dp else 13.dp
-                    Canvas(Modifier.size(thumbSize).shadow(2.dp, CircleShape)) {
-                        drawCircle(Color.White)
+                    val thumbSize = if (compact) 10.dp else 14.dp
+                    Canvas(Modifier.size(thumbSize)) {
+                        val radiusPx = size.minDimension / 2f
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.22f),
+                            radius = radiusPx,
+                            center = Offset(center.x, center.y + 1f),
+                        )
+                        drawCircle(Color.White, radius = radiusPx, center = center)
                     }
                 },
                 track = { slider ->
-                    Canvas(Modifier.fillMaxWidth().height(if (compact) 4.dp else 6.dp)) {
-                        val radius = CornerRadius(size.height / 2f)
-                        drawRoundRect(Color.White.copy(alpha = 0.20f), cornerRadius = radius)
+                    val thumbSize = if (compact) 10.dp else 14.dp
+                    val trackHeight = if (compact) 4.dp else 6.dp
+                    Canvas(Modifier.fillMaxWidth().height(thumbSize)) {
+                        val barH = trackHeight.toPx()
+                        val topY = (size.height - barH) / 2f
+                        val radius = CornerRadius(barH / 2f)
                         drawRoundRect(
-                            Color.White.copy(alpha = if (state.controlsLocked) 0.35f else 0.62f),
-                            size = Size(size.width * slider.value.coerceIn(0f, 1f), size.height),
+                            color = Color.White.copy(alpha = 0.20f),
+                            topLeft = Offset(0f, topY),
+                            size = Size(size.width, barH),
+                            cornerRadius = radius,
+                        )
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = if (state.controlsLocked) 0.35f else 0.62f),
+                            topLeft = Offset(0f, topY),
+                            size = Size(size.width * slider.value.coerceIn(0f, 1f), barH),
                             cornerRadius = radius,
                         )
                     }
@@ -973,11 +1040,14 @@ private fun PipLyricsDrawer(
                 }
             }
         } else if (lines != null) {
+            val visibleLines = remember(lines) { lines.filterNot { it.isGap } }
             val clock = rememberFloatingLyricsClock(state.song!!.videoId, position, state.playing && !state.buffering, visible = true)
-            val selection by remember(lines, clock) { derivedStateOf { desktopPipLyricSelection(lines, clock.longValue) } }
+            val activeIndex by remember(visibleLines, clock) {
+                derivedStateOf { visibleLines.indexOfLast { it.timeMs <= clock.longValue } }
+            }
             val listState = rememberLazyListState()
-            LaunchedEffect(selection.index) {
-                val target = (selection.index - 1).coerceAtLeast(0)
+            LaunchedEffect(activeIndex) {
+                val target = (activeIndex - 1).coerceAtLeast(0)
                 if (reduceAnimation) listState.scrollToItem(target)
                 else listState.animateScrollToItem(target)
             }
@@ -987,7 +1057,7 @@ private fun PipLyricsDrawer(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (selection.instrumental && selection.index < 0) {
+                if (activeIndex < 0) {
                     item(key = "intro") {
                         Text(
                             "Intro",
@@ -998,19 +1068,17 @@ private fun PipLyricsDrawer(
                         )
                     }
                 }
-                itemsIndexed(lines, key = { index, line -> "$index-${line.timeMs}" }) { index, line ->
-                    val isActive = index == selection.index && !selection.instrumental
-                    val isNear = kotlin.math.abs(index - selection.index) == 1
-                    val displayText = if (line.isGap) "Instrumental" else line.text
-                    val isActiveGap = index == selection.index && selection.instrumental
+                itemsIndexed(visibleLines, key = { index, line -> "$index-${line.timeMs}" }) { index, line ->
+                    val isActive = index == activeIndex
+                    val isNear = kotlin.math.abs(index - activeIndex) == 1
                     Text(
-                        text = if (isActiveGap) "Instrumental" else displayText,
+                        text = line.text,
                         fontSize = 16.sp,
                         lineHeight = 21.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White.copy(
                             alpha = when {
-                                isActive || isActiveGap -> 1f
+                                isActive -> 1f
                                 isNear -> 0.44f
                                 else -> 0.28f
                             },
@@ -1020,7 +1088,7 @@ private fun PipLyricsDrawer(
                             .clickable(enabled = !state.controlsLocked && line.timeMs >= 0L) {
                                 onSeek(line.timeMs)
                             }
-                            .let { mod -> if (isActive || isActiveGap) mod.testTag("pip-active-lyric") else mod },
+                            .let { mod -> if (isActive) mod.testTag("pip-active-lyric") else mod },
                     )
                 }
             }
@@ -1504,6 +1572,26 @@ private fun PipSoftActionCircle(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    PipSoftActionCircle(
+        label = label,
+        painter = rememberVectorPainter(icon),
+        active = active,
+        enabled = enabled,
+        onClick = onClick,
+        testTag = testTag,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PipSoftActionCircle(
+    label: String,
+    painter: Painter,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     TooltipBox(
@@ -1527,7 +1615,7 @@ private fun PipSoftActionCircle(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = icon,
+                painter = painter,
                 contentDescription = label,
                 tint = Color.White.copy(alpha = if (enabled) (if (active) 1f else 0.90f) else 0.35f),
                 modifier = Modifier.size(14.dp),
