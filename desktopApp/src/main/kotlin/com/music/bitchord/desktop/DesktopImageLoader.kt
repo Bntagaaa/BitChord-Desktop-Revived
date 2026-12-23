@@ -3,12 +3,50 @@ package com.music.bitchord.desktop
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.Uri
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
 import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.Options
 import com.music.bitchord.data.Http
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okio.Buffer
 import okio.Path.Companion.toOkioPath
+
+/**
+ * Serves covers cached by [DesktopOfflineArtwork] directly to Coil so the fullscreen
+ * player and other AsyncImage surfaces render downloaded artwork offline even when
+ * animated artwork is disabled.
+ */
+private class OfflineArtworkFetcher(
+    private val url: String,
+    private val options: Options,
+) : Fetcher {
+    override suspend fun fetch(): FetchResult? {
+        val bytes = withContext(Dispatchers.IO) { DesktopOfflineArtwork.read(url) } ?: return null
+        val buffer = Buffer().write(bytes)
+        return SourceFetchResult(
+            source = ImageSource(buffer, options.fileSystem),
+            mimeType = null,
+            dataSource = DataSource.DISK,
+        )
+    }
+
+    class Factory : Fetcher.Factory<Uri> {
+        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+            val raw = data.toString()
+            if (!raw.startsWith("http://") && !raw.startsWith("https://")) return null
+            if (!DesktopOfflineArtwork.has(raw)) return null
+            return OfflineArtworkFetcher(raw, options)
+        }
+    }
+}
 
 /**
  * Global Coil [ImageLoader] configuration for Desktop.
@@ -37,6 +75,7 @@ internal object DesktopImageLoader {
             .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(6))
             .decoderCoroutineContext(Dispatchers.Default.limitedParallelism(2))
             .components {
+                add(OfflineArtworkFetcher.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { Http.imageClient }))
             }
             .memoryCache {

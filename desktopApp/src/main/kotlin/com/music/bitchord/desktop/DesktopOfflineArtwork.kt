@@ -62,6 +62,15 @@ internal object DesktopOfflineArtwork {
         }
     }
 
+    /** Returns true when a non-empty cached cover for [url] is already present on disk. */
+    fun has(url: String?, cacheDir: Path = directory): Boolean {
+        val target = url?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("file:") } ?: return false
+        return runCatching {
+            val file = cacheDir.resolve(canonicalKey(target) + ".img")
+            Files.isRegularFile(file) && Files.size(file) > 0L
+        }.getOrDefault(false)
+    }
+
     /** Reads cached bytes for [url], or returns null when not yet cached on disk. */
     fun read(url: String?, cacheDir: Path = directory): ByteArray? {
         val target = url?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("file:") } ?: return null
@@ -119,6 +128,22 @@ internal object DesktopOfflineArtwork {
                 }
             }.getOrDefault(false)
         }
+    }
+
+    /**
+     * Takes the cached cover for [url] off the disk, answering whether there was one to take.
+     *
+     * The cache is keyed by URL rather than by song, so a cover some other listing still asks for
+     * is simply fetched again the next time it is looked at. That is why this is only ever called
+     * for a song whose file the listener agreed to delete: the artwork is the download's own, and
+     * it should not outlive the track it was saved for.
+     */
+    fun evict(url: String?, cacheDir: Path = directory): Boolean {
+        val trimmed = url?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("file:") } ?: return false
+        val target = cacheDir.resolve("${canonicalKey(trimmed)}.img")
+        return runCatching { Files.deleteIfExists(target) }
+            .onFailure { DesktopTrackLog.log("could not clear the cached cover for $url: ${it.message}") }
+            .getOrDefault(false)
     }
 
     /** Deduplicates [urls] by [canonicalKey] and prefetches each missing cover on [Dispatchers.IO]. */

@@ -32,6 +32,11 @@ internal class DesktopOverlays {
     var spotifyImport by mutableStateOf(false)
     var rename by mutableStateOf(false)
     var delete by mutableStateOf(false)
+    /**
+     * The downloaded collection being asked about before it is thrown away, or none. A record and not
+     * a flag, because the dialog has to say which playlist is on the block and what it holds.
+     */
+    var playlistDownloadRemoval by mutableStateOf<DesktopPlaylistDownload?>(null)
     var nowPlaying by mutableStateOf(false)
 
     /**

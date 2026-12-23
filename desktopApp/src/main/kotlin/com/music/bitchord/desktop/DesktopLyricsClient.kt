@@ -102,8 +102,12 @@ object DesktopLyricsClient {
         return result
     }
 
-    /** The words inside the file this track plays from, when it plays from one. */
+    /** The words inside the file this track plays from, or saved in `BitChord/lyrics`. */
     private fun embedded(song: Song): List<LyricLine>? {
+        val savedSidecar = DesktopDownloadAssets.readLyrics(song)
+        if (savedSidecar != null) {
+            return DesktopEmbeddedLyrics.linesOf(savedSidecar)?.withBackgroundVocals()
+        }
         val path = song.localPath?.let { runCatching { java.nio.file.Paths.get(it) }.getOrNull() }
             ?: song.localUri?.let { runCatching { java.nio.file.Paths.get(java.net.URI(it)) }.getOrNull() }
             ?: return null
