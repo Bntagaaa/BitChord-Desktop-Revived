@@ -40,6 +40,7 @@ internal class DesktopRangeStream(
     private val requestTimeoutMs: Long = 6_000,
     private val networkRead: ((Long) -> Unit)? = null,
     private val prefetchNext: Boolean = false,
+    private val replacementProvider: (String) -> StreamResolver.StreamReplacement? = StreamResolver::replacementFor,
 ) {
     init { require(windowBytes >= 1 && (cache == null || windowBytes <= DesktopAudioCache.MAX_SPAN)) }
     @Volatile var unsupportedRange: Boolean = false
@@ -50,6 +51,9 @@ internal class DesktopRangeStream(
         private set
     @Volatile private var closed = false
     @Volatile private var position = 0L
+    @Volatile private var activeUrl = url
+    @Volatile private var activeHeaders = headers
+    @Volatile private var swapped = false
     @Volatile private var window = ByteArray(0)
     @Volatile private var windowStart = -1L
     private var prefetchedStart = -1L
@@ -108,13 +112,14 @@ internal class DesktopRangeStream(
         DesktopPlaybackDiagnostics.cacheMiss.incrementAndGet()
         val end = start + windowBytes - 1
         if (cancelled() || Thread.currentThread().isInterrupted) return false
+        trySwapReplacement()
         val started = if (networkRead != null) System.nanoTime() else 0L
-        val response = try {
+        var response = try {
             consumePrefetchOrFetch(start, end)
         } finally {
             networkRead?.invoke(System.nanoTime() - started)
         } ?: return false
-        val status = response.statusCode
+        var status = response.statusCode
         if (status == 416) {
             val total = response.contentRange.orEmpty()
                 .removePrefix("bytes */").toLongOrNull()
@@ -123,8 +128,23 @@ internal class DesktopRangeStream(
                 return false
             }
         }
+        if (status in listOf(403, 404, 410)) {
+            StreamResolver.onPlaybackRefused(activeUrl, status)
+            if (trySwapReplacement()) {
+                val retryStarted = if (networkRead != null) System.nanoTime() else 0L
+                val retried = try {
+                    consumePrefetchOrFetch(start, end)
+                } finally {
+                    networkRead?.invoke(System.nanoTime() - retryStarted)
+                }
+                if (retried != null) {
+                    response = retried
+                    status = retried.statusCode
+                }
+            }
+        }
         if (status != 200 && status != 206) {
-            StreamResolver.onPlaybackRefused(url, status)
+            StreamResolver.onPlaybackRefused(activeUrl, status)
             failure = IOException("Audio range request returned HTTP $status")
             return false
         }
@@ -159,9 +179,23 @@ internal class DesktopRangeStream(
         return holds(at)
     }
 
+    private fun trySwapReplacement(): Boolean {
+        if (swapped) return false
+        val replacement = replacementProvider(activeUrl) ?: return false
+        if (replacement.url == activeUrl) return false
+        activeUrl = replacement.url
+        activeHeaders = replacement.headers
+        swapped = true
+        prefetchFuture?.cancel(true)
+        prefetchFuture = null
+        prefetchedStart = -1L
+        DesktopTrackLog.log("range stream swapped to pre-verified replacement URL")
+        return true
+    }
+
     private fun buildRangeRequest(start: Long, end: Long): Request {
-        val builder = Request.Builder().url(url)
-        headers.forEach { (name, value) -> runCatching { builder.header(name, value) } }
+        val builder = Request.Builder().url(activeUrl)
+        activeHeaders.forEach { (name, value) -> runCatching { builder.header(name, value) } }
         return builder.header("Range", "bytes=$start-$end")
             .header("Accept-Encoding", "identity")
             .get()
