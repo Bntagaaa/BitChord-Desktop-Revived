@@ -99,11 +99,7 @@ plugins {
 }
 
 val ortVersion = if (targetOs == "windows") "1.24.3" else "1.29.0"
-val ortArtifact = if (targetOs == "windows") {
-    "com.microsoft.onnxruntime:onnxruntime:$ortVersion"
-} else {
-    "com.microsoft.onnxruntime:onnxruntime_gpu:$ortVersion"
-}
+val ortArtifact = "com.microsoft.onnxruntime:onnxruntime:$ortVersion"
 val ortPlatform = if (targetOs == "windows") "win-x64" else "linux-x64"
 val ortDistribution by configurations.creating {
     isCanBeConsumed = false
