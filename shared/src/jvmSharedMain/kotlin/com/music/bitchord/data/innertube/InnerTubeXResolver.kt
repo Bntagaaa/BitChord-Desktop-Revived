@@ -105,9 +105,6 @@ object InnerTubeXResolver {
      */
     private fun ensureWarmedAsync() {
         if (prefs == null || warmed.get()) return
-        if (playerCacheConfigured.compareAndSet(false, true)) {
-            cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
-        }
         if (warmed.compareAndSet(false, true)) {
             warm(WARM_DELAY_MS)
         }
@@ -123,6 +120,9 @@ object InnerTubeXResolver {
         warmup?.cancel()
         warmup = scope.launch {
             delay(delayMs)
+            if (playerCacheConfigured.compareAndSet(false, true)) {
+                cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+            }
             val start = MonotonicClock.nowMs()
             runCatching {
                 innerTube.cookie = Innertube.cookie
