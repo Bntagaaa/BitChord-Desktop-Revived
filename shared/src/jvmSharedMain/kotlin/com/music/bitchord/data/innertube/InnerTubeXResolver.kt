@@ -40,6 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
 object InnerTubeXResolver {
 
     private const val TAG = "BitChord"
+    internal const val VISIONOS_CATALOG_PROFILE_ID = "VISIONOS_0_1"
 
     /** A stream InnerTubeX found, and the identity its media fetch has to wear. */
     class Extracted(
@@ -94,6 +95,21 @@ object InnerTubeXResolver {
         }
         if (warmed.compareAndSet(false, true)) {
             warm(0)
+        }
+    }
+
+    /**
+     * Starts background warm-up (player config, EJS cache, BotGuard WebView) off the
+     * play path so the first VISIONOS fast-path track isn't delayed, while subsequent
+     * fallbacks find a warm WebPO minter ready.
+     */
+    private fun ensureWarmedAsync() {
+        if (prefs == null || warmed.get()) return
+        if (playerCacheConfigured.compareAndSet(false, true)) {
+            cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+        }
+        if (warmed.compareAndSet(false, true)) {
+            warm(WARM_DELAY_MS)
         }
     }
 
@@ -236,6 +252,7 @@ object InnerTubeXResolver {
             VisionOsClient.resolveAudio(videoId, maxKbps, requireM4a, visitor, hl, gl)?.let { fast ->
                 if (minted.size >= MAX_REMEMBERED) minted.clear()
                 minted[fast.url] = fast
+                ensureWarmedAsync()
                 return fast
             }
         }
@@ -360,7 +377,14 @@ object InnerTubeXResolver {
 
     fun exclude(videoId: String, profileId: String) {
         TrackLog.w(TAG, "InnerTubeX: $profileId refused $videoId; skipping it for this track", about = videoId)
-        excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] = MonotonicClock.nowMs() + EXCLUDE_MS
+        val map = excluded.getOrPut(videoId) { ConcurrentHashMap() }
+        val until = MonotonicClock.nowMs() + EXCLUDE_MS
+        map[profileId] = until
+        if (profileId == VisionOsClient.PROFILE_ID) {
+            // InnerTubeX carries the same client under its own id; don't spend an attempt on it.
+            map[VISIONOS_CATALOG_PROFILE_ID] = until
+            VisionOsClient.clearCache(videoId)
+        }
     }
 
     fun onSessionChanged() {
@@ -372,7 +396,7 @@ object InnerTubeXResolver {
         if (prefs != null && warmed.get()) warm(0)
     }
 
-    private fun excludedFor(videoId: String): Set<String> {
+    internal fun excludedFor(videoId: String): Set<String> {
         val entries = excluded[videoId] ?: return emptySet()
         val now = MonotonicClock.nowMs()
         entries.entries.removeAll { it.value <= now }

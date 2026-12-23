@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -362,6 +363,7 @@ object StreamResolver {
     fun onSessionChanged() {
         InnerTubeXResolver.onSessionChanged()
         unplayable.clear()
+        replacements.clear()
     }
 
     private const val UNPLAYABLE_TTL_MS = 10 * 60 * 1000L
@@ -482,8 +484,14 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // VISIONOS is probed like every other client: its URLs can serve the first
-            // 1 MiB and then answer 403, which stalls playback about a minute in.
+            // Direct VISIONOS streams bypass the blocking 1 MiB pre-probe so playback opens
+            // immediately like the web player; in parallel, verify the 1 MiB boundary in the
+            // background and pre-resolve a same-rendition replacement if googlevideo refuses it.
+            if (found.clientName == VisionOsClient.CLIENT_NAME) {
+                TrackLog.d(TAG, "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)")
+                launchAsyncBoundaryProbe(videoId, found.url, found.profileId, maxKbps, requireM4a)
+                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+            }
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
                 TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
@@ -491,15 +499,70 @@ object StreamResolver {
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
             skip += found.profileId
-            // InnerTubeX carries the same client under its own id; don't spend an attempt on it.
             if (found.profileId == VisionOsClient.PROFILE_ID) {
-                skip += "VISIONOS_0_1"
-                // A fresh extraction takes about a second and often mints a good URL; the
-                // clients behind this one can spend the whole time budget finding nothing.
-                freshExtraction(videoId, maxKbps, requireM4a)?.let { return it }
+                skip += InnerTubeXResolver.VISIONOS_CATALOG_PROFILE_ID
             }
         }
         return null
+    }
+
+    /** Pre-verified replacement URL and headers for an in-flight stream that failed past 1 MiB. */
+    data class StreamReplacement(val url: String, val headers: Map<String, String>)
+
+    private val replacements = ConcurrentHashMap<String, StreamReplacement>()
+    private val probingUrls = ConcurrentHashMap.newKeySet<String>()
+
+    fun replacementFor(failedUrl: String): StreamReplacement? = replacements[failedUrl]
+
+    internal fun sameRendition(firstUrl: String, secondUrl: String): Boolean {
+        val first = firstUrl.toHttpUrlOrNull() ?: return false
+        val second = secondUrl.toHttpUrlOrNull() ?: return false
+        val firstItag = first.queryParameter("itag")?.takeIf { it.isNotBlank() } ?: return false
+        val secondItag = second.queryParameter("itag")?.takeIf { it.isNotBlank() } ?: return false
+        val firstClen = first.queryParameter("clen")?.takeIf { it.isNotBlank() } ?: return false
+        val secondClen = second.queryParameter("clen")?.takeIf { it.isNotBlank() } ?: return false
+        return firstItag == secondItag && firstClen == secondClen
+    }
+
+    private fun launchAsyncBoundaryProbe(
+        videoId: String,
+        url: String,
+        profileId: String,
+        maxKbps: Int,
+        requireM4a: Boolean,
+    ) {
+        if (!probingUrls.add(url)) return
+        resolverScope.launch(TrackLog.about(videoId)) {
+            try {
+                val verdict = timed("$videoId async $profileId boundary probe") { probe(url) }
+                if (verdict == Probe.OK) {
+                    TrackLog.d(TAG, "async boundary probe cleared $profileId for $videoId")
+                    return@launch
+                }
+                TrackLog.w(TAG, "async boundary probe rejected $profileId for $videoId: $verdict; pre-resolving fallback")
+                InnerTubeXResolver.onRefused(url)
+                recent.computeIfPresent(videoId) { _, existing -> if (existing.url == url) null else existing }
+                val preferredItag = url.toHttpUrlOrNull()?.queryParameter("itag")?.toIntOrNull()
+                val fallback = freshExtraction(videoId, maxKbps, requireM4a, preferredItag)
+                    ?: innerTubeXStream(videoId, maxKbps, requireM4a)
+                if (fallback != null) {
+                    remember(videoId, fallback.url)
+                    if (sameRendition(url, fallback.url)) {
+                        if (replacements.size >= MAX_REMEMBERED) replacements.clear()
+                        replacements[url] = StreamReplacement(fallback.url, mediaHeadersFor(fallback.url))
+                        TrackLog.d(TAG, "pre-resolved seamless replacement for $videoId (${fallback.kbps}kbps)")
+                    } else {
+                        TrackLog.d(TAG, "pre-resolved recovery URL for $videoId (${fallback.kbps}kbps, rendition differs)")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TrackLog.w(TAG, "async boundary probe failed for $videoId: ${e.message}")
+            } finally {
+                probingUrls.remove(url)
+            }
+        }
     }
 
     /**
@@ -508,11 +571,23 @@ object StreamResolver {
      * Each extraction starts a new visitor session, and googlevideo accepts some
      * and refuses others past the opening, so a refusal is worth another ask.
      */
-    private suspend fun freshExtraction(videoId: String, maxKbps: Int, requireM4a: Boolean): Stream? {
+    private suspend fun freshExtraction(
+        videoId: String,
+        maxKbps: Int,
+        requireM4a: Boolean,
+        preferredItag: Int? = null,
+    ): Stream? {
         repeat(FRESH_EXTRACTIONS) { attempt ->
             val found = try {
                 extractStream(videoId) { candidates ->
-                    underCeiling(if (requireM4a) candidates.filter { it.second.isM4a } else candidates, maxKbps)
+                    val filtered = if (requireM4a) candidates.filter { it.second.isM4a } else candidates
+                    if (preferredItag != null) {
+                        filtered.firstOrNull {
+                            it.second.content?.toHttpUrlOrNull()?.queryParameter("itag")?.toIntOrNull() == preferredItag
+                        }?.second ?: underCeiling(filtered, maxKbps)
+                    } else {
+                        underCeiling(filtered, maxKbps)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -520,6 +595,7 @@ object StreamResolver {
                 TrackLog.w(TAG, "fresh extraction cannot run for $videoId: $e")
                 return null
             } catch (e: Exception) {
+                if (permanentReason(e) != null) return null
                 TrackLog.w(TAG, "fresh extraction failed for $videoId: ${e.message}")
                 return null
             }
@@ -533,7 +609,7 @@ object StreamResolver {
         return null
     }
 
-    private const val FRESH_EXTRACTIONS = 5
+    private const val FRESH_EXTRACTIONS = 4
 
     /** The headers a media fetch for [url] must carry to match whoever minted it. */
     fun mediaHeadersFor(url: String): Map<String, String> =
@@ -902,7 +978,11 @@ object StreamResolver {
         repeat(EXTRACTION_ATTEMPTS) { attempt ->
             if (attempt > 0) delay(EXTRACTION_RETRY_MS * attempt)
             try {
-                return extractStream(videoId, select)
+                val candidate = extractStream(videoId, select)
+                val verdict = timed("$videoId NewPipe probe") { probe(candidate.url) }
+                if (verdict == Probe.OK) return candidate
+                TrackLog.w(TAG, "NewPipe attempt ${attempt + 1} of $EXTRACTION_ATTEMPTS unusable for $videoId: $verdict")
+                failure = IOException("NewPipe stream refused ($verdict)")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkageError) {
