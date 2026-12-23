@@ -322,14 +322,18 @@ import bitchord.desktopapp.generated.resources.sf_pro_display_heavy
 import bitchord.desktopapp.generated.resources.sf_pro_display_medium
 import bitchord.desktopapp.generated.resources.sf_pro_display_regular
 import bitchord.desktopapp.generated.resources.sf_pro_display_semibold
+import bitchord.desktopapp.generated.resources.sidebar_nav_albums
+import bitchord.desktopapp.generated.resources.sidebar_nav_artists
 import bitchord.desktopapp.generated.resources.sidebar_nav_downloads
 import bitchord.desktopapp.generated.resources.sidebar_nav_history
 import bitchord.desktopapp.generated.resources.sidebar_nav_home
 import bitchord.desktopapp.generated.resources.sidebar_nav_library
 import bitchord.desktopapp.generated.resources.sidebar_nav_local_music
+import bitchord.desktopapp.generated.resources.sidebar_nav_made_for_you
 import bitchord.desktopapp.generated.resources.sidebar_nav_new
 import bitchord.desktopapp.generated.resources.sidebar_nav_radio
 import bitchord.desktopapp.generated.resources.sidebar_nav_search
+import bitchord.desktopapp.generated.resources.sidebar_nav_songs
 import bitchord.desktopapp.generated.resources.sidebar_toggle
 import com.music.bitchord.sharedui.resources.Res as SharedUiRes
 import com.music.bitchord.sharedui.resources.spotify_logo
@@ -543,11 +547,15 @@ internal enum class DesktopDestination(val id: String, val label: String) {
     NEW("new", "New"),
     EXPLORE("explore", "Explore"),
     LIBRARY("library", "Library"),
+    LIBRARY_ARTISTS("library-artists", "Artists"),
+    LIBRARY_ALBUMS("library-albums", "Albums"),
+    LIBRARY_SONGS("library-songs", "Songs"),
+    LIBRARY_MADE_FOR_YOU("library-made-for-you", "Made for You"),
     PLAYLISTS("playlists", "All Playlists"),
     SPOTIFY("spotify", "Spotify"),
     SEARCH("search", "Search"),
     RADIO("radio", "Radio"),
-    HISTORY("history", "History"),
+    HISTORY("history", "Recently Played"),
     DOWNLOADS("downloads", "Downloads"),
     LOCAL_MUSIC("local-music", "Local Music"),
     SETTINGS("settings", "Settings"),
@@ -682,6 +690,10 @@ internal fun BitChordDesktopApp(
     val radioListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val libraryGridState = rememberLazyGridState()
+    val libraryArtistsGridState = rememberLazyGridState()
+    val libraryAlbumsGridState = rememberLazyGridState()
+    val librarySongsListState = rememberLazyListState()
+    val libraryMadeForYouGridState = rememberLazyGridState()
     val allPlaylistsGridState = rememberLazyGridState()
     val spotifyGridState = rememberLazyGridState()
     /** A Library shelf's "Show all", open as a grid in place of the page. */
@@ -977,7 +989,7 @@ internal fun BitChordDesktopApp(
     // The original BitChord Radio tab loads the signed-in listener's "Mixed for you"
     // feed. Do not reuse another profile's personal mixes after an account switch.
     LaunchedEffect(destination, youtubeSignedIn, activeAccountId, activeProfileId, sessionRevision, radioReloads) {
-        if (destination != DesktopDestination.RADIO) return@LaunchedEffect
+        if (destination != DesktopDestination.RADIO && destination != DesktopDestination.LIBRARY_MADE_FOR_YOU) return@LaunchedEffect
         if (!youtubeSignedIn) {
             radioLoadedIdentity = null
             radioState = UiState.Loading
@@ -3176,7 +3188,7 @@ internal fun BitChordDesktopApp(
         val alreadyOnSearch = destination == DesktopDestination.SEARCH && selectedMoodGenre == null &&
             openedArtist == null && openedCollection == null && openedBrowse == null && overlays.settingsPage == null
         if (page != DesktopDestination.SEARCH) releaseShortcutTextFocus()
-        if ((page == DesktopDestination.LIBRARY || page == DesktopDestination.PLAYLISTS) && libraryStale) {
+        if (page.isLibrarySectionDestination() && libraryStale) {
             libraryStale = false
             reloadLibrary()
         }
@@ -3912,7 +3924,7 @@ internal fun BitChordDesktopApp(
      * the Playlists shelf on Home and every other destination, not just after visiting Library.
      * Account switches, playlist-picker refreshes and explicit retries still reload it.
      */
-    LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, destination == DesktopDestination.LIBRARY || destination == DesktopDestination.PLAYLISTS, overlays.playlistDialog) {
+    LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, destination.isLibrarySectionDestination(), overlays.playlistDialog) {
         startup.awaitInteractive()
         restoreAccount.await()
         youtubeSignedIn = DesktopYouTubeAuth.isSignedIn
@@ -3927,7 +3939,7 @@ internal fun BitChordDesktopApp(
                 accountChanged = accountChanged,
                 hasLoadedLibrary = libraryState is UiState.Success,
                 playlistDialogOpen = overlays.playlistDialog,
-                libraryVisible = destination == DesktopDestination.LIBRARY || destination == DesktopDestination.PLAYLISTS,
+                libraryVisible = destination.isLibrarySectionDestination(),
             )
         ) {
             return@LaunchedEffect
@@ -6869,6 +6881,97 @@ internal fun BitChordDesktopApp(
                             animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
                         )
                         }
+                        destination == DesktopDestination.LIBRARY_ARTISTS -> {
+                            val artistItems = (libraryState as? UiState.Success)?.data?.shelves
+                                ?.firstOrNull { it.title == "Artists" }?.items.orEmpty()
+                            DesktopLibraryGridSectionPage(
+                                title = "Artists",
+                                signedIn = youtubeSignedIn,
+                                loading = libraryState is UiState.Loading,
+                                error = (libraryState as? UiState.Error)?.message,
+                                items = artistItems,
+                                emptyIcon = DesktopIcons.Settings.Account,
+                                emptyTitle = "Nothing here yet",
+                                emptyDescription = "Artists you follow or save will show up here.",
+                                gridState = libraryArtistsGridState,
+                                contentPadding = sharedPagePadding,
+                                onItemClick = ::openLibraryItem,
+                                onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
+                                onSignIn = { overlays.accounts = true },
+                                onRetry = ::reloadLibrary,
+                            )
+                        }
+                        destination == DesktopDestination.LIBRARY_ALBUMS -> {
+                            val albumItems = (libraryState as? UiState.Success)?.data?.shelves
+                                ?.firstOrNull { it.title == "Albums" }?.items.orEmpty()
+                            DesktopLibraryGridSectionPage(
+                                title = "Albums",
+                                signedIn = youtubeSignedIn,
+                                loading = libraryState is UiState.Loading,
+                                error = (libraryState as? UiState.Error)?.message,
+                                items = albumItems,
+                                emptyIcon = BitChordIcons.Library,
+                                emptyTitle = "Nothing here yet",
+                                emptyDescription = "Albums you save to your library will show up here.",
+                                gridState = libraryAlbumsGridState,
+                                contentPadding = sharedPagePadding,
+                                onItemClick = ::openLibraryItem,
+                                onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
+                                onSignIn = { overlays.accounts = true },
+                                onRetry = ::reloadLibrary,
+                            )
+                        }
+                        destination == DesktopDestination.LIBRARY_SONGS -> {
+                            val librarySongs = (libraryState as? UiState.Success)?.data
+                                ?.let { it.likedSongs + it.librarySongs }
+                                ?.distinctBy(Song::videoId)
+                                .orEmpty()
+                            DesktopLibrarySongsPage(
+                                signedIn = youtubeSignedIn,
+                                loading = libraryState is UiState.Loading,
+                                error = (libraryState as? UiState.Error)?.message,
+                                songs = librarySongs,
+                                likedIds = likedIds,
+                                downloadedIds = downloads.map(Song::videoId).toSet(),
+                                downloadInProgress = downloadInProgress,
+                                listState = librarySongsListState,
+                                contentPadding = contentPadding,
+                                onSongClick = { song ->
+                                    val index = librarySongs.indexOfFirst { it.videoId == song.videoId }.coerceAtLeast(0)
+                                    playSongs(
+                                        librarySongs,
+                                        startIndex = index,
+                                        source = DesktopQueueSource("Songs", PlaybackSourceType.BROWSE),
+                                    )
+                                },
+                                onToggleLike = ::toggleLike,
+                                onDownload = ::downloadSong,
+                                onAddToPlaylist = { playlistTarget = it },
+                                onSignIn = { overlays.accounts = true },
+                                onRetry = ::reloadLibrary,
+                                menu = { song -> songMenu(song) },
+                            )
+                        }
+                        destination == DesktopDestination.LIBRARY_MADE_FOR_YOU -> {
+                            val mixItems = (radioState as? UiState.Success)?.data?.map { it.item }.orEmpty()
+                            DesktopLibraryGridSectionPage(
+                                title = "Made for You",
+                                signedIn = youtubeSignedIn,
+                                loading = radioState is UiState.Loading,
+                                error = (radioState as? UiState.Error)?.message,
+                                items = mixItems,
+                                emptyIcon = DesktopIcons.Settings.Account,
+                                emptyTitle = "Nothing here yet",
+                                emptyDescription = "Personalized mixes made for you will show up here.",
+                                gridState = libraryMadeForYouGridState,
+                                contentPadding = sharedPagePadding,
+                                showSortMenu = false,
+                                onItemClick = ::openLibraryItem,
+                                onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
+                                onSignIn = { overlays.accounts = true },
+                                onRetry = { radioReloads++ },
+                            )
+                        }
                         destination == DesktopDestination.HISTORY -> DesktopHistoryPage(
                             // The account's history when there is one, and what
                             // this computer played when there is not.
@@ -7594,8 +7697,10 @@ private fun DesktopSidebar(
                 }
                 if (linuxImmersive.active) Spacer(Modifier.height(8.dp))
             }
+            var libraryExpanded by remember { mutableStateOf(true) }
             var playlistsExpanded by remember { mutableStateOf(true) }
             var spotifyPlaylistsExpanded by remember { mutableStateOf(true) }
+            val queued by DesktopDownloadQueue.active.collectAsState()
             DesktopSidebarItem(
                 DesktopPrimaryNavigationIcons.Home,
                 DesktopStrings["home", "Home"],
@@ -7636,73 +7741,140 @@ private fun DesktopSidebar(
             ) {
                 onDestinationSelected(DesktopDestination.RADIO)
             }
-            Spacer(Modifier.height(1.dp))
-            // Match the mobile tab bar glyphs; Library and Spotify remain independent destinations.
-            DesktopSidebarItem(
-                DesktopPrimaryNavigationIcons.Library,
-                "Library",
-                !settingsOpen && destination == DesktopDestination.LIBRARY,
-                collapsed = collapsed,
-                logo = Res.drawable.sidebar_nav_library,
-            ) {
-                onDestinationSelected(DesktopDestination.LIBRARY)
-            }
-            if (!collapsed) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Library",
-                    color = DesktopSecondary.copy(alpha = 0.62f),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                )
-            } else {
-                Spacer(Modifier.height(8.dp))
-            }
-            DesktopSidebarItem(
-                BitChordIcons.Clock,
-                "History",
-                !settingsOpen && destination == DesktopDestination.HISTORY,
-                collapsed = collapsed,
-                logo = Res.drawable.sidebar_nav_history,
-            ) {
-                onDestinationSelected(DesktopDestination.HISTORY)
-            }
-            Spacer(Modifier.height(1.dp))
-            val queued by DesktopDownloadQueue.active.collectAsState()
-            DesktopSidebarItem(
-                BitChordIcons.Download,
-                if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
-                !settingsOpen && destination == DesktopDestination.DOWNLOADS,
-                collapsed = collapsed,
-                logo = Res.drawable.sidebar_nav_downloads,
-            ) {
-                onDestinationSelected(DesktopDestination.DOWNLOADS)
-            }
-            Spacer(Modifier.height(1.dp))
-            DesktopSidebarItem(
-                BitChordIcons.Library,
-                "Local Music",
-                !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC,
-                collapsed = collapsed,
-                logo = Res.drawable.sidebar_nav_local_music,
-            ) {
-                onDestinationSelected(DesktopDestination.LOCAL_MUSIC)
-            }
             Spacer(Modifier.height(8.dp))
             val playlistNavState = rememberLazyListState()
             if (collapsed) {
-                DesktopSidebarItem(DesktopIcons.Actions.PlaylistPlay, "Browse playlists", false, collapsed = true) {
-                    onToggleCollapse()
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    DesktopSidebarItem(
+                        BitChordIcons.Clock,
+                        "Recently Played",
+                        !settingsOpen && destination == DesktopDestination.HISTORY,
+                        collapsed = true,
+                        logo = Res.drawable.sidebar_nav_history,
+                    ) { onDestinationSelected(DesktopDestination.HISTORY) }
+                    DesktopSidebarItem(
+                        DesktopIcons.Settings.Account,
+                        "Artists",
+                        !settingsOpen && destination == DesktopDestination.LIBRARY_ARTISTS,
+                        collapsed = true,
+                        logo = Res.drawable.sidebar_nav_artists,
+                    ) { onDestinationSelected(DesktopDestination.LIBRARY_ARTISTS) }
+                    DesktopSidebarItem(
+                        BitChordIcons.Library,
+                        "Albums",
+                        !settingsOpen && destination == DesktopDestination.LIBRARY_ALBUMS,
+                        collapsed = true,
+                        logo = Res.drawable.sidebar_nav_albums,
+                    ) { onDestinationSelected(DesktopDestination.LIBRARY_ALBUMS) }
+                    DesktopSidebarItem(
+                        BitChordIcons.MusicNote,
+                        "Songs",
+                        !settingsOpen && destination == DesktopDestination.LIBRARY_SONGS,
+                        collapsed = true,
+                        logo = Res.drawable.sidebar_nav_songs,
+                    ) { onDestinationSelected(DesktopDestination.LIBRARY_SONGS) }
+                    DesktopSidebarItem(
+                        DesktopIcons.Settings.Account,
+                        "Made for You",
+                        !settingsOpen && destination == DesktopDestination.LIBRARY_MADE_FOR_YOU,
+                        collapsed = true,
+                        logo = Res.drawable.sidebar_nav_made_for_you,
+                    ) { onDestinationSelected(DesktopDestination.LIBRARY_MADE_FOR_YOU) }
+                    DesktopSidebarItem(
+                        BitChordIcons.Download,
+                        if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
+                        !settingsOpen && destination == DesktopDestination.DOWNLOADS,
+                        collapsed = true,
+                        logo = Res.drawable.sidebar_nav_downloads,
+                    ) { onDestinationSelected(DesktopDestination.DOWNLOADS) }
+                    DesktopSidebarItem(
+                        BitChordIcons.Library,
+                        "Local Music",
+                        !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC,
+                        collapsed = true,
+                        logo = Res.drawable.sidebar_nav_local_music,
+                    ) { onDestinationSelected(DesktopDestination.LOCAL_MUSIC) }
+                    DesktopSidebarItem(DesktopIcons.Actions.PlaylistPlay, "Browse playlists", false, collapsed = true) {
+                        onToggleCollapse()
+                    }
                 }
-                Spacer(Modifier.weight(1f))
             } else LazyColumn(
                 state = playlistNavState,
                 modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(playlistNavState),
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {
+                item(key = "section:library") {
+                    DesktopSidebarSectionHeader(
+                        title = "Library",
+                        expanded = libraryExpanded,
+                        onClick = { libraryExpanded = !libraryExpanded },
+                        onReload = onReloadPlaylists,
+                        reloading = playlistsLoading,
+                    )
+                }
+                if (libraryExpanded) {
+                    item(key = "library:recent") {
+                        DesktopSidebarItem(
+                            BitChordIcons.Clock,
+                            "Recently Played",
+                            !settingsOpen && destination == DesktopDestination.HISTORY,
+                            logo = Res.drawable.sidebar_nav_history,
+                        ) { onDestinationSelected(DesktopDestination.HISTORY) }
+                    }
+                    item(key = "library:artists") {
+                        DesktopSidebarItem(
+                            DesktopIcons.Settings.Account,
+                            "Artists",
+                            !settingsOpen && destination == DesktopDestination.LIBRARY_ARTISTS,
+                            logo = Res.drawable.sidebar_nav_artists,
+                        ) { onDestinationSelected(DesktopDestination.LIBRARY_ARTISTS) }
+                    }
+                    item(key = "library:albums") {
+                        DesktopSidebarItem(
+                            BitChordIcons.Library,
+                            "Albums",
+                            !settingsOpen && destination == DesktopDestination.LIBRARY_ALBUMS,
+                            logo = Res.drawable.sidebar_nav_albums,
+                        ) { onDestinationSelected(DesktopDestination.LIBRARY_ALBUMS) }
+                    }
+                    item(key = "library:songs") {
+                        DesktopSidebarItem(
+                            BitChordIcons.MusicNote,
+                            "Songs",
+                            !settingsOpen && destination == DesktopDestination.LIBRARY_SONGS,
+                            logo = Res.drawable.sidebar_nav_songs,
+                        ) { onDestinationSelected(DesktopDestination.LIBRARY_SONGS) }
+                    }
+                    item(key = "library:made-for-you") {
+                        DesktopSidebarItem(
+                            DesktopIcons.Settings.Account,
+                            "Made for You",
+                            !settingsOpen && destination == DesktopDestination.LIBRARY_MADE_FOR_YOU,
+                            logo = Res.drawable.sidebar_nav_made_for_you,
+                        ) { onDestinationSelected(DesktopDestination.LIBRARY_MADE_FOR_YOU) }
+                    }
+                    item(key = "library:downloads") {
+                        DesktopSidebarItem(
+                            BitChordIcons.Download,
+                            if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
+                            !settingsOpen && destination == DesktopDestination.DOWNLOADS,
+                            logo = Res.drawable.sidebar_nav_downloads,
+                        ) { onDestinationSelected(DesktopDestination.DOWNLOADS) }
+                    }
+                    item(key = "library:local-music") {
+                        DesktopSidebarItem(
+                            BitChordIcons.Library,
+                            "Local Music",
+                            !settingsOpen && destination == DesktopDestination.LOCAL_MUSIC,
+                            logo = Res.drawable.sidebar_nav_local_music,
+                        ) { onDestinationSelected(DesktopDestination.LOCAL_MUSIC) }
+                    }
+                }
                 item(key = "section:playlists") {
+                    Spacer(Modifier.height(8.dp))
                     DesktopSidebarSectionHeader(
                         title = "Playlists",
                         expanded = playlistsExpanded,
@@ -8226,7 +8398,16 @@ private fun DesktopFloatingNavigation(
     } else {
         when (destination) {
             DesktopDestination.EXPLORE -> DesktopDestination.SEARCH // Support restored legacy routes.
-            DesktopDestination.PLAYLISTS, DesktopDestination.SPOTIFY -> DesktopDestination.LIBRARY
+            DesktopDestination.LIBRARY_ARTISTS,
+            DesktopDestination.LIBRARY_ALBUMS,
+            DesktopDestination.LIBRARY_SONGS,
+            DesktopDestination.LIBRARY_MADE_FOR_YOU,
+            DesktopDestination.HISTORY,
+            DesktopDestination.DOWNLOADS,
+            DesktopDestination.LOCAL_MUSIC,
+            DesktopDestination.PLAYLISTS,
+            DesktopDestination.SPOTIFY,
+            -> DesktopDestination.LIBRARY
             else -> tabs.firstOrNull { it.first == destination }?.first
         }
     }
@@ -10013,7 +10194,7 @@ private fun DesktopHistoryPage(
     DesktopPageScaffold(contentPadding) {
         Column(Modifier.fillMaxSize()) {
             if (linuxHeaderActive) {
-                DesktopImmersivePageHeader(title = "History")
+                DesktopImmersivePageHeader(title = "Recently Played")
             }
             LazyColumn(
                 state = historyListState,
@@ -10029,7 +10210,7 @@ private fun DesktopHistoryPage(
                 if (!linuxHeaderActive) {
                     item(key = "history-heading") {
                         Text(
-                            "History",
+                            "Recently Played",
                             style = MaterialTheme.typography.headlineLarge,
                             color = DesktopForeground,
                             modifier = Modifier.padding(top = LocalDesktopPageTitleTopPadding.current, bottom = 12.dp),
@@ -12734,7 +12915,7 @@ internal fun DesktopShelfCard(
 }
 
 @Composable
-private fun DesktopSongRow(
+internal fun DesktopSongRow(
     song: Song,
     liked: Boolean,
     onClick: (Song) -> Unit,
@@ -12846,7 +13027,7 @@ private fun DesktopSongRow(
 
 /** A page's box, inset from the shell's chrome. */
 @Composable
-private fun DesktopPageScaffold(contentPadding: PaddingValues, content: @Composable () -> Unit) {
+internal fun DesktopPageScaffold(contentPadding: PaddingValues, content: @Composable () -> Unit) {
     val direction = LocalLayoutDirection.current
     Box(
         Modifier.fillMaxSize().padding(
@@ -12865,7 +13046,7 @@ private fun DesktopPageScaffold(contentPadding: PaddingValues, content: @Composa
 
 /** A scrollable's own padding, plus room to clear whatever floats over the page. */
 @Composable
-private fun pagePadding(
+internal fun pagePadding(
     start: Dp = 0.dp,
     top: Dp = 0.dp,
     end: Dp = 0.dp,
@@ -12926,7 +13107,7 @@ private fun DesktopErrorPage(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun DesktopEmptyPage(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, message: String, onAction: (() -> Unit)? = null, actionLabel: String? = null) {
+internal fun DesktopEmptyPage(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, message: String, onAction: (() -> Unit)? = null, actionLabel: String? = null) {
     Column(Modifier.fillMaxWidth().padding(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, tint = DesktopAccent, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
