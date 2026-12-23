@@ -21,6 +21,11 @@ internal object DesktopWindowsCaptionAppearance {
         }.getOrNull()
     }
 
+    /** Preloads `dwmapi` off the UI thread so window attachment never stalls the EDT. */
+    fun preload() {
+        dwm
+    }
+
     private var attachedWindow: Window? = null
     private var handle: Pointer? = null
 

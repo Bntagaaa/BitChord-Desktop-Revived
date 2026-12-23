@@ -381,8 +381,11 @@ private fun desktopMain(
                 }
             }
         }
+        var wasVisible by remember(composeWindow) { mutableStateOf(visible) }
         LaunchedEffect(composeWindow, visible) {
-            if (DesktopPlatform.isWindows && visible) {
+            val becameVisible = !wasVisible && visible
+            wasVisible = visible
+            if (DesktopPlatform.isWindows && becameVisible) {
                 delay(150)
                 DesktopWindowsTaskbarControls.resync(composeWindow)
             }
@@ -419,6 +422,13 @@ private fun desktopMain(
                 // AWT dimensions use logical screen coordinates; its peer applies monitor DPI.
                 // Leave the opening size to rememberWindowState, including native frame insets.
                 composeWindow.minimumSize = Dimension(DesktopMainWindowGeometry.MIN_WIDTH, DesktopMainWindowGeometry.MIN_HEIGHT)
+                // Unpack and load native Windows DLLs off the EDT to avoid blocking the Win32 message loop.
+                withContext(Dispatchers.IO) {
+                    DesktopWindowsCaptionAppearance.preload()
+                    DesktopWindowsNativeCaption.preload()
+                    DesktopWindowsTaskbarControls.preload()
+                    DesktopWindowsNativeAudio.preload()
+                }
                 // Styling may need the HWND created a frame after composition. Never gate the
                 // integrated caption or taskbar controls on optional DWM attribute styling.
                 repeat(40) {

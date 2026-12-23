@@ -57,6 +57,9 @@ internal object DesktopWindowsNativeAudio {
 
     fun isAvailable(): Boolean = available
 
+    /** Preloads `bitchord_audio.dll` off the UI thread so window attachment never stalls the EDT. */
+    fun preload(): Boolean = available
+
     fun attachWindow(window: Window): Boolean {
         if (!available || !window.isDisplayable) return false
         val ptr = runCatching { Native.getWindowPointer(window) }.getOrNull()

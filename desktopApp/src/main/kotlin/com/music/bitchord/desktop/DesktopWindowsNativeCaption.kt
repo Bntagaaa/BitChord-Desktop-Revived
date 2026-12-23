@@ -240,6 +240,9 @@ internal object DesktopWindowsNativeCaption {
             .isSuccess
     }
 
+    /** Preloads `bitchord_window.dll` off the UI thread so window attachment never stalls the EDT. */
+    fun preload(): Boolean = ensureLoaded()
+
     private var attachedWindow: Window? = null
     private var micaWindow: Window? = null
     private var hwndPtr: Long = 0L

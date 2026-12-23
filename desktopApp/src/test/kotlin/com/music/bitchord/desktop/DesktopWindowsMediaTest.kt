@@ -44,4 +44,14 @@ class DesktopWindowsMediaTest {
         DesktopWindowsMedia.onButton(-1)
         assertEquals(emptyList(), pressed)
     }
+
+    @Test
+    fun publishBeforeStartAndRestartAreSafe() {
+        DesktopWindowsMedia.publish(DesktopPlaybackState(isPlaying = true))
+        install()
+        DesktopWindowsMedia.stop()
+        install()
+        DesktopWindowsMedia.onButton(0)
+        assertEquals(listOf("play"), pressed)
+    }
 }

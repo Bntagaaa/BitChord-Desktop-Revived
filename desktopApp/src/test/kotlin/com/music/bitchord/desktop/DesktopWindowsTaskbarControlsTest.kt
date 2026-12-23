@@ -49,5 +49,16 @@ class DesktopWindowsTaskbarControlsTest {
             canPlayPause = true,
             canNext = true,
         )
+        DesktopWindowsTaskbarControls.publish(
+            isPlaying = true,
+            canPrevious = true,
+            canPlayPause = true,
+            canNext = true,
+        )
+    }
+
+    @Test
+    fun preloadIsSafeWithoutWindowsBridge() {
+        DesktopWindowsTaskbarControls.preload()
     }
 }
