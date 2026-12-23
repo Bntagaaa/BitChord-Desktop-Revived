@@ -462,7 +462,7 @@ private fun PipTopBar(
                 Row(
                     modifier = Modifier
                         .desktopApplePlayerLiquidGlass(CircleShape)
-                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                        .padding(horizontal = 3.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -1462,7 +1462,7 @@ private fun PipPillIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 29.dp, height = 25.dp)
+                .size(28.dp)
                 .clip(CircleShape)
                 .then(
                     when {
@@ -1488,7 +1488,7 @@ private fun PipPillIconButton(
                 painter = painter,
                 contentDescription = label,
                 tint = Color.White.copy(alpha = if (active || hovered) 0.98f else 0.92f),
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
     }

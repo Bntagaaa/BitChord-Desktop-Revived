@@ -2317,8 +2317,11 @@ internal fun BitChordDesktopApp(
                 persistence.saveString("playback_speed", playbackSpeed.toString())
             },
             onVolumeChanged = { value ->
-                volume = value.toFloat().coerceIn(0.0f, 1.0f)
-                persistence.saveString("volume", volume.toString())
+                val clamped = value.toFloat().coerceIn(0.0f, 1.0f)
+                volume = clamped
+                DesktopPlayerHost.volumeLevel.value = clamped
+                playbackEngine.setVolume(clamped)
+                persistence.saveString("volume", clamped.toString())
             },
             onPartyAutoplay = {
                 autoplayJob?.cancel()

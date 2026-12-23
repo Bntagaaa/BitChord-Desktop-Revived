@@ -359,11 +359,11 @@ internal class DesktopPlaybackService(
     }
 
     fun volume(value: Double) = transport {
+        val volume = value.toFloat().coerceIn(0f, 1f)
+        DesktopPlayerHost.volumeLevel.value = volume
         val cb = activeUi
-        if (cb != null) cb.onVolumeChanged(value)
+        if (cb != null) cb.onVolumeChanged(volume.toDouble())
         else {
-            val volume = value.toFloat().coerceIn(0f, 1f)
-            DesktopPlayerHost.volumeLevel.value = volume
             persistence.saveString("volume", volume.toString())
             engine.setVolume(volume)
         }
