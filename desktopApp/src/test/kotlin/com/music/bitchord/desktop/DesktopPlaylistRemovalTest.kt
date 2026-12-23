@@ -208,18 +208,11 @@ class DesktopPlaylistRemovalTest {
     }
 
     @Test
-    fun `download assets detect missing lyrics and animated art and clean up sidecars`() {
+    fun `download assets track and list lyrics and animated art sidecars`() {
         val base = Files.createDirectories(scratch.resolve("assets"))
         val target = song("s1", onDisk = false)
-        val missingBefore = DesktopDownloadAssets.missingFor(
-            target,
-            requireLyrics = true,
-            requireAnimatedArt = true,
-            baseDir = base,
-        )
-        assertTrue(missingBefore.lyrics)
-        assertTrue(missingBefore.animatedArt)
-        assertTrue(missingBefore.anyMissing)
+        assertFalse(DesktopDownloadAssets.hasLyrics(target, base))
+        assertFalse(DesktopDownloadAssets.hasAnimatedArt(target, base))
 
         val lrc = DesktopDownloadAssets.lyricsFile(target, base)
         val art = DesktopDownloadAssets.animatedArtFile(target, base)
@@ -228,14 +221,8 @@ class DesktopPlaylistRemovalTest {
         Files.writeString(lrc, DesktopDownloadAssets.formatLrc(listOf(LyricLine(1250L, "Hello"))))
         Files.write(art, ByteArray(16))
 
-        val missingAfter = DesktopDownloadAssets.missingFor(
-            target,
-            requireLyrics = true,
-            requireAnimatedArt = true,
-            baseDir = base,
-        )
-        assertFalse(missingAfter.lyrics)
-        assertFalse(missingAfter.animatedArt)
+        assertTrue(DesktopDownloadAssets.hasLyrics(target, base))
+        assertTrue(DesktopDownloadAssets.hasAnimatedArt(target, base))
         assertEquals(listOf(lrc, art), DesktopDownloadAssets.sideFilesOf(target, base))
     }
 

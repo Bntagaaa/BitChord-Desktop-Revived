@@ -874,8 +874,6 @@ internal fun BitChordDesktopApp(
     var downloadAnimatedSongArt by remember {
         mutableStateOf(persistence.boolean(DesktopDownloadAssets.KEY_DOWNLOAD_ANIMATED_ART, false))
     }
-    var songsRequiringUpdate by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var updatingDownloadAssets by remember { mutableStateOf(false) }
     var trayIconEnabled by remember { mutableStateOf(persistence.boolean("tray_icon", false)) }
     var closeToTray by remember { mutableStateOf(persistence.boolean("close_to_tray", false)) }
     // The three the FFmpeg engine unlocked: none of them could exist while JavaFX owned the decode,
@@ -3647,48 +3645,6 @@ internal fun BitChordDesktopApp(
     // The mark on a downloaded row, for the shared pages.
     LaunchedEffect(downloads) {
         DesktopAppUiHost.downloaded.value = downloads.mapTo(HashSet(), Song::videoId)
-    }
-
-    // Re-check downloaded songs whenever the library or download asset settings change.
-    LaunchedEffect(downloads, downloadLyricsWithSongs, downloadAnimatedSongArt) {
-        if (downloads.isEmpty()) {
-            songsRequiringUpdate = emptyList()
-            return@LaunchedEffect
-        }
-        val snapshot = downloads
-        val needLyrics = downloadLyricsWithSongs
-        val needAnimated = downloadAnimatedSongArt
-        val missing = withContext(Dispatchers.IO) {
-            snapshot.filter { song ->
-                DesktopDownloadAssets.missingFor(song, needLyrics, needAnimated).anyMissing
-            }
-        }
-        songsRequiringUpdate = missing
-    }
-
-    fun updateMissingDownloadAssets() {
-        val targets = songsRequiringUpdate
-        if (targets.isEmpty() || updatingDownloadAssets) return
-        updatingDownloadAssets = true
-        val needLyrics = downloadLyricsWithSongs
-        val needAnimated = downloadAnimatedSongArt
-        scope.launch {
-            try {
-                val stillMissing = withContext(Dispatchers.IO) {
-                    targets.filter { song ->
-                        DesktopDownloadAssets.syncAssets(song, needLyrics, needAnimated).anyMissing
-                    }
-                }
-                songsRequiringUpdate = stillMissing
-                val fixedCount = (targets.size - stillMissing.size).coerceAtLeast(0)
-                DesktopTrackLog.log(
-                    "download asset update: updated $fixedCount of ${targets.size} songs" +
-                        if (stillMissing.isNotEmpty()) " (${stillMissing.size} still missing)" else "",
-                )
-            } finally {
-                updatingDownloadAssets = false
-            }
-        }
     }
 
     // What reached disk goes into the library's own record, which is what the Downloads page and
@@ -6983,22 +6939,6 @@ internal fun BitChordDesktopApp(
                                 contentPadding = contentPadding,
                                 menu = { song -> songMenu(song) },
                             )
-                            if (songsRequiringUpdate.isNotEmpty()) {
-                                val count = songsRequiringUpdate.size
-                                val label = if (updatingDownloadAssets) {
-                                    "Updating $count ${if (count == 1) "song" else "songs"}…"
-                                } else {
-                                    "$count ${if (count == 1) "song requires" else "songs require"} update"
-                                }
-                                DesktopActionButton(
-                                    label,
-                                    DesktopIcons.Actions.Refresh,
-                                    onClick = ::updateMissingDownloadAssets,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(start = 28.dp, bottom = 28.dp + contentPadding.calculateBottomPadding()),
-                                )
-                            }
                             // Only while there is a queue to look at.
                             if (downloadInProgress.isNotEmpty()) {
                                 DesktopActionButton(

@@ -84,25 +84,6 @@ internal object DesktopDownloadAssets {
         return found
     }
 
-    /** Which companion assets are missing for [song] under the current download settings. */
-    fun missingFor(
-        song: Song,
-        requireLyrics: Boolean,
-        requireAnimatedArt: Boolean,
-        baseDir: Path = DesktopDownloadManager.downloadDirectory(),
-    ): MissingDownloadAssets {
-        val missingArtwork = !song.thumbnailUrl.isNullOrBlank() &&
-            !song.thumbnailUrl!!.startsWith("file:") &&
-            !DesktopOfflineArtwork.has(song.thumbnailUrl)
-        val missingLyrics = requireLyrics && !hasLyrics(song, baseDir)
-        val missingAnimated = requireAnimatedArt && !hasAnimatedArt(song, baseDir)
-        return MissingDownloadAssets(
-            artwork = missingArtwork,
-            lyrics = missingLyrics,
-            animatedArt = missingAnimated,
-        )
-    }
-
     /** Fetches and saves synced lyrics for [song] to `BitChord/lyrics/<name>.lrc`. */
     suspend fun downloadLyrics(
         song: Song,
@@ -178,29 +159,6 @@ internal object DesktopDownloadAssets {
         false
     }
 
-    /**
-     * Downloads whichever assets are currently missing for [song].
-     * Static artwork is always ensured even when animated song art is disabled.
-     */
-    suspend fun syncAssets(
-        song: Song,
-        requireLyrics: Boolean,
-        requireAnimatedArt: Boolean,
-        baseDir: Path = DesktopDownloadManager.downloadDirectory(),
-    ): MissingDownloadAssets {
-        val missing = missingFor(song, requireLyrics, requireAnimatedArt, baseDir)
-        if (missing.artwork) {
-            DesktopOfflineArtwork.prefetch(song.thumbnailUrl)
-        }
-        if (missing.lyrics) {
-            downloadLyrics(song, baseDir)
-        }
-        if (missing.animatedArt) {
-            downloadAnimatedArt(song, baseDir)
-        }
-        return missingFor(song, requireLyrics, requireAnimatedArt, baseDir)
-    }
-
     internal fun formatLrc(lines: List<LyricLine>): String = lines.joinToString("\n") { line ->
         val totalMs = line.timeMs.coerceAtLeast(0L)
         val minutes = totalMs / 60_000L
@@ -227,19 +185,4 @@ internal object DesktopDownloadAssets {
     }.onFailure {
         DesktopTrackLog.log("could not save download asset '${destination.fileName}': ${it.message}")
     }.getOrDefault(false)
-}
-
-/** Which companion assets a downloaded song is still missing. */
-internal data class MissingDownloadAssets(
-    val artwork: Boolean,
-    val lyrics: Boolean,
-    val animatedArt: Boolean,
-) {
-    val anyMissing: Boolean get() = artwork || lyrics || animatedArt
-
-    fun summary(): String = buildList {
-        if (artwork) add("artwork")
-        if (lyrics) add("lyrics")
-        if (animatedArt) add("animated art")
-    }.joinToString(", ")
 }
