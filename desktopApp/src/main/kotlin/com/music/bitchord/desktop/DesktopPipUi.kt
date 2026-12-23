@@ -467,7 +467,7 @@ private fun PipTopBar(
                 // Liquid Glass Pill (Lyrics, Queue, Output/Connect, Volume)
                 Row(
                     modifier = Modifier
-                        .desktopApplePlayerLiquidGlass(CircleShape)
+                        .desktopPipLiquidGlass(CircleShape)
                         .padding(horizontal = 3.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -960,7 +960,7 @@ private fun PipTransportRow(
                 .handCursor(state.song != null && !locked)
                 .testTag("pip-play"),
         ) {
-            if (state.loading || state.buffering) {
+            if (state.loading || (state.playing && state.buffering)) {
                 CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
             } else {
                 Icon(
@@ -1460,8 +1460,11 @@ private fun PipGlassCircleButton(
     isClose: Boolean = false,
     size: Dp = 30.dp,
 ) {
+    val isDark = DesktopTheme.isDark
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val knockoutColor = if (isDark) Color.White.copy(alpha = 0.92f) else Color(0xFF14161A).copy(alpha = 0.88f)
+    val iconBaseColor = if (isDark) Color.White else Color(0xFF14161A)
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } },
@@ -1479,7 +1482,7 @@ private fun PipGlassCircleButton(
                             .drawWithContent {
                                 drawContent()
                                 drawCircle(
-                                    color = Color.White.copy(alpha = 0.92f),
+                                    color = knockoutColor,
                                     blendMode = BlendMode.SrcOut,
                                 )
                             }
@@ -1488,8 +1491,13 @@ private fun PipGlassCircleButton(
                             .background(PipAccent.copy(alpha = 0.92f))
                             .border(0.5.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                         else -> Modifier
-                            .desktopApplePlayerLiquidGlass(CircleShape)
-                            .then(if (hovered) Modifier.background(Color.White.copy(alpha = 0.14f), CircleShape) else Modifier)
+                            .desktopPipLiquidGlass(CircleShape)
+                            .then(
+                                if (hovered) Modifier.background(
+                                    if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
+                                    CircleShape,
+                                ) else Modifier,
+                            )
                     },
                 )
                 .hoverable(interaction, enabled = enabled)
@@ -1500,13 +1508,12 @@ private fun PipGlassCircleButton(
             Icon(
                 painter = painter,
                 contentDescription = label,
-                tint = Color.White.copy(
-                    alpha = when {
-                        !enabled -> 0.30f
-                        selected || hovered -> 0.98f
-                        else -> 0.92f
-                    },
-                ),
+                tint = when {
+                    !enabled -> iconBaseColor.copy(alpha = 0.30f)
+                    isClose && hovered -> Color.White
+                    selected || hovered -> iconBaseColor.copy(alpha = 0.98f)
+                    else -> iconBaseColor.copy(alpha = 0.92f)
+                },
                 modifier = Modifier.size(if (size <= 26.dp) 13.dp else 15.dp),
             )
         }
@@ -1521,8 +1528,11 @@ private fun PipPillIconButton(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    val isDark = DesktopTheme.isDark
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val knockoutColor = if (isDark) Color.White.copy(alpha = 0.92f) else Color(0xFF14161A).copy(alpha = 0.88f)
+    val iconBaseColor = if (isDark) Color.White else Color(0xFF14161A)
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } },
@@ -1540,11 +1550,13 @@ private fun PipPillIconButton(
                             .drawWithContent {
                                 drawContent()
                                 drawCircle(
-                                    color = Color.White.copy(alpha = 0.92f),
+                                    color = knockoutColor,
                                     blendMode = BlendMode.SrcOut,
                                 )
                             }
-                        hovered -> Modifier.background(Color.White.copy(alpha = 0.18f))
+                        hovered -> Modifier.background(
+                            if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
+                        )
                         else -> Modifier
                     },
                 )
@@ -1556,7 +1568,7 @@ private fun PipPillIconButton(
             Icon(
                 painter = painter,
                 contentDescription = label,
-                tint = Color.White.copy(alpha = if (active || hovered) 0.98f else 0.92f),
+                tint = iconBaseColor.copy(alpha = if (active || hovered) 0.98f else 0.92f),
                 modifier = Modifier.size(16.dp),
             )
         }
