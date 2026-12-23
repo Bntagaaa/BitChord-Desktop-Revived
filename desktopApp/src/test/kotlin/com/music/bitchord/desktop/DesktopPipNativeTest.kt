@@ -73,7 +73,7 @@ class DesktopPipNativeTest {
             model.value = model.value.copy(song = songs[(index + by).coerceIn(songs.indices)])
         }
         try {
-            DesktopPipSettings.update { it.copy(lyrics = true, bounds = DesktopPipBounds(80, 80, 500, 340)) }
+            DesktopPipSettings.update { it.copy(compact = false, lyrics = true, bounds = DesktopPipBounds(80, 80, 340, 340)) }
             application(exitProcessOnExit = false) {
                 DesktopPipHostWindow(host, x11WindowScale = null)
                 Window(onCloseRequest = {}, visible = mainVisible.value, title = "PiP track test owner") {
@@ -181,7 +181,7 @@ class DesktopPipNativeTest {
             }
         }
         try {
-            DesktopPipSettings.update { it.copy(lyrics = false, bounds = DesktopPipBounds(80, 80, 500, 340)) }
+            DesktopPipSettings.update { it.copy(compact = false, lyrics = false, bounds = DesktopPipBounds(80, 80, 340, 340)) }
             controller.show()
             application(exitProcessOnExit = false) {
                 Window(onCloseRequest = {}, visible = false, title = "PiP scale test owner") {}
@@ -197,12 +197,12 @@ class DesktopPipNativeTest {
                         for (factor in listOf(1f, 1.25f, 1.5f, 1.75f, 2f, 1f)) {
                             scale.value = factor
                             val transform = native.graphicsConfiguration.defaultTransform
-                            val clientWidth = ceil(320 * factor / transform.scaleX).toInt()
-                            val clientHeight = ceil(180 * factor / transform.scaleY).toInt()
+                            val clientWidth = ceil(300 * factor / transform.scaleX).toInt()
+                            val clientHeight = ceil(300 * factor / transform.scaleY).toInt()
                             val insets = native.insets
                             val expectedMinimum = Dimension(
-                                maxOf(340, clientWidth + insets.left + insets.right),
-                                maxOf(210, clientHeight + insets.top + insets.bottom),
+                                maxOf(300, clientWidth + insets.left + insets.right),
+                                maxOf(300, clientHeight + insets.top + insets.bottom),
                             )
                             await("minimum at $factor") { native.minimumSize == expectedMinimum }
                             native.size = Dimension(1, 1) // AWT must clamp an undersized resize.
@@ -217,7 +217,7 @@ class DesktopPipNativeTest {
                                     native.contentPane.width == actualClientWidth && native.contentPane.height == actualClientHeight &&
                                     actualClientWidth >= clientWidth && actualClientHeight >= clientHeight &&
                                     node("pip-action-Close picture in picture")?.boundsInRoot?.let {
-                                        kotlin.math.abs(it.width - 28f * factor) < 1.1f
+                                        kotlin.math.abs(it.width - 30f * factor) < 1.1f
                                     } == true &&
                                     node("pip-root")?.boundsInRoot?.let {
                                         kotlin.math.abs(it.width - actualClientWidth * transform.scaleX) < 1.1 &&
@@ -281,7 +281,7 @@ class DesktopPipNativeTest {
         fun peers()=java.awt.Window.getWindows().filterIsInstance<java.awt.Frame>()
             .filter { it.title == "BitChord · Picture in picture" && it.isDisplayable }
         try {
-            DesktopPipSettings.update { it.copy(bounds=DesktopPipBounds(80,80,500,340),pinned=true) }
+            DesktopPipSettings.update { it.copy(compact = false, bounds = DesktopPipBounds(80, 80, 340, 340), pinned = true) }
             controller.show()
             application(exitProcessOnExit=false) {
                 Window(onCloseRequest={},visible=false,title="PiP test owner") {}
@@ -299,9 +299,9 @@ class DesktopPipNativeTest {
                         if(java.awt.Toolkit.getDefaultToolkit().isAlwaysOnTopSupported) assertTrue(native.isAlwaysOnTop)
                         DesktopPipSettings.update { it.copy(pinned=false) }
                         await("pin disabled") { !native.isAlwaysOnTop }
-                        for ((w,h) in listOf(360 to 230,437 to 283,820 to 450,360 to 640)) {
+                        for ((w,h) in listOf(340 to 340, 380 to 380, 420 to 420, 340 to 658)) {
                             native.setBounds(90,90,w,h);delay(400)
-                            assertTrue(native.width>=340 && native.height>=210)
+                            assertTrue(native.width>=300 && native.height>=300)
                             val file=File("build/reports/pip-rebuild/native-${w}x${h}.png");file.parentFile.mkdirs()
                             ImageIO.write(Robot().createScreenCapture(native.bounds),"png",file)
                         }

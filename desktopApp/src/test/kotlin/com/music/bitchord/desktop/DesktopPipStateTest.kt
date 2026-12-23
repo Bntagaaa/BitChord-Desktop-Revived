@@ -14,7 +14,7 @@ class DesktopPipStateTest {
         assertTrue(right.contains(restored.x, restored.y))
         assertTrue(right.contains(restored.x + restored.width - 1, restored.y + restored.height - 1))
         val invalid = DesktopPipGeometry.restore(DesktopPipBounds(Int.MAX_VALUE, Int.MIN_VALUE, -4, 900000), listOf(right))
-        assertEquals(500, invalid.width); assertEquals(900, invalid.height)
+        assertEquals(DesktopPipGeometry.DEFAULT_WIDTH, invalid.width); assertEquals(900, invalid.height)
         assertTrue(right.contains(invalid.x, invalid.y))
     }
     @Test fun `arbitrary intermediate layout dimensions stay bounded and vary continuously`() {
@@ -62,5 +62,19 @@ class DesktopPipStateTest {
             assertFalse(prefs.getBoolean("lyrics",true))
             assertEquals(DesktopPipBounds(-500,20,437,283), DesktopPipSettings.decodeBounds(prefs.get("bounds","")))
         } finally { DesktopPipSettings.update { before }; DesktopPipSettings.flush() }
+    }
+    @Test fun `quality badge shows only lossless hi-res or dolby atmos and hides opus`() {
+        fun pipWith(format: DesktopStreamFormat?) = DesktopPipState(
+            song = Song("id", "Title", "Artist", null),
+            playing = true, loading = false, buffering = false, durationMs = 10000,
+            previous = false, next = false, controlsLocked = false,
+            lyricsTrack = null, lyrics = null, lyricsLoading = false, lyricsError = null,
+            streamFormat = format,
+        )
+        assertNull(pipWith(null).qualityBadgeLabel())
+        assertNull(pipWith(DesktopStreamFormat(codec = "opus", kbps = 128)).qualityBadgeLabel())
+        assertEquals("Lossless", pipWith(DesktopStreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100)).qualityBadgeLabel())
+        assertEquals("Hi-Res Lossless", pipWith(DesktopStreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 96_000)).qualityBadgeLabel())
+        assertEquals("Dolby Atmos", pipWith(DesktopStreamFormat(codec = "ec-3")).qualityBadgeLabel())
     }
 }

@@ -308,3 +308,66 @@ internal fun Modifier.desktopApplePlayerLiquidGlass(
         )
         .border(0.5.dp, edgeColor, shape)
 }
+
+/**
+ * Theme-aware Liquid Glass surface for PiP controls: dark smoky glass in Dark mode
+ * and bright frosted glass in Light mode, falling back cleanly when Liquid Glass is off.
+ */
+@Composable
+internal fun Modifier.desktopPipLiquidGlass(
+    shape: Shape,
+): Modifier {
+    val isDark = DesktopTheme.isDark
+    val allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.APP_CHROME)
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val backdrop = LocalDesktopBackdrop.current
+    if (!allowBlur || !liquidGlassEnabled || backdrop == null || !isRuntimeShaderSupported()) {
+        return if (isDark) {
+            val fillBrush = Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = 0.08f),
+                1.0f to Color.White.copy(alpha = 0.02f),
+            )
+            this
+                .clip(shape)
+                .background(Color(0xFF121419).copy(alpha = 0.62f), shape)
+                .background(fillBrush, shape)
+                .border(0.8.dp, Color.White.copy(alpha = 0.16f), shape)
+        } else {
+            this
+                .clip(shape)
+                .background(Color(0xFFF5F5F7).copy(alpha = 0.72f), shape)
+                .border(0.8.dp, Color.White.copy(alpha = 0.52f), shape)
+        }
+    }
+
+    val edgeColor = Color.White.copy(alpha = if (isDark) 0.14f else 0.42f)
+    return this
+        .desktopLiquidGlass(
+            shape = shape,
+            area = DesktopBlurArea.APP_CHROME,
+            blurRadiusDp = 10f,
+            surfaceOpacity = if (isDark) 0.48f else 0.52f,
+            lensMaxDp = 44f,
+            useLens = true,
+            chromaticAberration = true,
+            fallbackColor = if (isDark) Color(0xFF14161B) else Color(0xFFF4F4F6),
+            frostedFallbackAlpha = if (isDark) 0.62f else 0.72f,
+            frostedBlurRadiusDp = 30f,
+            backdropScrim = if (isDark) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f),
+            highlight = {
+                Highlight(
+                    width = 0.5.dp,
+                    blurRadius = 0.5.dp,
+                    alpha = if (isDark) 0.24f else 0.48f,
+                    style = HighlightStyle.Default(color = Color.White, angle = 45f, falloff = 2.5f),
+                )
+            },
+            shadow = {
+                Shadow.Default.copy(
+                    radius = 12.dp,
+                    color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.14f),
+                )
+            },
+        )
+        .border(0.5.dp, edgeColor, shape)
+}

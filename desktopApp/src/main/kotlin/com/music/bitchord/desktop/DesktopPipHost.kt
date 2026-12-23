@@ -11,6 +11,15 @@ internal class DesktopPipSession(
     val onPrevious: () -> Unit,
     val onNext: () -> Unit,
     val onSeek: (Long) -> Unit,
+    val onToggleShuffle: () -> Unit = {},
+    val onCycleRepeat: () -> Unit = {},
+    val onToggleAutoplay: () -> Unit = {},
+    val onToggleAutomix: () -> Unit = {},
+    val onVolumeChange: (Float) -> Unit = {},
+    val onToggleLike: () -> Unit = {},
+    val onJumpToQueue: (Int) -> Unit = {},
+    val onRemoveFromQueue: (Int) -> Unit = {},
+    val onClearUpcoming: () -> Unit = {},
 )
 
 internal class DesktopPipHost(val controller: DesktopPipController = DesktopPipController()) {
@@ -25,6 +34,24 @@ internal fun DesktopPipHostWindow(host: DesktopPipHost, x11WindowScale: Float?) 
     if (!open) return
     // Engine position samples do not belong in the window presentation.
     val presentation by remember(session) { derivedStateOf { session.presentation() } }
-    DesktopPipWindow(host.controller, presentation, session.position,
-        session.onPlayPause, session.onPrevious, session.onNext, session.onSeek, x11WindowScale)
+    val liveVolume by DesktopPlayerHost.volumeLevel.collectAsState()
+    DesktopPipWindow(
+        controller = host.controller,
+        presentation = presentation.copy(volume = liveVolume),
+        position = session.position,
+        onPlayPause = session.onPlayPause,
+        onPrevious = session.onPrevious,
+        onNext = session.onNext,
+        onSeek = session.onSeek,
+        x11WindowScale = x11WindowScale,
+        onToggleShuffle = session.onToggleShuffle,
+        onCycleRepeat = session.onCycleRepeat,
+        onToggleAutoplay = session.onToggleAutoplay,
+        onToggleAutomix = session.onToggleAutomix,
+        onVolumeChange = session.onVolumeChange,
+        onToggleLike = session.onToggleLike,
+        onJumpToQueue = session.onJumpToQueue,
+        onRemoveFromQueue = session.onRemoveFromQueue,
+        onClearUpcoming = session.onClearUpcoming,
+    )
 }

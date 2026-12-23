@@ -782,6 +782,9 @@ internal fun BitChordDesktopApp(
             restored.playlistDownloads
         }
     }
+    LaunchedEffect(likedIds) {
+        playbackService.likedIds.value = likedIds
+    }
     LaunchedEffect(localLibrary) {
         startup.awaitInteractive()
         playbackService.awaitRestored()
@@ -1357,6 +1360,7 @@ internal fun BitChordDesktopApp(
     fun rate(song: Song, status: LikeStatus) {
         if (deferUntilLibraryRestored { rate(song, status) }) return
         likedIds = if (status == LikeStatus.LIKE) likedIds + song.videoId else likedIds - song.videoId
+        playbackService.likedIds.value = likedIds
         dislikedIds = if (status == LikeStatus.DISLIKE) {
             dislikedIds + song.videoId
         } else {
@@ -2313,8 +2317,11 @@ internal fun BitChordDesktopApp(
                 persistence.saveString("playback_speed", playbackSpeed.toString())
             },
             onVolumeChanged = { value ->
-                volume = value.toFloat().coerceIn(0.0f, 1.0f)
-                persistence.saveString("volume", volume.toString())
+                val clamped = value.toFloat().coerceIn(0.0f, 1.0f)
+                volume = clamped
+                DesktopPlayerHost.volumeLevel.value = clamped
+                playbackEngine.setVolume(clamped)
+                persistence.saveString("volume", clamped.toString())
             },
             onPartyAutoplay = {
                 autoplayJob?.cancel()
@@ -2377,6 +2384,28 @@ internal fun BitChordDesktopApp(
             },
             onSwapRemoteVersion = { track, isVideo ->
                 remoteVersionSwapHolder[0]?.invoke(track, isVideo)
+            },
+            onToggleLike = ::toggleLike,
+            onJumpToQueueIndex = ::playQueueIndex,
+            onRemoveFromQueue = { at ->
+                if (!DesktopListenTogether.state.value.controlsLocked) {
+                    val edited = liveQueue.removeAt(at)
+                    if (edited !== liveQueue) {
+                        liveQueue = edited
+                        saveQueue()
+                        partySyncHolder[0]?.onLocalIntent()
+                    }
+                }
+            },
+            onClearUpcoming = {
+                if (!DesktopListenTogether.state.value.controlsLocked) {
+                    val edited = liveQueue.copy(songs = liveQueue.songs.take((liveQueue.index + 1).coerceAtLeast(0)))
+                    if (edited.songs.size != liveQueue.songs.size) {
+                        liveQueue = edited
+                        saveQueue()
+                        partySyncHolder[0]?.onLocalIntent()
+                    }
+                }
             },
         )
         playbackService.attach(callbacks)
