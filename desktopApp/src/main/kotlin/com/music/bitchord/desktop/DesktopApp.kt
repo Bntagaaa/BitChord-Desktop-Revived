@@ -7003,9 +7003,6 @@ internal fun BitChordDesktopApp(
                                 loading = libraryState is UiState.Loading,
                                 error = (libraryState as? UiState.Error)?.message,
                                 songs = librarySongs,
-                                likedIds = likedIds,
-                                downloadedIds = downloads.map(Song::videoId).toSet(),
-                                downloadInProgress = downloadInProgress,
                                 listState = librarySongsListState,
                                 contentPadding = contentPadding,
                                 onSongClick = { song ->
@@ -7016,12 +7013,9 @@ internal fun BitChordDesktopApp(
                                         source = DesktopQueueSource("Songs", PlaybackSourceType.BROWSE),
                                     )
                                 },
-                                onToggleLike = ::toggleLike,
-                                onDownload = ::downloadSong,
-                                onAddToPlaylist = { playlistTarget = it },
                                 onSignIn = { overlays.accounts = true },
                                 onRetry = ::reloadLibrary,
-                                menu = { song -> songMenu(song) },
+                                menu = { song, tint -> songMenu(song, tint) },
                             )
                         }
                         destination == DesktopDestination.LIBRARY_MADE_FOR_YOU -> {
@@ -7049,12 +7043,8 @@ internal fun BitChordDesktopApp(
                             // this computer played when there is not.
                             history = remoteHistory.ifEmpty { history },
                             onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["history", "History"], PlaybackSourceType.HISTORY)) },
-                            onDownload = ::downloadSong,
-                            onAddToPlaylist = { playlistTarget = it },
-                            downloadedIds = downloads.map(Song::videoId).toSet(),
-                            downloadInProgress = downloadInProgress,
                             contentPadding = contentPadding,
-                            menu = { song -> songMenu(song) },
+                            menu = { song, tint -> songMenu(song, tint) },
                         )
                         destination == DesktopDestination.DOWNLOADS -> Box(Modifier.fillMaxSize()) {
                             DesktopDownloadsPage(
@@ -7069,7 +7059,7 @@ internal fun BitChordDesktopApp(
                                 onRemovePlaylist = { record -> overlays.playlistDownloadRemoval = record },
                                 onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["downloads", "Downloads"], PlaybackSourceType.BROWSE)) },
                                 contentPadding = contentPadding,
-                                menu = { song -> songMenu(song) },
+                                menu = { song, tint -> songMenu(song, tint) },
                             )
                             // Only while there is a queue to look at.
                             if (downloadInProgress.isNotEmpty()) {
@@ -7091,7 +7081,7 @@ internal fun BitChordDesktopApp(
                             loading = localMusicLoading,
                             onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["local_music", "Local Music"], PlaybackSourceType.BROWSE)) },
                             contentPadding = contentPadding,
-                            menu = { song -> songMenu(song) },
+                            menu = { song, tint -> songMenu(song, tint) },
                         )
                     }
                 }
@@ -10253,12 +10243,8 @@ private const val NAV_HISTORY_LIMIT = 50
 private fun DesktopHistoryPage(
     history: List<Song>,
     onSongClick: (Song) -> Unit,
-    onDownload: (Song) -> Unit,
-    onAddToPlaylist: (Song) -> Unit,
-    downloadedIds: Set<String>,
-    downloadInProgress: Set<String>,
     contentPadding: PaddingValues,
-    menu: (@Composable (Song) -> Unit)? = null,
+    menu: (@Composable (Song, Color) -> Unit)? = null,
 ) {
     val historyListState = rememberLazyListState()
     val linuxImmersive = LocalDesktopLinuxImmersive.current
@@ -10277,7 +10263,6 @@ private fun DesktopHistoryPage(
                     end = DesktopPageGutter,
                     bottom = 32.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (!linuxHeaderActive) {
                     item(key = "history-heading") {
@@ -10290,18 +10275,17 @@ private fun DesktopHistoryPage(
                     }
                 }
                 if (history.isEmpty()) item { DesktopEmptyPage(BitChordIcons.Clock, "Nothing played yet", "Songs you play will show up here.") }
-                else items(history, key = Song::videoId) {
-                    DesktopSongRow(
-                        song = it,
-                        liked = false,
-                        onClick = onSongClick,
-                        onToggleLike = null,
-                        onDownload = onDownload,
-                        onAddToPlaylist = onAddToPlaylist,
-                        downloaded = it.videoId in downloadedIds,
-                        downloadInProgress = it.videoId in downloadInProgress,
-                        menu = menu,
-                    )
+                else {
+                    item(key = "history-track-header") { DesktopPlaylistTrackHeader() }
+                    itemsIndexed(history, key = { _, song -> song.videoId }) { position, song ->
+                        DesktopCompactCollectionTrackRow(
+                            song = song,
+                            trackNumber = null,
+                            onPlay = { onSongClick(song) },
+                            showDivider = position < history.lastIndex,
+                            menu = { tint -> menu?.invoke(song, tint) },
+                        )
+                    }
                 }
             }
         }
@@ -10321,7 +10305,7 @@ internal fun DesktopDownloadsPage(
     onUpdatePlaylist: (DesktopPlaylistDownload) -> Unit,
     onRemovePlaylist: (DesktopPlaylistDownload) -> Unit,
     contentPadding: PaddingValues,
-    menu: (@Composable (Song) -> Unit)? = null,
+    menu: (@Composable (Song, Color) -> Unit)? = null,
 ) {
     DesktopLocalMusicPage(
         persistence = persistence,
@@ -10618,7 +10602,7 @@ private fun DesktopLocalMusicPage(
     emptyTitle: String = "No local music",
     emptyDescription: String = "Put audio files in your Music folder and reopen this page.",
     persistenceKey: String = "local",
-    menu: (@Composable (Song) -> Unit)? = null,
+    menu: (@Composable (Song, Color) -> Unit)? = null,
     /** A Playlists tab between Songs and Artists — the Downloads page's downloaded collections. */
     playlistsTab: (@Composable (DesktopLibraryView) -> Unit)? = null,
     /** Copy for the songs list's own empty state, for a page that has a playlists tab to show instead. */
@@ -10842,7 +10826,7 @@ private fun DesktopLibrarySongContent(
     songs: List<Song>,
     view: DesktopLibraryView,
     onSongClick: (Song) -> Unit,
-    menu: (@Composable (Song) -> Unit)? = null,
+    menu: (@Composable (Song, Color) -> Unit)? = null,
     emptyTitle: String = "No matching music",
     emptyDescription: String = "Try a different search.",
 ) {
@@ -10884,16 +10868,15 @@ private fun DesktopLibrarySongContent(
             state = listState,
             modifier = Modifier.fillMaxSize().desktopTopScrollFade(listState),
             contentPadding = pagePadding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            items(songs, key = Song::videoId) { song ->
-                DesktopSongRow(
-                    song,
-                    liked = false,
-                    onClick = onSongClick,
-                    onToggleLike = null,
-                    downloaded = song.localPath != null,
-                    menu = menu,
+            item(key = "library-song-track-header") { DesktopPlaylistTrackHeader() }
+            itemsIndexed(songs, key = { _, song -> song.videoId }) { position, song ->
+                DesktopCompactCollectionTrackRow(
+                    song = song,
+                    trackNumber = null,
+                    onPlay = { onSongClick(song) },
+                    showDivider = position < songs.lastIndex,
+                    menu = { tint -> menu?.invoke(song, tint) },
                 )
             }
         }
@@ -12238,7 +12221,7 @@ private fun DesktopCompactCollectionTrackColumns(
 }
 
 @Composable
-private fun DesktopPlaylistTrackHeader() {
+internal fun DesktopPlaylistTrackHeader() {
     DesktopCompactCollectionTrackColumns(
         artist = DesktopStrings["artist", "Artist"].replaceFirstChar { it.titlecase() },
         album = DesktopStrings["album", "Album"].replaceFirstChar { it.titlecase() },
@@ -12255,7 +12238,7 @@ private fun DesktopPlaylistTrackHeader() {
 }
 
 @Composable
-private fun DesktopCompactCollectionTrackRow(
+internal fun DesktopCompactCollectionTrackRow(
     song: Song,
     trackNumber: Int?,
     onPlay: () -> Unit,
@@ -12317,7 +12300,7 @@ private fun DesktopCompactCollectionTrackRow(
             }
         },
         timeContent = {
-            if (!highlight) {
+            if (!highlight || menu == null) {
                 Text(
                     song.durationText ?: "—",
                     color = rowSecondary,
@@ -12325,7 +12308,7 @@ private fun DesktopCompactCollectionTrackRow(
                     maxLines = 1,
                 )
             }
-            menu(if (highlight) rowForeground else Color.Transparent)
+            menu?.invoke(if (highlight) rowForeground else Color.Transparent)
         },
     )
     if (showDivider) {
@@ -12983,117 +12966,6 @@ internal fun DesktopShelfCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-internal fun DesktopSongRow(
-    song: Song,
-    liked: Boolean,
-    onClick: (Song) -> Unit,
-    onToggleLike: ((Song) -> Unit)?,
-    onDownload: ((Song) -> Unit)? = null,
-    onAddToPlaylist: ((Song) -> Unit)? = null,
-    downloaded: Boolean = false,
-    downloadInProgress: Boolean = false,
-    number: Int? = null,
-    /** The row's own "…", when the page has a menu to give it. */
-    menu: (@Composable (Song) -> Unit)? = null,
-) {
-    val rowHoverInteraction = remember { MutableInteractionSource() }
-    val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
-    val rowFill by animateColorAsState(
-        targetValue = if (rowHovered) {
-            DesktopForeground.copy(alpha = 0.09f)
-        } else {
-            if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill
-        },
-        animationSpec = tween(durationMillis = if (LocalReduceTrackMotion.current) 0 else 110),
-        label = "desktop-song-row-hover",
-    )
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .hoverable(rowHoverInteraction)
-            .clip(RoundedCornerShape(10.dp))
-            .background(rowFill)
-            .desktopNoHoverClickable { onClick(song) }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (number != null) {
-            Text(
-                "$number",
-                Modifier.width(28.dp),
-                color = DesktopSecondary,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Spacer(Modifier.width(12.dp))
-        }
-        DesktopArtwork(
-            song.thumbnailUrl,
-            Modifier.trackArtSize(52.dp, song.isVideo).clip(RoundedCornerShape(8.dp)),
-            px = ROW_ART_PX,
-            hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
-            hovered = rowHovered,
-            isPlaying = song.hasActivePlayback(),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                song.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.Medium,
-                color = if (song.isNowPlaying()) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
-            )
-            Text(listOfNotNull(song.artist.takeIf(String::isNotBlank), song.durationText).joinToString(" · "), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        song.sourceQuality?.let { quality ->
-            val badge = quality.uppercase().takeIf { value ->
-                value in setOf("LOSSLESS", "FLAC", "HI-RES", "HIRES", "HIGH", "320")
-            }
-            if (badge != null) {
-                Text(
-                    badge,
-                    color = DesktopAccent,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
-        }
-        if (onToggleLike != null) {
-            IconButton(onClick = { onToggleLike(song) }) { Icon(if (liked) BitChordIcons.HeartFilled else BitChordIcons.Heart, "Favorite", tint = if (liked) DesktopAccent else DesktopSecondary) }
-        }
-        if (onDownload != null) {
-            if (downloadInProgress) {
-                IconButton(onClick = { onDownload(song) }) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = DesktopAccent,
-                        strokeWidth = 2.dp,
-                    )
-                }
-            } else {
-                IconButton(onClick = { if (!downloaded) onDownload(song) }) {
-                    Icon(
-                        imageVector = if (downloaded) BitChordIcons.Download else BitChordIcons.Download,
-                        contentDescription = if (downloaded) "Downloaded" else "Download",
-                        tint = if (downloaded) DesktopAccent else DesktopSecondary,
-                    )
-                }
-            }
-        }
-        if (onAddToPlaylist != null) {
-            IconButton(onClick = { onAddToPlaylist(song) }) {
-                Icon(BitChordIcons.Plus, DesktopStrings["add_to_playlist", "Add to playlist"], tint = DesktopSecondary)
-            }
-        }
-        // The same menu every other surface opens, so a row on a list page offers what a row on
-        // the player does; the row itself plays.
-        menu?.invoke(song)
     }
 }
 

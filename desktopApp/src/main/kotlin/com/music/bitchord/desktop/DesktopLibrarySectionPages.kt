@@ -1,6 +1,5 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -175,18 +175,12 @@ internal fun DesktopLibrarySongsPage(
     loading: Boolean,
     error: String?,
     songs: List<Song>,
-    likedIds: Set<String>,
-    downloadedIds: Set<String>,
-    downloadInProgress: Set<String>,
     listState: LazyListState,
     contentPadding: PaddingValues,
     onSongClick: (Song) -> Unit,
-    onToggleLike: (Song) -> Unit,
-    onDownload: (Song) -> Unit,
-    onAddToPlaylist: (Song) -> Unit,
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
-    menu: (@Composable (Song) -> Unit)? = null,
+    menu: (@Composable (Song, androidx.compose.ui.graphics.Color) -> Unit)? = null,
 ) {
     val linuxImmersive = LocalDesktopLinuxImmersive.current
     val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
@@ -232,7 +226,6 @@ internal fun DesktopLibrarySongsPage(
                         end = DesktopPageGutter,
                         bottom = 32.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (!linuxHeaderActive) {
                         item(key = "songs-heading") {
@@ -256,17 +249,14 @@ internal fun DesktopLibrarySongsPage(
                             )
                         }
                     } else {
-                        items(distinctSongs, key = Song::videoId) { song ->
-                            DesktopSongRow(
+                        item(key = "songs-track-header") { DesktopPlaylistTrackHeader() }
+                        itemsIndexed(distinctSongs, key = { _, song -> song.videoId }) { position, song ->
+                            DesktopCompactCollectionTrackRow(
                                 song = song,
-                                liked = song.videoId in likedIds,
-                                onClick = onSongClick,
-                                onToggleLike = onToggleLike,
-                                onDownload = onDownload,
-                                onAddToPlaylist = onAddToPlaylist,
-                                downloaded = song.videoId in downloadedIds,
-                                downloadInProgress = song.videoId in downloadInProgress,
-                                menu = menu,
+                                trackNumber = null,
+                                onPlay = { onSongClick(song) },
+                                showDivider = position < distinctSongs.lastIndex,
+                                menu = { tint -> menu?.invoke(song, tint) },
                             )
                         }
                     }
