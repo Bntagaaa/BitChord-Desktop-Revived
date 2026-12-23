@@ -39,10 +39,12 @@ internal object DesktopTheme {
     var useSystemAccent: Boolean by mutableStateOf(DesktopPersistence().boolean(KEY_USE_SYSTEM_ACCENT, false))
         private set
 
-    var systemAccent: Color? by mutableStateOf(
-        if (useSystemAccent) DesktopSystemTheme.accentColor() else null,
+    var systemAccentColors: DesktopSystemAccentColors? by mutableStateOf(
+        if (useSystemAccent) DesktopSystemTheme.accentColors() else null,
     )
         private set
+
+    val systemAccent: Color? get() = systemAccentColors?.base
 
     // Trigger the initial appearance read outside the Swing render path.
     fun initialize() = Unit
@@ -54,7 +56,13 @@ internal object DesktopTheme {
     /** Effective theme. Use this for *all* UI decisions, never mode == LIGHT/DARK. */
     val isDark: Boolean get() = resolveDark(mode, systemDark)
     val isLight: Boolean get() = !isDark
-    val palette: DesktopThemePalette get() = resolvePalette(mode, systemDark, pitchBlack, useSystemAccent, systemAccent)
+    val palette: DesktopThemePalette get() = resolvePalette(
+        choice = mode,
+        osDark = systemDark,
+        pitchBlack = pitchBlack,
+        useSystemAccent = useSystemAccent,
+        systemAccentColors = systemAccentColors,
+    )
 
     /** Pitch black is an explicit Dark-mode option, not a hidden System-mode override. */
     internal fun supportsPitchBlack(choice: DesktopThemeMode): Boolean = choice == DesktopThemeMode.DARK
@@ -65,6 +73,7 @@ internal object DesktopTheme {
         pitchBlack: Boolean,
         useSystemAccent: Boolean = false,
         systemAccent: Color? = null,
+        systemAccentColors: DesktopSystemAccentColors? = null,
     ): DesktopThemePalette {
         val isDarkTheme = resolveDark(choice, osDark)
         val base = when {
@@ -72,13 +81,17 @@ internal object DesktopTheme {
             supportsPitchBlack(choice) && pitchBlack -> PITCH_BLACK_PALETTE
             else -> DARK_PALETTE
         }
-        if (!useSystemAccent || systemAccent == null) return base
+        val rawAccent = systemAccentColors?.forTheme(isDarkTheme) ?: systemAccent
+        if (!useSystemAccent || rawAccent == null) return base
+        val hasThemedShade = if (isDarkTheme) systemAccentColors?.dark != null else systemAccentColors?.light != null
         val resolvedAccent = when {
-            isDarkTheme && systemAccent.luminance() < 0.14f -> lerp(systemAccent, Color.White, 0.25f)
-            !isDarkTheme && systemAccent.luminance() > 0.65f -> lerp(systemAccent, Color.Black, 0.25f)
-            else -> systemAccent
+            hasThemedShade -> rawAccent
+            isDarkTheme && rawAccent.luminance() < 0.14f -> lerp(rawAccent, Color.White, 0.25f)
+            !isDarkTheme && rawAccent.luminance() > 0.65f -> lerp(rawAccent, Color.Black, 0.25f)
+            else -> rawAccent
         }
-        val resolvedOnAccent = if (resolvedAccent.luminance() > 0.45f) Color.Black else Color.White
+        // WCAG crossover between black and white foregrounds is sqrt(1.05 * 0.05) - 0.05 ~= 0.179.
+        val resolvedOnAccent = if (resolvedAccent.luminance() > 0.179f) Color.Black else Color.White
         return base.copy(
             accent = resolvedAccent,
             onAccent = resolvedOnAccent,
@@ -114,13 +127,17 @@ internal object DesktopTheme {
         if (useSystemAccent == enabled) return
         DesktopPersistence().saveBoolean(KEY_USE_SYSTEM_ACCENT, enabled)
         useSystemAccent = enabled
-        if (enabled && systemAccent == null) {
-            systemAccent = DesktopSystemTheme.accentColor()
+        if (enabled && systemAccentColors == null) {
+            systemAccentColors = DesktopSystemTheme.accentColors()
         }
     }
 
     fun updateSystemAccent(color: Color?) {
-        if (systemAccent != color) systemAccent = color
+        updateSystemAccentColors(color?.let { DesktopSystemAccentColors(base = it) })
+    }
+
+    fun updateSystemAccentColors(colors: DesktopSystemAccentColors?) {
+        if (systemAccentColors != colors) systemAccentColors = colors
     }
 }
 
