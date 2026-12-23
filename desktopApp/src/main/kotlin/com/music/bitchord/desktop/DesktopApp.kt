@@ -867,7 +867,15 @@ internal fun BitChordDesktopApp(
     var playbackSpeed by remember { mutableStateOf(persistence.string("playback_speed", "1.0").toFloatOrNull() ?: 1.0f) }
     var volume by remember { mutableStateOf(persistence.string("volume", "1.0").toFloatOrNull()?.coerceIn(0.0f, 1.0f) ?: 1.0f) }
     var crossfadeSeconds by remember { mutableStateOf(persistence.string("crossfade_seconds", "0").toIntOrNull()?.coerceIn(0, 12) ?: 0) }
-    var downloadQuality by remember { mutableStateOf(persistence.string("download_quality", "LOSSLESS")) }
+    var downloadQuality by remember { mutableStateOf(persistence.string("download_quality", "AUTO")) }
+    var downloadLyricsWithSongs by remember {
+        mutableStateOf(persistence.boolean(DesktopDownloadAssets.KEY_DOWNLOAD_LYRICS, true))
+    }
+    var downloadAnimatedSongArt by remember {
+        mutableStateOf(persistence.boolean(DesktopDownloadAssets.KEY_DOWNLOAD_ANIMATED_ART, false))
+    }
+    var songsRequiringUpdate by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var updatingDownloadAssets by remember { mutableStateOf(false) }
     var trayIconEnabled by remember { mutableStateOf(persistence.boolean("tray_icon", false)) }
     var closeToTray by remember { mutableStateOf(persistence.boolean("close_to_tray", false)) }
     // The three the FFmpeg engine unlocked: none of them could exist while JavaFX owned the decode,
@@ -1679,7 +1687,11 @@ internal fun BitChordDesktopApp(
     fun removeDownload(song: Song) {
         scope.launch {
             if (localLibrary.await() == null) return@launch
-            withContext(Dispatchers.IO) { DesktopDownloadManager.delete(song) }
+            withContext(Dispatchers.IO) {
+                DesktopDownloadManager.delete(song)
+                DesktopDownloadManager.deleteSideFiles(song)
+                DesktopOfflineArtwork.evict(song.thumbnailUrl)
+            }
             downloads = downloads.filterNot { it.videoId == song.videoId }
             persistence.saveDownloads(downloads)
         }
@@ -3637,6 +3649,48 @@ internal fun BitChordDesktopApp(
         DesktopAppUiHost.downloaded.value = downloads.mapTo(HashSet(), Song::videoId)
     }
 
+    // Re-check downloaded songs whenever the library or download asset settings change.
+    LaunchedEffect(downloads, downloadLyricsWithSongs, downloadAnimatedSongArt) {
+        if (downloads.isEmpty()) {
+            songsRequiringUpdate = emptyList()
+            return@LaunchedEffect
+        }
+        val snapshot = downloads
+        val needLyrics = downloadLyricsWithSongs
+        val needAnimated = downloadAnimatedSongArt
+        val missing = withContext(Dispatchers.IO) {
+            snapshot.filter { song ->
+                DesktopDownloadAssets.missingFor(song, needLyrics, needAnimated).anyMissing
+            }
+        }
+        songsRequiringUpdate = missing
+    }
+
+    fun updateMissingDownloadAssets() {
+        val targets = songsRequiringUpdate
+        if (targets.isEmpty() || updatingDownloadAssets) return
+        updatingDownloadAssets = true
+        val needLyrics = downloadLyricsWithSongs
+        val needAnimated = downloadAnimatedSongArt
+        scope.launch {
+            try {
+                val stillMissing = withContext(Dispatchers.IO) {
+                    targets.filter { song ->
+                        DesktopDownloadAssets.syncAssets(song, needLyrics, needAnimated).anyMissing
+                    }
+                }
+                songsRequiringUpdate = stillMissing
+                val fixedCount = (targets.size - stillMissing.size).coerceAtLeast(0)
+                DesktopTrackLog.log(
+                    "download asset update: updated $fixedCount of ${targets.size} songs" +
+                        if (stillMissing.isNotEmpty()) " (${stillMissing.size} still missing)" else "",
+                )
+            } finally {
+                updatingDownloadAssets = false
+            }
+        }
+    }
+
     // What reached disk goes into the library's own record, which is what the Downloads page and
     // every row's tick read from. The same song hydrates every playlist record holding it, so the
     // snapshot itself can play offline without asking the library.
@@ -3646,7 +3700,12 @@ internal fun BitChordDesktopApp(
             downloads = (listOf(saved) + downloads.filterNot { it.videoId == saved.videoId }).take(2000)
             persistence.saveDownloads(downloads)
             DesktopPlaylistDownloads.hydrate(saved)
-            scope.launch(Dispatchers.IO) { DesktopOfflineArtwork.prefetch(saved.thumbnailUrl) }
+            scope.launch(Dispatchers.IO) {
+                // Static artwork is always saved for every download, even when animated art is off.
+                DesktopOfflineArtwork.prefetch(saved.thumbnailUrl)
+                if (downloadLyricsWithSongs) DesktopDownloadAssets.downloadLyrics(saved)
+                if (downloadAnimatedSongArt) DesktopDownloadAssets.downloadAnimatedArt(saved)
+            }
         }
     }
 
@@ -6223,6 +6282,16 @@ internal fun BitChordDesktopApp(
                                                     downloadQuality = it
                                                     persistence.saveString("download_quality", it)
                                                 },
+                                                downloadLyricsWithSongs = downloadLyricsWithSongs,
+                                                onDownloadLyricsWithSongsChange = {
+                                                    downloadLyricsWithSongs = it
+                                                    persistence.saveBoolean(DesktopDownloadAssets.KEY_DOWNLOAD_LYRICS, it)
+                                                },
+                                                downloadAnimatedSongArt = downloadAnimatedSongArt,
+                                                onDownloadAnimatedSongArtChange = {
+                                                    downloadAnimatedSongArt = it
+                                                    persistence.saveBoolean(DesktopDownloadAssets.KEY_DOWNLOAD_ANIMATED_ART, it)
+                                                },
                                                 audioQuality = audioQuality,
                                                 onAudioQualityChange = {
                                                     audioQuality = it
@@ -6914,6 +6983,22 @@ internal fun BitChordDesktopApp(
                                 contentPadding = contentPadding,
                                 menu = { song -> songMenu(song) },
                             )
+                            if (songsRequiringUpdate.isNotEmpty()) {
+                                val count = songsRequiringUpdate.size
+                                val label = if (updatingDownloadAssets) {
+                                    "Updating $count ${if (count == 1) "song" else "songs"}…"
+                                } else {
+                                    "$count ${if (count == 1) "song requires" else "songs require"} update"
+                                }
+                                DesktopActionButton(
+                                    label,
+                                    DesktopIcons.Actions.Refresh,
+                                    onClick = ::updateMissingDownloadAssets,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(start = 28.dp, bottom = 28.dp + contentPadding.calculateBottomPadding()),
+                                )
+                            }
                             // Only while there is a queue to look at.
                             if (downloadInProgress.isNotEmpty()) {
                                 DesktopActionButton(

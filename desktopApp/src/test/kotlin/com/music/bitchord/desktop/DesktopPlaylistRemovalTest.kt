@@ -1,20 +1,19 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * The asking that comes before a downloaded collection is thrown away: which songs a removal
- * would take, which it must not, and what each rung of the dialog promises in words.
- *
- * The store itself is kept out of it — [removalOutlineOf] is the rule the store reads — so the
- * arithmetic of a shared song can be checked without a Preferences tree behind it.
+ * Tests for the simplified 2-option playlist removal dialog and download companion asset
+ * detection/cleanup (lyrics + animated artwork).
  */
 class DesktopPlaylistRemovalTest {
 
@@ -59,7 +58,6 @@ class DesktopPlaylistRemovalTest {
         val outline = removalOutlineOf(records, "one")
 
         assertEquals(listOf("only"), outline.own.map(Song::videoId))
-        // The listing repeated a track; the dialog counts it once.
         assertEquals(listOf("shared"), outline.shared.map(Song::videoId))
         assertEquals(2, outline.total)
     }
@@ -80,7 +78,7 @@ class DesktopPlaylistRemovalTest {
     }
 
     @Test
-    fun `nothing on disk leaves only the safe answer to give`() {
+    fun `nothing on disk leaves only the keep-files option`() {
         val outline = removalOutlineOf(
             listOf(record("one", listOf(song("a", onDisk = false), song("b", onDisk = false)))),
             "one",
@@ -93,42 +91,28 @@ class DesktopPlaylistRemovalTest {
     }
 
     @Test
-    fun `a song another download lists is what earns the fourth answer`() {
+    fun `playlist removal always shows at most two options`() {
         val shared = removalOutlineOf(
             listOf(record("one", listOf(song("only"), song("shared"))), record("two", listOf(song("shared")))),
             "one",
         )
         val unshared = removalOutlineOf(listOf(record("one", listOf(song("only")))), "one")
 
-        assertEquals(
-            listOf(
-                DesktopPlaylistRemovalChoice.KeepFiles,
-                DesktopPlaylistRemovalChoice.DeleteSongs,
-                DesktopPlaylistRemovalChoice.DeleteSongsWithSideFiles,
-                DesktopPlaylistRemovalChoice.DeleteEverything,
-            ),
-            playlistRemovalOptions(shared),
+        val expected = listOf(
+            DesktopPlaylistRemovalChoice.KeepFiles,
+            DesktopPlaylistRemovalChoice.DeleteWithSongs,
         )
-        assertEquals(
-            listOf(
-                DesktopPlaylistRemovalChoice.KeepFiles,
-                DesktopPlaylistRemovalChoice.DeleteSongs,
-                DesktopPlaylistRemovalChoice.DeleteSongsWithSideFiles,
-            ),
-            playlistRemovalOptions(unshared),
-        )
+        assertEquals(expected, playlistRemovalOptions(shared))
+        assertEquals(expected, playlistRemovalOptions(unshared))
     }
 
     @Test
-    fun `each rung decides what comes off the device`() {
-        assertTrue(!DesktopPlaylistRemovalChoice.KeepFiles.deletesSongs)
-        assertTrue(!DesktopPlaylistRemovalChoice.KeepFiles.deletesSharedSongs)
-        assertTrue(DesktopPlaylistRemovalChoice.DeleteSongs.deletesSongs)
-        assertTrue(!DesktopPlaylistRemovalChoice.DeleteSongs.deletesSharedSongs)
-        assertTrue(!DesktopPlaylistRemovalChoice.DeleteSongs.deletesSideFiles)
-        assertTrue(DesktopPlaylistRemovalChoice.DeleteSongsWithSideFiles.deletesSideFiles)
-        assertTrue(DesktopPlaylistRemovalChoice.DeleteEverything.deletesSharedSongs)
-        assertTrue(DesktopPlaylistRemovalChoice.DeleteEverything.deletesSideFiles)
+    fun `delete-with-songs also removes side files including lyrics and animated artwork`() {
+        assertFalse(DesktopPlaylistRemovalChoice.KeepFiles.deletesSongs)
+        assertFalse(DesktopPlaylistRemovalChoice.KeepFiles.deletesSideFiles)
+        assertTrue(DesktopPlaylistRemovalChoice.DeleteWithSongs.deletesSongs)
+        assertFalse(DesktopPlaylistRemovalChoice.DeleteWithSongs.deletesSharedSongs)
+        assertTrue(DesktopPlaylistRemovalChoice.DeleteWithSongs.deletesSideFiles)
     }
 
     @Test
@@ -139,51 +123,35 @@ class DesktopPlaylistRemovalTest {
         assertEquals("playlist", playlist.noun())
         assertEquals("album", album.noun())
         assertEquals(
-            "Only remove the album",
+            "Delete album only",
             DesktopPlaylistRemovalChoice.KeepFiles.title(album.noun()),
+        )
+        assertEquals(
+            "Delete album and songs from local disk",
+            DesktopPlaylistRemovalChoice.DeleteWithSongs.title(album.noun()),
         )
     }
 
     @Test
-    fun `the counts a row offers are of the songs on this computer, not of the listing`() {
+    fun `subtitles report on-disk song counts and mention lyrics and artwork`() {
         val outline = removalOutlineOf(
             listOf(
                 record(
                     "one",
-                    listOf(song("a"), song("b"), song("c", onDisk = false), song("shared"), song("shared-missing", onDisk = false)),
+                    listOf(song("a"), song("b"), song("c", onDisk = false), song("shared")),
                 ),
                 record("two", listOf(song("shared"))),
             ),
             "one",
         )
 
-        // Two of the three it alone holds have landed, and one of the two shared ones has.
         assertEquals(
-            "Deletes 2 songs; 1 song another download also lists is kept.",
-            DesktopPlaylistRemovalChoice.DeleteSongs.subtitle(outline),
-        )
-        assertEquals(
-            "Deletes all 3 songs, including 1 song another download lists; " +
-                "those collections go partly offline.",
-            DesktopPlaylistRemovalChoice.DeleteEverything.subtitle(outline),
-        )
-        assertEquals(
-            "The record goes; every song stays on this computer.",
+            "Removes only the record. Songs, lyrics, and artwork stay on your computer.",
             DesktopPlaylistRemovalChoice.KeepFiles.subtitle(outline),
         )
-    }
-
-    @Test
-    fun `a record that never shared a song says so without a clause about ones that did`() {
-        val outline = removalOutlineOf(
-            listOf(record("one", listOf(song("a")))),
-            "one",
-        )
-
-        assertEquals("Deletes the 1 song on this computer.", DesktopPlaylistRemovalChoice.DeleteSongs.subtitle(outline))
         assertEquals(
-            "Deletes 1 song with its lyric files and cached artwork.",
-            DesktopPlaylistRemovalChoice.DeleteSongsWithSideFiles.subtitle(outline),
+            "Deletes 2 songs with their lyrics and artwork; 1 shared song is kept.",
+            DesktopPlaylistRemovalChoice.DeleteWithSongs.subtitle(outline),
         )
     }
 
@@ -202,7 +170,6 @@ class DesktopPlaylistRemovalTest {
 
         assertEquals(listOf("b"), released.songs.filter { it.savedOffline }.map(Song::videoId))
         assertTrue(released.songs.first { it.videoId == "a" }.localPath == null)
-        // The listing itself is kept: the song is still part of the collection, it just has to be had again.
         assertEquals(2, released.songs.size)
     }
 
@@ -216,8 +183,8 @@ class DesktopPlaylistRemovalTest {
 
         val side = DesktopDownloadManager.sideFilesOf(songAt(audio))
 
-        assertEquals(listOf(folder.resolve("Track.lrc")), side)
-        assertEquals(1, DesktopDownloadManager.deleteSideFiles(songAt(audio)))
+        assertTrue(folder.resolve("Track.lrc") in side)
+        assertTrue(DesktopDownloadManager.deleteSideFiles(songAt(audio)) >= 1)
         assertTrue(Files.notExists(folder.resolve("Track.lrc")))
         assertTrue(Files.isRegularFile(folder.resolve("Neighbour.mp3")))
     }
@@ -238,6 +205,38 @@ class DesktopPlaylistRemovalTest {
         assertTrue(DesktopDownloadManager.deleteSideFiles(songAt(audio)) >= 3)
         assertTrue(Files.notExists(packageDir), "the package should be gone with its segments")
         assertTrue(Files.isRegularFile(root.resolve("Somebody else.flac")))
+    }
+
+    @Test
+    fun `download assets detect missing lyrics and animated art and clean up sidecars`() {
+        val base = Files.createDirectories(scratch.resolve("assets"))
+        val target = song("s1", onDisk = false)
+        val missingBefore = DesktopDownloadAssets.missingFor(
+            target,
+            requireLyrics = true,
+            requireAnimatedArt = true,
+            baseDir = base,
+        )
+        assertTrue(missingBefore.lyrics)
+        assertTrue(missingBefore.animatedArt)
+        assertTrue(missingBefore.anyMissing)
+
+        val lrc = DesktopDownloadAssets.lyricsFile(target, base)
+        val art = DesktopDownloadAssets.animatedArtFile(target, base)
+        Files.createDirectories(lrc.parent)
+        Files.createDirectories(art.parent)
+        Files.writeString(lrc, DesktopDownloadAssets.formatLrc(listOf(LyricLine(1250L, "Hello"))))
+        Files.write(art, ByteArray(16))
+
+        val missingAfter = DesktopDownloadAssets.missingFor(
+            target,
+            requireLyrics = true,
+            requireAnimatedArt = true,
+            baseDir = base,
+        )
+        assertFalse(missingAfter.lyrics)
+        assertFalse(missingAfter.animatedArt)
+        assertEquals(listOf(lrc, art), DesktopDownloadAssets.sideFilesOf(target, base))
     }
 
     private fun songAt(path: Path) = Song(

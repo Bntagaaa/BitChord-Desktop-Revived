@@ -62,6 +62,15 @@ internal object DesktopOfflineArtwork {
         }
     }
 
+    /** Returns true when a non-empty cached cover for [url] is already present on disk. */
+    fun has(url: String?, cacheDir: Path = directory): Boolean {
+        val target = url?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("file:") } ?: return false
+        return runCatching {
+            val file = cacheDir.resolve(canonicalKey(target) + ".img")
+            Files.isRegularFile(file) && Files.size(file) > 0L
+        }.getOrDefault(false)
+    }
+
     /** Reads cached bytes for [url], or returns null when not yet cached on disk. */
     fun read(url: String?, cacheDir: Path = directory): ByteArray? {
         val target = url?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("file:") } ?: return null

@@ -42,7 +42,7 @@ object DesktopDownloadManager {
     /** Keeps an interrupted transfer in place and resumes it when the user tries again. */
     suspend fun download(
         song: Song,
-        quality: String = DesktopPersistence().string("download_quality", "LOSSLESS"),
+        quality: String = DesktopPersistence().string("download_quality", "AUTO"),
         onProgress: (downloaded: Long, total: Long?) -> Unit = { _, _ -> },
     ): Result<Song> {
         val job = currentCoroutineContext()[Job]
@@ -398,14 +398,22 @@ object DesktopDownloadManager {
      * is never treated as a package.
      */
     fun sideFilesOf(song: Song): List<Path> {
-        val audio = recordedFile(song) ?: return emptyList()
-        val folder = audio.parent ?: return emptyList()
-        val beside = ArrayList<Path>(3)
-        listOf("${audio.fileName.toString().substringBeforeLast('.')}.lrc", "lyrics.lrc").forEach { name ->
-            val side = folder.resolve(name)
-            if (side != audio && Files.isRegularFile(side)) beside.add(side)
+        val beside = ArrayList<Path>(5)
+        recordedFile(song)?.let { audio ->
+            val folder = audio.parent
+            if (folder != null) {
+                listOf("${audio.fileName.toString().substringBeforeLast('.')}.lrc", "lyrics.lrc").forEach { name ->
+                    val side = folder.resolve(name)
+                    if (side != audio && Files.isRegularFile(side)) beside.add(side)
+                }
+                if (folder != downloadDirectory() && Files.isRegularFile(folder.resolve("playlist.m3u8"))) {
+                    beside.add(folder)
+                }
+            }
         }
-        if (folder != downloadDirectory() && Files.isRegularFile(folder.resolve("playlist.m3u8"))) beside.add(folder)
+        DesktopDownloadAssets.sideFilesOf(song).forEach { asset ->
+            if (asset !in beside) beside.add(asset)
+        }
         return beside
     }
 

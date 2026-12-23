@@ -127,6 +127,10 @@ internal fun DesktopSettingsScreen(
     outputSummary: String,
     downloadQuality: String,
     onDownloadQualityChange: (String) -> Unit,
+    downloadLyricsWithSongs: Boolean = true,
+    onDownloadLyricsWithSongsChange: (Boolean) -> Unit = {},
+    downloadAnimatedSongArt: Boolean = false,
+    onDownloadAnimatedSongArtChange: (Boolean) -> Unit = {},
     audioQuality: DesktopAudioQuality,
     onAudioQualityChange: (DesktopAudioQuality) -> Unit,
     sleepAfterTrack: Boolean,
@@ -158,7 +162,14 @@ internal fun DesktopSettingsScreen(
     }
     val settingsQuery = remember(query, searching) { DesktopSettingsQuery(if (searching) query else "") }
     val outputOptions = remember { linkedMapOf("PCM_16" to "16-bit PCM", "FLOAT_32" to "32-bit float") }
-    val downloadOptions = remember { linkedMapOf("STANDARD" to "Standard", "HIGH" to "High", "LOSSLESS" to "Lossless") }
+    val downloadOptions = remember {
+        linkedMapOf(
+            "AUTO" to "Auto",
+            "STANDARD" to "Standard",
+            "HIGH" to "High",
+            "LOSSLESS" to "Lossless",
+        )
+    }
     val audioSearch = DesktopAudioQuality.entries.joinToString { "${it.label} ${it.detail}" } + " streaming bitrate source ceiling"
     val automixSearch = AutomixPerformanceMode.entries.joinToString { "${it.label()} ${it.detail()}" }
     val fontSearch = DesktopFontMode.entries.joinToString { "${fontLabel(it)} ${fontDetail(it)}" } + " typeface typography"
@@ -294,13 +305,28 @@ internal fun DesktopSettingsScreen(
 
     sections.section(DOWNLOADS) {
         choice(
-            DOWNLOAD_QUALITY.title,
-            downloadOptions[downloadQuality] ?: downloadQuality,
-            "offline Standard High Lossless",
+            "Download Quality",
+            downloadOptions[downloadQuality] ?: downloadOptions.getValue("AUTO"),
+            "offline Auto Standard High Lossless addon YouTube M4A",
+            subtitle = "Uses a download-capable addon when available, or falls back to YouTube M4A.",
             icon = BitChordIcons.Download,
         ) {
             onOpenPage(DOWNLOAD_QUALITY)
         }
+        toggle(
+            "Download Lyrics with Songs",
+            "Save synced lyrics alongside downloaded songs in BitChord/lyrics and embed lyrics tags.",
+            downloadLyricsWithSongs,
+            onDownloadLyricsWithSongsChange,
+            icon = DesktopIcons.Player.Lyrics,
+        )
+        toggle(
+            "Download animated song art",
+            "Save Apple Music or Spotify motion artwork alongside downloaded songs in BitChord/thumbnails.",
+            downloadAnimatedSongArt,
+            onDownloadAnimatedSongArtChange,
+            icon = DesktopIcons.Status.Sparkles,
+        )
     }
 
     sections.section(PLAYBACK) {
