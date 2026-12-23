@@ -46,6 +46,9 @@ internal object DesktopWindowsTaskbarControls {
     @Volatile
     private var latestSnapshot = Snapshot()
 
+    /** Preloads `bitchord_window.dll` off the UI thread so window attachment never stalls the EDT. */
+    fun preload(): Boolean = available
+
     fun start(controller: Controller) {
         this.controller = controller
     }
@@ -113,6 +116,7 @@ internal object DesktopWindowsTaskbarControls {
             canPlayPause = canPlayPause,
             canNext = canNext,
         )
+        if (snapshot == latestSnapshot) return
         latestSnapshot = snapshot
         val ptr = hwndPtr
         if (!available || ptr == 0L) return

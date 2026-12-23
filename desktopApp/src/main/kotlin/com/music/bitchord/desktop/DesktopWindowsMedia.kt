@@ -21,6 +21,11 @@ internal object DesktopWindowsMedia {
 
     private val shutdownHookAdded = AtomicBoolean(false)
 
+    private val lifecycleLock = Any()
+
+    @Volatile
+    private var latestState: DesktopPlaybackState? = null
+
     @Volatile
     private var controller: Controller? = null
 
@@ -44,29 +49,43 @@ internal object DesktopWindowsMedia {
         // Held whether or not the library is there, so what a button does is
         // decided in one place and can be checked without Windows.
         this.controller = controller
-        if (!available || !started.compareAndSet(false, true)) return
-        if (!nativeStart()) {
-            started.set(false)
-            DesktopTrackLog.log("Windows media controls could not be created")
-            return
+        val pendingState: DesktopPlaybackState?
+        synchronized(lifecycleLock) {
+            if (!available || !started.compareAndSet(false, true)) return
+            if (!nativeStart()) {
+                started.set(false)
+                DesktopTrackLog.log("Windows media controls could not be created")
+                return
+            }
+            // Quitting from the tray is exitProcess, which never reaches the window's onDispose. The
+            // library's pump thread was then still running when the DLL unloaded, and destroying a
+            // joinable std::thread aborts the process — every quit ended in a native crash.
+            if (shutdownHookAdded.compareAndSet(false, true)) {
+                Runtime.getRuntime().addShutdownHook(Thread(::stop, "bitchord-smtc-stop"))
+            }
+            pendingState = latestState
         }
-        // Quitting from the tray is exitProcess, which never reaches the window's onDispose. The
-        // library's pump thread was then still running when the DLL unloaded, and destroying a
-        // joinable std::thread aborts the process — every quit ended in a native crash.
-        if (shutdownHookAdded.compareAndSet(false, true)) {
-            Runtime.getRuntime().addShutdownHook(Thread(::stop, "bitchord-smtc-stop"))
+        if (pendingState != null) {
+            pushState(pendingState)
         }
     }
 
     fun stop() {
-        if (!started.compareAndSet(true, false)) return
-        controller = null
-        runCatching { nativeStop() }
+        synchronized(lifecycleLock) {
+            if (!started.compareAndSet(true, false)) return
+            controller = null
+            runCatching { nativeStop() }
+        }
     }
 
     /** Publishes the current track. Called on every change the shell would show. */
     fun publish(state: DesktopPlaybackState) {
+        latestState = state
         if (!started.get()) return
+        pushState(state)
+    }
+
+    private fun pushState(state: DesktopPlaybackState) {
         val song = state.song
         runCatching {
             nativeUpdate(

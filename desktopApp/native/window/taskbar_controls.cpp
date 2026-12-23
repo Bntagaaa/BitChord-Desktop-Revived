@@ -81,18 +81,6 @@ void notify_taskbar_button(int button) {
     }
 }
 
-class ComScope {
-public:
-    ComScope() : result(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)) {}
-    ~ComScope() {
-        if (result == S_OK || result == S_FALSE) {
-            CoUninitialize();
-        }
-    }
-    bool ready() const { return SUCCEEDED(result) || result == RPC_E_CHANGED_MODE; }
-    HRESULT result;
-};
-
 bool is_system_light_theme() {
     DWORD value = 0;
     DWORD size = sizeof(value);
@@ -227,8 +215,13 @@ struct TaskbarState {
     bool can_previous = false;
     bool can_play_pause = false;
     bool can_next = false;
+    bool sync_pending = false;
+    bool sync_force_add = false;
 
     // Accessed strictly on the HWND's thread:
+    bool com_initialized = false;
+    bool com_needs_uninit = false;
+    ITaskbarList3* taskbar_list = nullptr;
     bool buttons_added = false;
     bool taskbar_created_seen = false;
     int retry_remaining = 0;
@@ -294,9 +287,54 @@ void cancel_retry(HWND hwnd, TaskbarState* state) {
     KillTimer(hwnd, TIMER_RETRY_SYNC);
 }
 
+void release_taskbar_list(TaskbarState* state) {
+    if (state->taskbar_list != nullptr) {
+        state->taskbar_list->Release();
+        state->taskbar_list = nullptr;
+    }
+}
+
+ITaskbarList3* ensure_taskbar_list(TaskbarState* state) {
+    if (state->taskbar_list != nullptr) {
+        return state->taskbar_list;
+    }
+    if (!state->com_initialized) {
+        const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        state->com_needs_uninit = (hr == S_OK || hr == S_FALSE);
+        state->com_initialized = SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE;
+        if (!state->com_initialized) {
+            return nullptr;
+        }
+    }
+
+    ITaskbarList3* list = nullptr;
+    const HRESULT create_hr = CoCreateInstance(
+        CLSID_TaskbarList,
+        nullptr,
+        CLSCTX_INPROC_SERVER,
+        IID_ITaskbarList3,
+        reinterpret_cast<void**>(&list)
+    );
+    if (FAILED(create_hr) || list == nullptr) {
+        return nullptr;
+    }
+    if (FAILED(list->HrInit())) {
+        list->Release();
+        return nullptr;
+    }
+    state->taskbar_list = list;
+    return list;
+}
+
 void teardown_on_window_thread(HWND hwnd, TaskbarState* state) {
     cancel_retry(hwnd, state);
     destroy_image_list(state);
+    release_taskbar_list(state);
+    if (state->com_needs_uninit) {
+        CoUninitialize();
+        state->com_needs_uninit = false;
+    }
+    state->com_initialized = false;
     state->buttons_added = false;
 }
 
@@ -339,27 +377,11 @@ void sync_buttons(HWND hwnd, TaskbarState* state, bool force_add) {
         return;
     }
 
-    ComScope com;
-    if (!com.ready()) return;
-
-    ITaskbarList3* list = nullptr;
-    const HRESULT create_hr = CoCreateInstance(
-        CLSID_TaskbarList,
-        nullptr,
-        CLSCTX_INPROC_SERVER,
-        IID_ITaskbarList3,
-        reinterpret_cast<void**>(&list)
-    );
-    if (FAILED(create_hr) || list == nullptr) return;
-
-    if (FAILED(list->HrInit())) {
-        list->Release();
-        return;
-    }
+    ITaskbarList3* list = ensure_taskbar_list(state);
+    if (list == nullptr) return;
 
     const bool image_list_changed = ensure_image_list(hwnd, state);
     if (state->image_list == nullptr) {
-        list->Release();
         return;
     }
 
@@ -371,6 +393,7 @@ void sync_buttons(HWND hwnd, TaskbarState* state, bool force_add) {
         if (SUCCEEDED(list->ThumbBarAddButtons(hwnd, BUTTON_COUNT, buttons))) {
             state->buttons_added = true;
             list->ThumbBarUpdateButtons(hwnd, BUTTON_COUNT, buttons);
+            cancel_retry(hwnd, state);
         }
     } else {
         if (image_list_changed) {
@@ -380,11 +403,32 @@ void sync_buttons(HWND hwnd, TaskbarState* state, bool force_add) {
             list->ThumbBarSetImageList(hwnd, state->image_list);
             if (SUCCEEDED(list->ThumbBarAddButtons(hwnd, BUTTON_COUNT, buttons))) {
                 state->buttons_added = true;
+                cancel_retry(hwnd, state);
+            } else {
+                release_taskbar_list(state);
             }
         }
     }
+}
 
-    list->Release();
+void post_taskbar_sync(HWND hwnd, TaskbarState* state, bool force_add) {
+    bool should_post = false;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (force_add) {
+            state->sync_force_add = true;
+        }
+        if (!state->sync_pending) {
+            state->sync_pending = true;
+            should_post = true;
+        }
+    }
+    if (should_post) {
+        if (!PostMessageW(hwnd, wm_taskbar_sync(), force_add ? 1 : 0, 0)) {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->sync_pending = false;
+        }
+    }
 }
 
 LRESULT CALLBACK TaskbarWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -394,6 +438,7 @@ LRESULT CALLBACK TaskbarWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
     }
 
     if (msg == wm_taskbar_created()) {
+        release_taskbar_list(state);
         state->taskbar_created_seen = true;
         state->buttons_added = false;
         cancel_retry(hwnd, state);
@@ -402,12 +447,20 @@ LRESULT CALLBACK TaskbarWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
     }
 
     if (msg == wm_taskbar_sync()) {
-        const bool force_add = (wparam != 0);
+        bool force_add = (wparam != 0);
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            force_add = force_add || state->sync_force_add;
+            state->sync_pending = false;
+            state->sync_force_add = false;
+        }
         if (force_add) {
             state->buttons_added = false;
-            schedule_retry(hwnd, state, 3, 400);
         }
         sync_buttons(hwnd, state, force_add);
+        if (force_add && !state->buttons_added) {
+            schedule_retry(hwnd, state, 3, 400);
+        }
         return 0;
     }
 
@@ -417,12 +470,16 @@ LRESULT CALLBACK TaskbarWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
     }
 
     if (msg == WM_TIMER && wparam == TIMER_RETRY_SYNC) {
+        if (state->buttons_added) {
+            cancel_retry(hwnd, state);
+            return 0;
+        }
         if (state->retry_remaining > 0) {
             state->retry_remaining--;
             sync_buttons(hwnd, state, !state->taskbar_created_seen);
         }
-        if (state->retry_remaining <= 0) {
-            KillTimer(hwnd, TIMER_RETRY_SYNC);
+        if (state->buttons_added || state->retry_remaining <= 0) {
+            cancel_retry(hwnd, state);
         }
         return 0;
     }
@@ -493,8 +550,8 @@ Java_com_music_bitchord_desktop_DesktopWindowsTaskbarControls_nativeAttach(
         }
     }
 
-    if (get_state(hwnd) != nullptr) {
-        PostMessageW(hwnd, wm_taskbar_sync(), 1, 0);
+    if (TaskbarState* existing = get_state(hwnd)) {
+        post_taskbar_sync(hwnd, existing, true);
         return JNI_TRUE;
     }
 
@@ -517,7 +574,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsTaskbarControls_nativeAttach(
 
     ChangeWindowMessageFilterEx(hwnd, wm_taskbar_created(), MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, WM_COMMAND, MSGFLT_ALLOW, nullptr);
-    PostMessageW(hwnd, wm_taskbar_sync(), 1, 0);
+    post_taskbar_sync(hwnd, state, true);
     return JNI_TRUE;
 }
 
@@ -561,7 +618,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsTaskbarControls_nativeUpdate(
         state->can_play_pause = (canPlayPause == JNI_TRUE);
         state->can_next = (canNext == JNI_TRUE);
     }
-    PostMessageW(hwnd, wm_taskbar_sync(), 0, 0);
+    post_taskbar_sync(hwnd, state, false);
 }
 
 }  // extern "C"

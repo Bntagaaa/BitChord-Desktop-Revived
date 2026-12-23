@@ -210,6 +210,21 @@ internal fun DesktopBackgroundPlaybackHost(
         DesktopTrayMenu.publish(title, playback.isPlaying)
     }
 
+    // Start Windows SMTC on IO so DLL loading and WinRT pump startup never block the EDT.
+    LaunchedEffect(service) {
+        withContext(Dispatchers.IO) {
+            DesktopWindowsMedia.start(
+                DesktopWindowsMedia.Controller(
+                    onPlay = service::play,
+                    onPause = service::pause,
+                    onNext = service::next,
+                    onPrevious = service::previous,
+                    onStop = service::pause,
+                ),
+            )
+        }
+    }
+
     DisposableEffect(service, pipHost) {
         val session = DesktopPipSession(
             presentation = {
@@ -257,15 +272,6 @@ internal fun DesktopBackgroundPlaybackHost(
                 }
             },
         )
-        DesktopWindowsMedia.start(
-            DesktopWindowsMedia.Controller(
-                onPlay = service::play,
-                onPause = service::pause,
-                onNext = service::next,
-                onPrevious = service::previous,
-                onStop = service::pause,
-            ),
-        )
         DesktopWindowsTaskbarControls.start(
             DesktopWindowsTaskbarControls.Controller(
                 onPrevious = service::previous,
@@ -279,7 +285,9 @@ internal fun DesktopBackgroundPlaybackHost(
             DesktopWindowVisibility.onMainShown = {}
             DesktopWindowVisibility.onClosedToTray = {}
             pipHost.controller.dispose()
-            DesktopWindowsMedia.stop()
+            DesktopApplicationResources.owner.scope.launch(Dispatchers.IO) {
+                DesktopWindowsMedia.stop()
+            }
             DesktopWindowsTaskbarControls.stop()
         }
     }
