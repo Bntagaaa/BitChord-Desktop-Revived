@@ -7,9 +7,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-// Preserve the established desktop ABI combinations; Android's UI module has
-// its own versions and no longer selects a desktop renderer for this module.
-val desktopCompose = if (System.getProperty("os.name").contains("Windows", true)) "1.10.3" else "1.12.0"
+// One desktop renderer for Windows and Linux. Android's UI module has its own
+// versions and does not select a desktop renderer for this module.
+val desktopCompose = "1.12.0"
 val sharedUiSources = rootProject.layout.projectDirectory.dir("sharedUi/src")
 
 // Use the desktop Skiko overlay for core Haze, including through haze-materials.
