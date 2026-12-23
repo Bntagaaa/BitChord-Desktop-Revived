@@ -668,4 +668,6 @@
     <string name="listen_together_open">Dengar bersama</string>
     <string name="listen_together_open_count">Mendengar bersama · %1$d</string>
     <string name="miscellaneous_footer">Jika diaktifkan, menutup aplikasi dari layar aplikasi terbaru juga akan menghentikan pemutaran musik.</string>
+    <string name="d_reset_restart_unavailable">Tidak dapat menemukan executable BitChord. Silakan mulai ulang BitChord secara manual.</string>
+    <string name="d_reset_restart_failed">Gagal memulai ulang BitChord secara otomatis (%1$s). Silakan mulai ulang secara manual.</string>
 </resources>

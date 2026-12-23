@@ -855,4 +855,6 @@
     <string name="listen_together_open_count">Listening together · %1$d</string>
     <string name="miscellaneous_footer">When enabled, closing the app from the recent apps screen will also stop music playback.</string>
     <string name="translate">Translate</string>
+    <string name="d_reset_restart_unavailable">Unable to determine the BitChord executable. Please restart BitChord manually.</string>
+    <string name="d_reset_restart_failed">Could not restart BitChord automatically (%1$s). Please restart manually.</string>
 </resources>
