@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
 object DesktopDownloadManager {
     private val activeJobs = ConcurrentHashMap<String, Job>()
 
+    /** The folder downloads are written to — and the one folder that is never itself an offline package. */
+    fun downloadDirectory(): Path = Path.of(System.getProperty("user.home"), "Music", "BitChord")
+
     /**
      * Shares [Http.client]'s IPv4-first DNS, connection pool, and HTTP/2 stack so googlevideo
      * sees the same address family and headers (`Origin`, `Referer`, `User-Agent`) that minted
@@ -47,7 +50,7 @@ object DesktopDownloadManager {
         return try {
             require(song.localPath == null) { "This track is already local" }
             val stream = DesktopMusicSources.resolve(song, quality, forDownload = true).getOrThrow()
-            val directory = Path.of(System.getProperty("user.home"), "Music", "BitChord")
+            val directory = downloadDirectory()
             Files.createDirectories(directory)
             val safeName = buildString {
                 append(song.artist)
@@ -362,13 +365,10 @@ object DesktopDownloadManager {
      * handed a path that is simply not there and the track refuses to play, saying only "could not
      * open stream".
      */
-    fun savedFile(song: Song): Path? {
-        val path = song.localPath?.let { runCatching { Path.of(it) }.getOrNull() }
-            ?: song.localUri?.takeIf { it.startsWith("file:") }
-                ?.let { runCatching { Path.of(URI(it)) }.getOrNull() }
-            ?: return null
-        return path.takeIf { Files.isRegularFile(it) && runCatching { Files.size(it) > 0 }.getOrDefault(false) }
-    }
+    fun savedFile(song: Song): Path? =
+        recordedFile(song)?.takeIf {
+            Files.isRegularFile(it) && runCatching { Files.size(it) > 0 }.getOrDefault(false)
+        }
 
     /** Whether [song] is really on this computer, rather than merely recorded as being. */
     fun isSaved(song: Song): Boolean = savedFile(song) != null
@@ -380,6 +380,54 @@ object DesktopDownloadManager {
      * the next play.
      */
     fun verified(downloads: List<Song>): List<Song> = downloads.filter(::isSaved)
+
+    /** The file saved for [song], wherever the record says it was put — whether or not it is there. */
+    private fun recordedFile(song: Song): Path? =
+        song.localPath?.let { runCatching { Path.of(it) }.getOrNull() }
+            ?: song.localUri?.takeIf { it.startsWith("file:") }
+                ?.let { runCatching { Path.of(URI(it)) }.getOrNull() }
+
+    /**
+     * The files saved beside [song], which only its download brought along.
+     *
+     * A desktop download is usually one file in the BitChord folder, but a synced-lyrics sidecar
+     * can sit next to it (named after the track, or the `lyrics.lrc` an offline package writes) and
+     * an offline package is a folder of its own — the playlist, its segments and its lyrics. Left
+     * behind, those keep the space spent and put the words on the disk after the song is gone, so
+     * deleting a track's file is allowed to take them with it. The shared downloads folder itself
+     * is never treated as a package.
+     */
+    fun sideFilesOf(song: Song): List<Path> {
+        val audio = recordedFile(song) ?: return emptyList()
+        val folder = audio.parent ?: return emptyList()
+        val beside = ArrayList<Path>(3)
+        listOf("${audio.fileName.toString().substringBeforeLast('.')}.lrc", "lyrics.lrc").forEach { name ->
+            val side = folder.resolve(name)
+            if (side != audio && Files.isRegularFile(side)) beside.add(side)
+        }
+        if (folder != downloadDirectory() && Files.isRegularFile(folder.resolve("playlist.m3u8"))) beside.add(folder)
+        return beside
+    }
+
+    /** Deletes what [sideFilesOf] answers for [song]. Returns how many files came off the disk. */
+    fun deleteSideFiles(song: Song): Int = sideFilesOf(song).sumOf { path ->
+        if (Files.isDirectory(path)) deleteTree(path) else if (runCatching { Files.deleteIfExists(path) }.getOrDefault(false)) 1 else 0
+    }
+
+    /** Every file under [root], deepest first, deleted along with the folder. Returns how many files went. */
+    private fun deleteTree(root: Path): Int {
+        var deleted = 0
+        runCatching {
+            root.toFile().walkBottomUp().forEach { file ->
+                val path = file.toPath()
+                if (path == root) return@forEach
+                val track = Files.isRegularFile(path)
+                if (runCatching { Files.deleteIfExists(path) }.getOrDefault(false) && track) deleted++
+            }
+            runCatching { Files.deleteIfExists(root) }
+        }.onFailure { DesktopTrackLog.log("could not clear the offline package at $root: ${it.message}") }
+        return deleted
+    }
 
     /** Deletes the file saved for [song]. Returns whether there was one to delete. */
     fun delete(song: Song): Boolean {

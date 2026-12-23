@@ -1761,14 +1761,50 @@ internal fun BitChordDesktopApp(
     }
 
     /**
-     * Remove only the collection record. Keep all audio files: 1.9.3 has existing
-     * independently-downloaded songs, and ownership cannot be safely inferred
-     * from the new records alone.
+     * The Downloads page's answer to a downloaded collection being thrown away.
+     *
+     * What happens to the files is the listener's call, made on [DesktopPlaylistRemovalDialog]
+     * before this runs: [DesktopPlaylistDownloads.forget] answers which songs may go with the
+     * record — the ones no other downloaded collection claims, or the whole listing when the
+     * shared ones were agreed to — and their files come off the disk here. [choice]'s side-files
+     * flag takes the lyric files and the cached covers those songs brought along, so a deletion
+     * does not leave the words and the artwork behind as orphans. A record that loses a song it
+     * still lists loses its claim on the file and comes up as needing an update, which is the
+     * app's honest state rather than a promise it cannot keep offline.
      */
-    fun removePlaylistDownload(record: DesktopPlaylistDownload) {
-        DesktopPlaylistDownloads.forget(record.id)
+    fun removePlaylistDownload(
+        record: DesktopPlaylistDownload,
+        choice: DesktopPlaylistRemovalChoice = DesktopPlaylistRemovalChoice.KeepFiles,
+    ) {
+        val doomed = DesktopPlaylistDownloads.forget(record.id, includeShared = choice.deletesSharedSongs)
         stalePlaylistDownloads = stalePlaylistDownloads - record.id
-        DesktopTrackLog.log("removed offline playlist record '${record.title}' (audio files retained)")
+        if (!choice.deletesSongs) {
+            DesktopTrackLog.log("removed offline playlist record '${record.title}' (audio files retained)")
+            return
+        }
+        scope.launch {
+            if (localLibrary.await() == null) return@launch
+            val deleted = withContext(Dispatchers.IO) {
+                var files = 0
+                doomed.forEach { song ->
+                    if (DesktopDownloadManager.delete(song)) files++
+                    if (choice.deletesSideFiles) {
+                        files += DesktopDownloadManager.deleteSideFiles(song)
+                        DesktopOfflineArtwork.evict(song.thumbnailUrl)
+                    }
+                }
+                if (choice.deletesSideFiles) DesktopOfflineArtwork.evict(record.thumbnailUrl)
+                files
+            }
+            val ids = doomed.map(Song::videoId).toSet()
+            downloads = downloads.filterNot { it.videoId in ids }
+            persistence.saveDownloads(downloads)
+            // Whatever else had these songs goes stale: it now lists tracks this computer has not got.
+            stalePlaylistDownloads = stalePlaylistDownloads + DesktopPlaylistDownloads.release(ids)
+            DesktopTrackLog.log(
+                "removed offline playlist record '${record.title}' — ${ids.size} songs and $deleted files deleted",
+            )
+        }
     }
 
     /** Keeps a station queued ahead of whatever is playing. */
@@ -4515,7 +4551,8 @@ internal fun BitChordDesktopApp(
 
     val shortcutBlockedByModal = showFirstLaunchWelcome ||
         overlays.accounts || overlays.signIn || overlays.playlistDialog || overlays.spotifyImport ||
-        playlistTarget != null || playlistTargetSongs.isNotEmpty() || artistPickerTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
+        playlistTarget != null || playlistTargetSongs.isNotEmpty() || artistPickerTarget != null || overlays.rename || overlays.delete ||
+        overlays.playlistDownloadRemoval != null || overlays.downloadManager ||
         overlays.lastfmLogin || overlays.listenBrainzToken || overlays.discordToken ||
         overlays.homeLayout || overlays.listenTogether || overlays.audioOutputAnchor != null || overlays.pipeline || playerMenuOpen
 
@@ -5712,6 +5749,16 @@ internal fun BitChordDesktopApp(
                             onDismiss = ::closePlaylistDialogs,
                         )
                     }
+                    overlays.playlistDownloadRemoval?.let { record ->
+                        DesktopPlaylistRemovalDialog(
+                            record = record,
+                            onChoice = { choice ->
+                                overlays.playlistDownloadRemoval = null
+                                removePlaylistDownload(record, choice)
+                            },
+                            onDismiss = { overlays.playlistDownloadRemoval = null },
+                        )
+                    }
                     if (overlays.downloadManager) {
                         DesktopDownloadManagerDialog(onDismiss = { overlays.downloadManager = false })
                     }
@@ -6333,7 +6380,7 @@ internal fun BitChordDesktopApp(
                             playlistStale = openedCollection!!.browseId in stalePlaylistDownloads,
                             onRemovePlaylistDownload = playlistDownloadRecords
                                 .firstOrNull { it.id == openedCollection!!.browseId }
-                                ?.let { record -> { removePlaylistDownload(record) } },
+                                ?.let { record -> { overlays.playlistDownloadRemoval = record } },
                             signedIn = youtubeSignedIn,
                             onLibraryChanged = ::reloadLibrary,
                             onStartMix = ::startRadio,
@@ -6862,7 +6909,7 @@ internal fun BitChordDesktopApp(
                                 playlistStaleIds = stalePlaylistDownloads,
                                 onOpenPlaylist = { record -> openCollection(record.id, record.toBrowseItem()) },
                                 onUpdatePlaylist = ::updatePlaylistDownload,
-                                onRemovePlaylist = ::removePlaylistDownload,
+                                onRemovePlaylist = { record -> overlays.playlistDownloadRemoval = record },
                                 onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["downloads", "Downloads"], PlaybackSourceType.BROWSE)) },
                                 contentPadding = contentPadding,
                                 menu = { song -> songMenu(song) },

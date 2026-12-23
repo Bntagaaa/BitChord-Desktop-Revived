@@ -154,19 +154,94 @@ object DesktopPlaylistDownloads {
     }
 
     /**
-     * The record is thrown away. The answer is the snapshot's songs no other
-     * record claims — the caller deletes their files and library records; a
-     * song two playlists share, or one saved on its own, stays.
+     * The record is thrown away.
+     *
+     * The answer is the snapshot's songs the caller may delete with it. By default that is
+     * only the ones no other record claims — a song two playlists share, or one saved on its
+     * own, stays, exactly as the phone's `Downloads.deleteCollection` rules it. [includeShared]
+     * says the listener wants the whole listing off the device and accepts that the other
+     * collections lose those tracks.
      */
-    fun forget(id: String): List<Song> {
+    fun forget(id: String, includeShared: Boolean = false): List<Song> {
         synchronized(lock) {
             val record = _records.value.firstOrNull { it.id == id }
                 ?: return emptyList()
             val rest = _records.value.filterNot { it.id == id }
             save(rest)
-            return songsUnclaimedBy(record.songs, rest)
+            return if (includeShared) record.songs.distinctBy(Song::videoId) else songsUnclaimedBy(record.songs, rest)
         }
     }
+
+    /**
+     * What throwing away the record [id] would decide about its files, before anything is dropped.
+     *
+     * The dialog needs these two counts to say honestly what each choice costs: [own] are the
+     * songs nothing else downloaded claims, and [shared] the ones another record also lists.
+     */
+    fun removalOutline(id: String): DesktopPlaylistRemovalOutline = synchronized(lock) {
+        removalOutlineOf(_records.value, id)
+    }
+
+    /**
+     * Files went off the device while records still named them.
+     *
+     * A record is a promise that its listing can be played offline, and a deleted song left on
+     * another record's snapshot would stand that promise on a file that is gone. So the copies lose
+     * their paths, and the ids of the records that had to are answered — the Downloads page marks
+     * those as needing an update, which is the honest state rather than a claim it cannot keep.
+     */
+    fun release(deleted: Set<String>): Set<String> {
+        if (deleted.isEmpty()) return emptySet()
+        synchronized(lock) {
+            val records = _records.value
+            val updated = records.map { record -> record.withoutFiles(deleted) }
+            val changed = updated.filterIndexed { index, record -> record !== records[index] }
+                .mapTo(LinkedHashSet<String>()) { it.id }
+            if (changed.isNotEmpty()) save(updated)
+            return changed
+        }
+    }
+}
+
+/**
+ * The record with [deleted]'s claims given up, or the same record when it listed none of them.
+ *
+ * Identity, not equality, is the answer to "did this one change": a record that listed nothing
+ * deleted is handed straight back, so a caller can tell which records the deletion touched.
+ */
+internal fun DesktopPlaylistDownload.withoutFiles(deleted: Set<String>): DesktopPlaylistDownload {
+    if (songs.none { it.videoId in deleted }) return this
+    return copy(
+        songs = songs.map { song ->
+            if (song.videoId in deleted) song.copy(localUri = null, localPath = null) else song
+        },
+    )
+}
+
+/**
+ * The two kinds of song a downloaded collection holds — the ones only it asked for,
+ * and the ones another downloaded collection asked for too.
+ */
+data class DesktopPlaylistRemovalOutline(
+    val own: List<Song>,
+    val shared: List<Song>,
+) {
+    val total: Int get() = own.size + shared.size
+}
+
+/** [DesktopPlaylistDownloads.removalOutline] over a list the caller already has, so it stays pure. */
+internal fun removalOutlineOf(records: List<DesktopPlaylistDownload>, id: String): DesktopPlaylistRemovalOutline {
+    val record = records.firstOrNull { it.id == id } ?: return DesktopPlaylistRemovalOutline(emptyList(), emptyList())
+    val rest = records.filterNot { it.id == id }
+    val claimedElsewhere = rest.flatMapTo(HashSet()) { other -> other.songs.map(Song::videoId) }
+    val own = ArrayList<Song>(record.songs.size)
+    val shared = ArrayList<Song>()
+    val seen = HashSet<String>(record.songs.size)
+    record.songs.forEach { song ->
+        if (!seen.add(song.videoId)) return@forEach
+        if (song.videoId in claimedElsewhere) shared.add(song) else own.add(song)
+    }
+    return DesktopPlaylistRemovalOutline(own = own, shared = shared)
 }
 
 /**
