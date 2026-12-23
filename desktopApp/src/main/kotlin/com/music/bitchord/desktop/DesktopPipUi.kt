@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,6 +45,8 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +71,7 @@ import com.music.bitchord.ui.cursor.IconButton
 import com.music.bitchord.ui.cursor.clickable
 import com.music.bitchord.ui.cursor.handCursor
 import com.music.bitchord.ui.graphics.toImageBitmap
+import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.CanvasContentMode
 import com.music.bitchord.ui.player.FullArtworkBlurBackdrop
@@ -83,6 +89,13 @@ private val PipAccent = Color(0xFFFA2D48)
 private val PipCardRadius = 26.dp
 private val PipCompactRadius = 22.dp
 private val PipDrawerSurface = Color(0xEE14161C)
+
+private fun pipAccentColor(): Color =
+    if (DesktopTheme.useSystemAccent && DesktopTheme.systemAccent != null) DesktopTheme.palette.accent
+    else Color.White
+
+private fun pipOnAccentColor(accent: Color): Color =
+    if (accent.luminance() > 0.55f) Color(0xFF14161A) else Color.White
 
 private enum class PipPopover { NONE, VOLUME, OUTPUT, MORE }
 
@@ -824,54 +837,25 @@ private fun PipProgressBar(
 
     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)) {
         key(gestureTrack) {
-            Slider(
+            PipTrackSlider(
                 value = value,
-                onValueChange = { drag = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (compact) 14.dp else 18.dp)
-                    .handCursor(duration > 0L && !state.controlsLocked)
-                    .testTag("pip-seek"),
                 enabled = duration > 0L && !state.controlsLocked,
+                thumbSize = if (compact) 10.dp else 14.dp,
+                trackHeight = if (compact) 4.dp else 6.dp,
+                inactiveColor = Color.White.copy(alpha = 0.20f),
+                activeColor = Color.White.copy(alpha = if (state.controlsLocked) 0.35f else 0.62f),
+                onValueChange = { drag = it },
                 onValueChangeFinished = {
                     drag?.takeIf { currentTrack == gestureTrack && !state.controlsLocked }?.let {
                         onSeek((it * duration).toLong())
                     }
                     drag = null
                 },
-                thumb = {
-                    val thumbSize = if (compact) 10.dp else 14.dp
-                    Canvas(Modifier.size(thumbSize)) {
-                        val radiusPx = size.minDimension / 2f
-                        drawCircle(
-                            color = Color.Black.copy(alpha = 0.22f),
-                            radius = radiusPx,
-                            center = Offset(center.x, center.y + 1f),
-                        )
-                        drawCircle(Color.White, radius = radiusPx, center = center)
-                    }
-                },
-                track = { slider ->
-                    val thumbSize = if (compact) 10.dp else 14.dp
-                    val trackHeight = if (compact) 4.dp else 6.dp
-                    Canvas(Modifier.fillMaxWidth().height(thumbSize)) {
-                        val barH = trackHeight.toPx()
-                        val topY = (size.height - barH) / 2f
-                        val radius = CornerRadius(barH / 2f)
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.20f),
-                            topLeft = Offset(0f, topY),
-                            size = Size(size.width, barH),
-                            cornerRadius = radius,
-                        )
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = if (state.controlsLocked) 0.35f else 0.62f),
-                            topLeft = Offset(0f, topY),
-                            size = Size(size.width * slider.value.coerceIn(0f, 1f), barH),
-                            cornerRadius = radius,
-                        )
-                    }
-                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 16.dp else 20.dp)
+                    .handCursor(duration > 0L && !state.controlsLocked)
+                    .testTag("pip-seek"),
             )
         }
         val timeStyle = TextStyle(
@@ -934,8 +918,8 @@ private fun PipTransportRow(
                 contentDescription = "Shuffle",
                 tint = when {
                     locked -> Color.White.copy(alpha = 0.28f)
-                    state.shuffle -> PipAccent
-                    else -> Color.White.copy(alpha = 0.78f)
+                    state.shuffle -> pipAccentColor()
+                    else -> Color.White.copy(alpha = 0.58f)
                 },
                 modifier = Modifier.size(if (compact) 16.dp else 22.dp),
             )
@@ -995,8 +979,8 @@ private fun PipTransportRow(
                 contentDescription = "Repeat",
                 tint = when {
                     locked -> Color.White.copy(alpha = 0.28f)
-                    repeatActive -> PipAccent
-                    else -> Color.White.copy(alpha = 0.78f)
+                    repeatActive -> pipAccentColor()
+                    else -> Color.White.copy(alpha = 0.58f)
                 },
                 modifier = Modifier.size(if (compact) 16.dp else 22.dp),
             )
@@ -1130,7 +1114,7 @@ private fun PipQueueDrawer(
             )
             PipQueueTogglePill(
                 label = "AutoMix",
-                icon = DesktopIcons.Audio.GraphicEq,
+                icon = BitChordIcons.AutoMix,
                 active = state.automix,
                 onClick = onToggleAutomix,
                 modifier = Modifier.weight(1f),
@@ -1153,7 +1137,7 @@ private fun PipQueueDrawer(
                             "Clear",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = PipAccent,
+                            color = pipAccentColor(),
                             modifier = Modifier.clickable { onClearUpcoming() },
                         )
                     }
@@ -1210,19 +1194,21 @@ private fun PipQueueTogglePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accent = pipAccentColor()
+    val contentTint = if (active) pipOnAccentColor(accent) else Color.White
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(if (active) PipAccent else Color.White.copy(alpha = 0.12f))
+            .background(if (active) accent else Color.White.copy(alpha = 0.12f))
             .border(1.dp, if (active) Color.Transparent else Color.White.copy(alpha = 0.16f), CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        Icon(icon, contentDescription = null, tint = contentTint, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = contentTint)
     }
 }
 
@@ -1293,18 +1279,16 @@ private fun PipVolumePopover(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            Slider(
+            PipTrackSlider(
                 value = volume.coerceIn(0f, 1f),
+                enabled = true,
+                thumbSize = 12.dp,
+                trackHeight = 4.dp,
+                inactiveColor = Color.White.copy(alpha = 0.24f),
+                activeColor = Color.White,
                 onValueChange = onVolumeChange,
+                onValueChangeFinished = {},
                 modifier = Modifier.weight(1f).height(18.dp),
-                thumb = { Canvas(Modifier.size(11.dp)) { drawCircle(Color.White) } },
-                track = { slider ->
-                    Canvas(Modifier.fillMaxWidth().height(4.dp)) {
-                        val radius = CornerRadius(size.height / 2f)
-                        drawRoundRect(Color.White.copy(alpha = 0.24f), cornerRadius = radius)
-                        drawRoundRect(Color.White, size = Size(size.width * slider.value.coerceIn(0f, 1f), size.height), cornerRadius = radius)
-                    }
-                },
             )
             Text("$pct%", fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f), modifier = Modifier.width(32.dp))
         }
@@ -1357,7 +1341,7 @@ private fun PipOutputPopover(
         Text(
             "Manage devices in main window →",
             fontSize = 11.sp,
-            color = PipAccent,
+            color = if (DesktopTheme.useSystemAccent && DesktopTheme.systemAccent != null) DesktopTheme.palette.accent else Color.White.copy(alpha = 0.88f),
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .fillMaxWidth()
@@ -1413,17 +1397,94 @@ private fun PipMoreMenuPopover(
 private fun PipMenuRow(label: String, tint: Color = Color.White, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val accent = pipAccentColor()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(9.dp))
-            .background(if (hovered) PipAccent else Color.Transparent)
+            .background(if (hovered) accent else Color.Transparent)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = if (hovered) Color.White else tint)
+        Text(
+            label,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (hovered) pipOnAccentColor(accent) else tint,
+        )
+    }
+}
+
+@Composable
+private fun PipTrackSlider(
+    value: Float,
+    enabled: Boolean,
+    thumbSize: Dp,
+    trackHeight: Dp,
+    inactiveColor: Color,
+    activeColor: Color,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = value.coerceIn(0f, 1f)
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val latestEnabled by rememberUpdatedState(enabled)
+    Canvas(
+        modifier = modifier
+            .semantics { if (!enabled) disabled() }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    latestOnChange((offset.x / w).coerceIn(0f, 1f))
+                    latestOnFinished()
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = { if (latestEnabled) latestOnFinished() },
+                    onDragCancel = { if (latestEnabled) latestOnFinished() },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        latestOnChange((change.position.x / w).coerceIn(0f, 1f))
+                    },
+                )
+            },
+    ) {
+        val cy = size.height / 2f
+        val barH = trackHeight.toPx()
+        val radiusPx = thumbSize.toPx() / 2f
+        val thumbX = (radiusPx + (size.width - radiusPx * 2f) * clamped)
+            .coerceIn(radiusPx, (size.width - radiusPx).coerceAtLeast(radiusPx))
+        val corner = CornerRadius(barH / 2f)
+        drawRoundRect(
+            color = inactiveColor,
+            topLeft = Offset(0f, cy - barH / 2f),
+            size = Size(size.width, barH),
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = activeColor,
+            topLeft = Offset(0f, cy - barH / 2f),
+            size = Size(thumbX, barH),
+            cornerRadius = corner,
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.22f),
+            radius = radiusPx,
+            center = Offset(thumbX, cy + 1f),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = radiusPx,
+            center = Offset(thumbX, cy),
+        )
     }
 }
 
