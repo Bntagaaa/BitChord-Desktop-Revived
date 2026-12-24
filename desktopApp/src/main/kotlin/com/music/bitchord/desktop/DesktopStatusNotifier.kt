@@ -325,5 +325,5 @@ internal fun renderTraySvg(svg: ByteArray, size: Int): TrayPixmap? = runCatching
 /** A host picks whichever of these suits its bar; offering one forces a rescale. */
 private val ICON_SIZES = listOf(22, 32, 48)
 
-private fun isLinuxSession(): Boolean =
+internal fun isLinuxSession(): Boolean =
     DesktopPlatform.isLinux
