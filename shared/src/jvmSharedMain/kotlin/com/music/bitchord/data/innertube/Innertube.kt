@@ -643,6 +643,15 @@ object Innertube {
         put("isAudioOnly", true)
     }
 
+    /**
+     * Raw watch-queue (`next`) response for [videoId] without forcing
+     * `isAudioOnly`, used to read YouTube Music's official Song/Video pair
+     * and `segmentMap` alignment.
+     */
+    suspend fun watchNext(videoId: String): JsonObject = postMusic("next") {
+        put("videoId", videoId)
+    }
+
     /** Fetch the public watch-page replay curve as an anonymous web client, without adding to watch history. */
     suspend fun webNext(videoId: String): JsonObject = withRetry(attempts = 2) {
         client.post("$YOUTUBE_ORIGIN/youtubei/v1/next") {

@@ -4208,17 +4208,16 @@ internal fun BitChordDesktopApp(
         mediaVersionJob = scope.launch {
             mediaVersionSwitching = true
             try {
-                val resolved = withContext(Dispatchers.IO) {
-                    if (original.isVideo) YtMusicRepository.resolveAudio(original)
-                    else YtMusicRepository.resolveVideo(original)
+                val resolvedVersion = withContext(Dispatchers.IO) {
+                    YtMusicRepository.otherVersionOf(original)
                 }
                 if (liveQueue.index != slot || liveQueue.current !== original ||
                     activeAccountId != account || !DesktopVideoBeta.enabled.value || DesktopListenTogether.state.value.inParty) return@launch
-                if (resolved == null || resolved.isVideo == original.isVideo) {
+                if (resolvedVersion == null || resolvedVersion.isVideo == original.isVideo) {
                     if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
-                val updated = liveQueue.withMediaVersion(original, resolved) ?: run {
+                val updated = liveQueue.withMediaVersion(original, resolvedVersion.song) ?: run {
                     if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
@@ -4226,7 +4225,7 @@ internal fun BitChordDesktopApp(
                 // Only update the queue and history when the audio-thread handoff has succeeded.
                 // Keeping the existing session prevents an audible stop during the network lookup.
                 val changed = withContext(Dispatchers.IO) {
-                    playbackEngine.switchVersion(original.videoId, replacement)
+                    playbackEngine.switchVersion(original.videoId, replacement, resolvedVersion.map)
                 }
                 if (!changed) {
                     if (manual && liveQueue.current === original) {
