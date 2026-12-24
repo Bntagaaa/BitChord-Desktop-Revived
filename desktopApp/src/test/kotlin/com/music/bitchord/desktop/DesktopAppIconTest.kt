@@ -19,6 +19,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import bitchord.desktopapp.generated.resources.Res
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
 import java.util.UUID
 import java.util.prefs.Preferences
 import kotlinx.coroutines.runBlocking
@@ -85,5 +89,86 @@ class DesktopAppIconTest {
             assertTrue(channel(dark, 1) < 90, "Dark tray pixels must stay dark")
             assertTrue(channel(light, 1) > 220, "Light tray pixels must stay light")
         }
+    }
+
+    @Test fun multiSizeIcoEncodingWritesValidPngInIcoForBothVariants() = runBlocking {
+        val tempDir = Files.createTempDirectory("bitchord-ico-test").toFile()
+        try {
+            val darkImages = DesktopWindowIcon.renderAll(DesktopAppIcon.DARK)
+            val lightImages = DesktopWindowIcon.renderAll(DesktopAppIcon.LIGHT)
+            assertEquals(DesktopWindowIcon.WINDOW_SIZES.size, darkImages.size)
+            assertEquals(DesktopWindowIcon.WINDOW_SIZES.size, lightImages.size)
+
+            val darkIco = assertNotNull(DesktopWindowIcon.ensureVariantIco(DesktopAppIcon.DARK, darkImages, tempDir))
+            val lightIco = assertNotNull(DesktopWindowIcon.ensureVariantIco(DesktopAppIcon.LIGHT, lightImages, tempDir))
+            val darkBytes = darkIco.readBytes()
+            val lightBytes = lightIco.readBytes()
+
+            val header = ByteBuffer.wrap(darkBytes).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(0.toShort(), header.short)
+            assertEquals(1.toShort(), header.short)
+            assertEquals(DesktopWindowIcon.WINDOW_SIZES.size.toShort(), header.short)
+            assertTrue(!darkBytes.contentEquals(lightBytes), "Dark and Light ICO files must differ")
+            assertTrue(darkIco.name == "bitchord-dark.ico")
+            assertTrue(lightIco.name == "bitchord-light.ico")
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test fun linuxDesktopSyncUpdatesOnlyMatchingEntryAndWritesHicolorIcons() = runBlocking {
+        val xdg = Files.createTempDirectory("bitchord-xdg-test").toFile()
+        try {
+            val apps = File(xdg, "applications").apply { mkdirs() }
+            val matching = File(apps, "custom-player.desktop").apply {
+                writeText(
+                    """
+                    [Desktop Entry]
+                    Type=Application
+                    Name=BitChord
+                    Icon=bitchord
+                    StartupWMClass=com-music-bitchord-desktop-MainKt
+
+                    [Desktop Action PlayPause]
+                    Name=Play/Pause
+                    Icon=media-playback-start
+                    """.trimIndent() + "\n",
+                )
+            }
+            val unrelated = File(apps, "other.desktop").apply {
+                writeText("[Desktop Entry]\nName=Other\nIcon=other\n")
+            }
+
+            val lightImages = DesktopWindowIcon.renderAll(DesktopAppIcon.LIGHT)
+            val changed = DesktopLinuxIconSync.sync(
+                icon = DesktopAppIcon.LIGHT,
+                images = lightImages,
+                xdgDataHome = xdg,
+                refreshCaches = false,
+            )
+            assertTrue(changed)
+
+            val updated = matching.readText()
+            assertTrue(updated.contains("Icon=bitchord-light"))
+            assertTrue(updated.contains("Icon=media-playback-start"), "Desktop Action icon must stay untouched")
+            assertEquals("[Desktop Entry]\nName=Other\nIcon=other\n", unrelated.readText())
+            for (size in listOf(48, 128, 256)) {
+                assertTrue(File(xdg, "icons/hicolor/${size}x${size}/apps/bitchord-light.png").isFile)
+            }
+        } finally {
+            xdg.deleteRecursively()
+        }
+    }
+
+    @Test fun linuxDesktopEntryUpdateInsertsMissingIconLineAndEscapesPowerShell() {
+        val inserted = DesktopLinuxIconSync.updateDesktopEntryIcon(
+            "[Desktop Entry]\nName=BitChord\n\n[Desktop Action Next]\nName=Next\n",
+            "bitchord-dark",
+        )
+        assertEquals(
+            "[Desktop Entry]\nName=BitChord\nIcon=bitchord-dark\n\n[Desktop Action Next]\nName=Next\n",
+            inserted,
+        )
+        assertEquals("C:\\Users\\O''Brien\\BitChord.ico", DesktopWindowsShortcutIcon.escapePowerShellSingleQuoted("C:\\Users\\O'Brien\\BitChord.ico"))
     }
 }

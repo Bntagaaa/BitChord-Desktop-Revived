@@ -175,6 +175,9 @@ internal fun DesktopPipWindow(
             val currentCompact by rememberUpdatedState(preferences.compact)
             val currentDrawer by rememberUpdatedState(activeDrawer)
 
+            LaunchedEffect(native, appIcon) {
+                DesktopWindowIcon.applyAndSync(native, appIcon, syncSystemLauncher = false)
+            }
             DisposableEffect(native) {
                 updatePipMinimumSize(native, currentDensity, currentCompact)
                 val listener = object : WindowAdapter() {
@@ -192,6 +195,7 @@ internal fun DesktopPipWindow(
                 native.addHierarchyListener(hierarchy)
                 native.addPropertyChangeListener("graphicsConfiguration", configuration)
                 onDispose {
+                    DesktopWindowIcon.release(native)
                     native.removeWindowListener(listener)
                     native.removeWindowFocusListener(listener)
                     native.removeHierarchyListener(hierarchy)

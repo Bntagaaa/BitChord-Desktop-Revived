@@ -1108,7 +1108,7 @@ internal fun DesktopSettingsScreen(
                 Text(
                     DesktopStrings[
                         "d_app_icon_launcher_note",
-                        "Installed shortcuts and pinned launcher icons may keep the default Dark icon.",
+                        "Updates the running window, taskbar, and tray immediately. Pinned shortcuts and Linux docks sync when writable and may need a launcher refresh.",
                     ],
                     color = DesktopSecondary,
                     style = MaterialTheme.typography.bodySmall,

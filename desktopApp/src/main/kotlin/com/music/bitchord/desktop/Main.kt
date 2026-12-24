@@ -372,8 +372,12 @@ private fun desktopMain(
                 DesktopWindowsCaptionAppearance.setDarkMode(isDarkTheme)
             }
         }
+        LaunchedEffect(composeWindow, appIcon) {
+            DesktopWindowIcon.applyAndSync(composeWindow, appIcon, syncSystemLauncher = true)
+        }
         DisposableEffect(composeWindow) {
             onDispose {
+                DesktopWindowIcon.release(composeWindow)
                 DesktopWindowsCaptionAppearance.detach(composeWindow)
                 if (DesktopPlatform.isWindows) {
                     DesktopWindowsTaskbarControls.detach(composeWindow)

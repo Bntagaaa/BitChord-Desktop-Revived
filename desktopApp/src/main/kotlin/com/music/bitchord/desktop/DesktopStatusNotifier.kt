@@ -274,7 +274,7 @@ internal class DesktopStatusNotifierController(
 private const val AWT_ICON_SIZE = 32
 
 /** The same pixels AWT wants, which counts them the other way round. */
-private fun TrayPixmap.toImage(): java.awt.image.BufferedImage {
+internal fun TrayPixmap.toImage(): java.awt.image.BufferedImage {
     val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
     for (y in 0 until height) {
         for (x in 0 until width) {
