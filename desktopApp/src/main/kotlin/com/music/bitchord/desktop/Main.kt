@@ -41,6 +41,7 @@ import java.awt.event.ComponentEvent
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
 import java.awt.event.WindowStateListener
+import java.awt.Toolkit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -51,6 +52,10 @@ import kotlinx.coroutines.swing.Swing
 import org.jetbrains.compose.resources.painterResource
 
 fun main() {
+    // Needed to set the X11 WM_CLASS to "com-music-bitchord-desktop-MainKt" (StartupWMClass).
+    // To be able to create .desktop files that shows correctly when application is running.
+    Toolkit.getDefaultToolkit()
+
     DesktopStartupDiagnostics.processEntry()
     if (!DesktopSingleInstance.acquireOrNotifyExisting()) {
         kotlin.system.exitProcess(0)
