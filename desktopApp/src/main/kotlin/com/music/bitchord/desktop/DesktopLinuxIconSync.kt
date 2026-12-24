@@ -107,7 +107,11 @@ internal object DesktopLinuxIconSync {
             }
         }
         if (!replaced) {
-            lines.add(entryEnd, "Icon=$iconName")
+            var insertAt = entryEnd
+            while (insertAt > entryStart + 1 && lines[insertAt - 1].isBlank()) {
+                insertAt--
+            }
+            lines.add(insertAt, "Icon=$iconName")
         }
 
         val joined = lines.joinToString(lineSeparator)
