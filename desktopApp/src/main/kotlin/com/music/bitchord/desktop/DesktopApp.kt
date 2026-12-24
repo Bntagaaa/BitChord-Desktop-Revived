@@ -398,6 +398,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -3306,6 +3307,17 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    fun publishLanguageHomeShelves(languageShelves: List<HomeShelf>) {
+        if (languageShelves.isEmpty()) return
+        val existing = (homeState as? UiState.Success)?.data.orEmpty()
+        languageShelves.forEach { homeSeenTitles.add(it.title.lowercase()) }
+        homeState = UiState.Success(DesktopHomeFeedPolicy.insertLanguageShelves(existing, languageShelves))
+        if (!homeRenderedLogged) {
+            homeRenderedLogged = true
+            DesktopStartupDiagnostics.record(DesktopStartupDiagnostics.Milestone.HOME_FEED_RENDERED)
+        }
+    }
+
     /**
      * The phone's Home: the core feed, the account's own Recently Played at its head, and the
      * supplementary browse feeds, all asked for at once and laid down as each lands. Signed out
@@ -3334,7 +3346,14 @@ internal fun BitChordDesktopApp(
         topPicks = null
         topPicksCacheFresh = false
     }
-    LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, topPicksReadyGeneration, DesktopContentPreferences.hideTopPicks) {
+    LaunchedEffect(
+        activeAccountId,
+        activeProfileId,
+        sessionRevision,
+        topPicksReadyGeneration,
+        DesktopContentPreferences.hideTopPicks,
+        DesktopContentPreferences.preferredLanguages,
+    ) {
         if (topPicksReadyGeneration == 0) return@LaunchedEffect
         val shelves = (homeState as? UiState.Success)?.data ?: return@LaunchedEffect
         val identity = selectedHomeIdentity()
@@ -3355,7 +3374,7 @@ internal fun BitChordDesktopApp(
                     ArtistRef(name = entry.title, browseId = id)
                 },
                 songs = replaySummary.songs.map { it.song }.ifEmpty { history },
-                genres = replaySummary.genres.map { it.title },
+                genres = (replaySummary.genres.map { it.title } + DesktopContentPreferences.moodHints()).distinct(),
                 artistPlays = replaySummary.artists.mapNotNull { entry ->
                     val id = entry.browseId?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
                     id to entry.plays
@@ -3478,6 +3497,10 @@ internal fun BitChordDesktopApp(
             }
             homeRecentsLoading = session != null
             var mainFeedError: String? = null
+            val contentFilterConfig = DesktopContentPreferences.filterConfig()
+            val preferredLanguages = DesktopContentPreferences.preferredLanguages
+            val includeIndiaTrending = DesktopContentPreferences.indiaTrendingInPreferredLanguages
+            var pendingLanguageShelves: List<HomeShelf> = emptyList()
             coroutineScope {
                 launch {
                     val result = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) { DesktopSearchClient.home() }
@@ -3490,6 +3513,10 @@ internal fun BitChordDesktopApp(
                         mainFeedError = result?.exceptionOrNull()?.message ?: "Home request timed out"
                     }
                     finishPrimary()
+                    if (pendingLanguageShelves.isNotEmpty()) {
+                        publishLanguageHomeShelves(pendingLanguageShelves)
+                        pendingLanguageShelves = emptyList()
+                    }
                     if (feed != null && identity.matchesSession(session, selectedProfile)) {
                         withContext(Dispatchers.IO) { cache.write(identity, feed.shelves) }
                     }
@@ -3504,14 +3531,30 @@ internal fun BitChordDesktopApp(
                         shelf?.let { publishFresh(listOf(it), prepend = true) }
                     }
                 }
-                DesktopSearchClient.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
+                if (preferredLanguages.isNotEmpty()) {
                     launch {
-                        val shelves = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
-                            DesktopSearchClient.homeSupplement(browseId).getOrNull()
+                        val shelves = DesktopLanguageRecommendations.loadShelves(
+                            languages = preferredLanguages,
+                            includeIndiaTrending = includeIndiaTrending,
+                        )
+                        if (!current() || shelves.isEmpty()) return@launch
+                        if (homeFromCache && primaryPending) {
+                            pendingLanguageShelves = shelves
+                        } else {
+                            publishLanguageHomeShelves(shelves)
                         }
-                        shelves?.let { publishFresh(it) }
                     }
                 }
+                DesktopSearchClient.HOME_SUPPLEMENT_BROWSE_IDS
+                    .filter { browseId -> DesktopHomeFeedPolicy.shouldFetchSupplementBrowseId(browseId, contentFilterConfig) }
+                    .forEach { browseId ->
+                        launch {
+                            val shelves = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
+                                DesktopSearchClient.homeSupplement(browseId).getOrNull()
+                            }
+                            shelves?.let { publishFresh(it) }
+                        }
+                    }
             }
             if (current() && session == DesktopYouTubeAuth.session && homeState is UiState.Loading) {
                 homeState = UiState.Error(mainFeedError ?: "No Home recommendations are available yet")
@@ -3674,33 +3717,62 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    var lastLoadedNewLanguageKey by remember {
+        mutableStateOf<Pair<List<DesktopMusicLanguage>, Boolean>?>(null)
+    }
+
     suspend fun loadNew() {
         if (!youtubeSourceEnabled) {
             newState = UiState.Error("YouTube Music is disabled")
             return
         }
         newState = UiState.Loading
-        // Explore is the country-aware New page feed: its Trending shelf links to
-        // YouTube Music's own regional chart playlist instead of a guessed playlist.
-        DesktopSearchClient.homeSupplement("FEmusic_explore").fold(
-            onSuccess = { feed ->
-                val shelves = feed.filter { shelf ->
-                    shelf.items.isNotEmpty() &&
-                        !shelf.title.contains("episode", ignoreCase = true) &&
-                        !shelf.title.contains("podcast", ignoreCase = true)
+        val preferredLanguages = DesktopContentPreferences.preferredLanguages
+        val includeIndiaTrending = DesktopContentPreferences.indiaTrendingInPreferredLanguages
+        lastLoadedNewLanguageKey = preferredLanguages to includeIndiaTrending
+        // Explore is the country-aware New page feed; when preferred languages are selected,
+        // curated language releases, India Trending, and recommendations lead the New page.
+        coroutineScope {
+            val languageJob = if (preferredLanguages.isNotEmpty()) {
+                async {
+                    DesktopLanguageRecommendations.loadNewPageShelves(
+                        languages = preferredLanguages,
+                        includeIndiaTrending = includeIndiaTrending,
+                    )
                 }
-                newState = if (shelves.isNotEmpty()) UiState.Success(shelves)
-                else UiState.Error("Nothing new to show right now")
-            },
-            onFailure = { failure ->
-                newState = UiState.Error(failure.message ?: "Could not load new music")
-            },
-        )
+            } else {
+                null
+            }
+            val exploreJob = async { DesktopSearchClient.homeSupplement("FEmusic_explore") }
+
+            val curatedShelves = languageJob?.await().orEmpty()
+            val exploreResult = exploreJob.await()
+            val exploreShelves = exploreResult.getOrNull().orEmpty().filter { shelf ->
+                shelf.items.isNotEmpty() &&
+                    !shelf.title.contains("episode", ignoreCase = true) &&
+                    !shelf.title.contains("podcast", ignoreCase = true)
+            }
+            val combined = curatedShelves + exploreShelves
+            newState = when {
+                combined.isNotEmpty() -> UiState.Success(combined)
+                exploreResult.isFailure -> UiState.Error(
+                    exploreResult.exceptionOrNull()?.message ?: "Could not load new music",
+                )
+                else -> UiState.Error("Nothing new to show right now")
+            }
+        }
     }
 
-    LaunchedEffect(destination, newReloads) {
+    LaunchedEffect(
+        destination,
+        newReloads,
+        DesktopContentPreferences.preferredLanguages,
+        DesktopContentPreferences.indiaTrendingInPreferredLanguages,
+    ) {
+        val wantedKey =
+            DesktopContentPreferences.preferredLanguages to DesktopContentPreferences.indiaTrendingInPreferredLanguages
         if (destination == DesktopDestination.NEW &&
-            (newState is UiState.Loading || newReloads > 0)
+            (newState is UiState.Loading || newReloads > 0 || lastLoadedNewLanguageKey != wantedKey)
         ) {
             loadNew()
         }
@@ -6371,7 +6443,7 @@ internal fun BitChordDesktopApp(
                             canGoBack = navHistory.isNotEmpty(),
                             contentPadding = contentPadding,
                         )
-                        destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> {
+                        destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.zenMode && !DesktopContentPreferences.hideHomeMoods -> {
                             val moodGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
                             val moodGridScrolled by remember(moodGridState) {
                                 derivedStateOf {
@@ -6380,6 +6452,7 @@ internal fun BitChordDesktopApp(
                                 }
                             }
                             val moodGridTitle = DesktopStrings["find_your_mood", "Find Your Mood"]
+                            val moodHints = DesktopContentPreferences.moodHints().ifEmpty { TopPicks.regionHints() }
                             DesktopSubPageTopBarHost(
                                 title = moodGridTitle,
                                 canGoBack = true,
@@ -6396,7 +6469,7 @@ internal fun BitChordDesktopApp(
                                     }
                                     MoodGridPage(
                                         gridState = moodGridState,
-                                        onClick = { mood, label -> openTopPick(TopPicks.moodStation(mood), label) },
+                                        onClick = { mood, label -> openTopPick(TopPicks.moodStation(mood, hints = moodHints), label) },
                                         contentPadding = PaddingValues(
                                             top = if (linuxHeaderActive) 8.dp else 68.dp,
                                             bottom = sharedPagePadding.calculateBottomPadding(),
@@ -6415,6 +6488,9 @@ internal fun BitChordDesktopApp(
                             if (linuxHeaderActive) {
                                 DesktopImmersivePageHeader(title = "Home")
                             }
+                            val contentFilterConfig = DesktopContentPreferences.filterConfig()
+                            val moodHints = DesktopContentPreferences.moodHints().ifEmpty { TopPicks.regionHints() }
+                            val hideMoods = DesktopContentPreferences.zenMode || DesktopContentPreferences.hideHomeMoods
                             HomeScreen(
                             topPicks = topPicks.takeIf {
                                 !DesktopContentPreferences.hideTopPicks && homeIdentity == selectedHomeIdentity
@@ -6422,7 +6498,7 @@ internal fun BitChordDesktopApp(
                             topPicksLoading = topPicksLoading && !DesktopContentPreferences.hideTopPicks,
                             listenerName = accounts.firstOrNull { it.accountId == selectedHomeIdentity.accountId }?.name,
                             onTopPickClick = if (DesktopContentPreferences.hideTopPicks) null else ::openTopPick,
-                            onMoodClick = if (DesktopContentPreferences.hideHomeMoods) null else { mood, label -> openTopPick(TopPicks.moodStation(mood), label) },
+                            onMoodClick = if (hideMoods) null else { mood, label -> openTopPick(TopPicks.moodStation(mood, hints = moodHints), label) },
                             onMoodsShowAll = { showMoodGrid = true },
                             // Expanded/fullscreen Now Playing is only a cover over Home. Do not
                             // flip the underlying artwork mode when it opens or closes: doing so
@@ -6430,26 +6506,20 @@ internal fun BitChordDesktopApp(
                             artworkMotion = !shortcutBlockedByModal && overlays.settingsPage == null && shortcutWindowInfo.isWindowFocused && !DesktopAppearanceSettings.reduceAnimation.value,
                             state = if (homeIdentity != selectedHomeIdentity) UiState.Loading
                             else (homeState as? UiState.Success<List<HomeShelf>>)?.let { loaded ->
-                                val prefs = DesktopContentPreferences
-                                val trimmed = loaded.data.mapNotNull { shelf ->
-                                    if (prefs.hideRecents && (shelf.title.equals("Recents", ignoreCase = true) || shelf.title.equals("Recently played", ignoreCase = true))) return@mapNotNull null
-                                    if (!prefs.hideHomeVideos) return@mapNotNull shelf
-                                    if (shelf.layout == com.music.bitchord.data.model.ShelfLayout.VIDEO) return@mapNotNull null
-                                    val kept = shelf.items.filterNot { it.isVideo }
-                                    if (kept.isEmpty()) null else shelf.copy(items = kept)
-                                }
-                                UiState.Success(trimmed)
+                                UiState.Success(DesktopHomeFeedPolicy.filterShelves(loaded.data, contentFilterConfig))
                             } ?: homeState,
                             listState = homeListState,
                             modifier = Modifier.weight(1f),
                             onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
                             onRetry = {
                                 topPicksCacheFresh = false
+                                DesktopLanguageRecommendations.clearCache()
                                 loadHome()
                             },
                             refreshing = false,
                             onRefresh = {
                                 topPicksCacheFresh = false
+                                DesktopLanguageRecommendations.clearCache()
                                 loadHome()
                             },
                             pullState = rememberPullToRefreshState(),
@@ -6493,15 +6563,30 @@ internal fun BitChordDesktopApp(
                             contentPadding = sharedPagePadding,
                         )
                         }
-                        destination == DesktopDestination.NEW -> DesktopNewPage(
-                            state = newState,
-                            listState = newListState,
-                            onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
-                            onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
-                            onRetry = { newReloads++ },
-                            onOpenMore = ::openShelfDestination,
-                            contentPadding = sharedPagePadding,
-                        )
+                        destination == DesktopDestination.NEW -> {
+                            val newFilterConfig = DesktopContentPreferences.filterConfig()
+                            val hasPreferredLanguages = DesktopContentPreferences.preferredLanguages.isNotEmpty()
+                            DesktopNewPage(
+                                state = (newState as? UiState.Success<List<HomeShelf>>)?.let { loaded ->
+                                    UiState.Success(
+                                        DesktopHomeFeedPolicy.filterNewPageShelves(
+                                            loaded.data,
+                                            newFilterConfig,
+                                            hasPreferredLanguages = hasPreferredLanguages,
+                                        ),
+                                    )
+                                } ?: newState,
+                                listState = newListState,
+                                onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
+                                onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
+                                onRetry = {
+                                    DesktopLanguageRecommendations.clearCache()
+                                    newReloads++
+                                },
+                                onOpenMore = ::openShelfDestination,
+                                contentPadding = sharedPagePadding,
+                            )
+                        }
                         (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE) && selectedMoodGenre != null -> {
                             val moodGenreScrolled by remember(moodGenreListState) {
                                 derivedStateOf {
