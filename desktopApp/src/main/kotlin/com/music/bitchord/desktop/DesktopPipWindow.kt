@@ -39,6 +39,7 @@ internal fun DesktopPipWindow(
     val preferences by DesktopPipSettings.state.collectAsState()
     val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
     val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val playAnimationTheme by DesktopPlayAnimationThemeSettings.theme.collectAsState()
     val raise by controller.raise.collectAsState()
     val appIcon by DesktopAppIconSettings.selected.collectAsState()
     var spaceHeld by remember { mutableStateOf(false) }
@@ -146,7 +147,7 @@ internal fun DesktopPipWindow(
                         onPin = { DesktopPipSettings.update { it.copy(pinned = !it.pinned) } },
                         onLyrics = { DesktopPipSettings.update { it.copy(lyrics = !it.lyrics) } },
                         onPlayPause = onPlayPause, onPrevious = onPrevious, onNext = onNext, onSeek = onSeek,
-                        pinSupported = pinSupported)
+                        pinSupported = pinSupported, playAnimationTheme = playAnimationTheme)
                     else Box(Modifier.fillMaxSize())
                 }
             }

@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.settings.PlayAnimationTheme
 import com.music.bitchord.data.settings.PlayerTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,5 +33,15 @@ class DesktopPlayerThemeSettingsTest {
     @Test
     fun `shows the same theme ordering as BitChord mobile`() {
         assertEquals(listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE), PlayerTheme.entries)
+    }
+
+    @Test
+    fun `play animation theme defaults to default and restores every valid option`() {
+        assertEquals(PlayAnimationTheme.DEFAULT, restoreDesktopPlayAnimationTheme(""))
+        assertEquals(PlayAnimationTheme.DEFAULT, restoreDesktopPlayAnimationTheme("UNKNOWN"))
+        PlayAnimationTheme.entries.forEach { option ->
+            assertEquals(option, restoreDesktopPlayAnimationTheme(option.name))
+        }
+        assertEquals(listOf(PlayAnimationTheme.DEFAULT, PlayAnimationTheme.WAVY), PlayAnimationTheme.entries)
     }
 }

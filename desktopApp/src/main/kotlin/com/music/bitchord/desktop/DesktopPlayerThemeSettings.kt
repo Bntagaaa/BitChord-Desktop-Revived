@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.settings.PlayAnimationTheme
 import com.music.bitchord.data.settings.PlayerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,26 @@ internal object DesktopPlayerThemeSettings {
     fun setTheme(value: PlayerTheme) {
         if (selected.value == value) return
         DesktopPersistence().saveString(KEY_PLAYER_THEME, value.name)
+        selected.value = value
+    }
+}
+
+/** Restore the persisted playback progress animation theme, defaulting to [PlayAnimationTheme.DEFAULT]. */
+internal fun restoreDesktopPlayAnimationTheme(stored: String): PlayAnimationTheme =
+    PlayAnimationTheme.entries.firstOrNull { it.name == stored } ?: PlayAnimationTheme.DEFAULT
+
+/** Persist the playback progress animation theme for the player and PiP scrubbers. */
+internal object DesktopPlayAnimationThemeSettings {
+    private const val KEY_PLAY_ANIMATION_THEME = "play_animation_theme"
+
+    private val selected = MutableStateFlow(
+        restoreDesktopPlayAnimationTheme(DesktopPersistence().string(KEY_PLAY_ANIMATION_THEME, "")),
+    )
+    val theme: StateFlow<PlayAnimationTheme> = selected
+
+    fun setTheme(value: PlayAnimationTheme) {
+        if (selected.value == value) return
+        DesktopPersistence().saveString(KEY_PLAY_ANIMATION_THEME, value.name)
         selected.value = value
     }
 }

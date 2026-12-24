@@ -40,15 +40,20 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.settings.MixBlend
+import com.music.bitchord.data.settings.PlayAnimationTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -105,10 +110,17 @@ fun ThinSlider(
     markerColor: Color = Color.White.copy(alpha = 0.5f),
     /** Blend only the narrow track, never its layout or pointer target. */
     vibrant: Boolean = false,
+    /** Progress animation style; [PlayAnimationTheme.WAVY] draws the One UI fluid wave + dot. */
+    playAnimationTheme: PlayAnimationTheme = PlayAnimationTheme.DEFAULT,
+    /** Whether playback is actively advancing, used to animate [PlayAnimationTheme.WAVY]. */
+    isPlaying: Boolean = false,
+    /** Disables continuous wave frame ticks when reduced motion is active. */
+    reduceAnimation: Boolean = false,
 ) {
     var dragging by remember { mutableStateOf(false) }
     val hoverInteraction = remember { MutableInteractionSource() }
     val hovered by hoverInteraction.collectIsHoveredAsState()
+    val wavyMode = playAnimationTheme == PlayAnimationTheme.WAVY
     val height by animateDpAsState(
         targetValue = if (dragging || hovered) activeHeight else idleHeight,
         animationSpec = spring(
@@ -116,6 +128,14 @@ fun ThinSlider(
             stiffness = Spring.StiffnessMedium,
         ),
         label = "sliderHeight",
+    )
+    val wavyThumbRadius by animateDpAsState(
+        targetValue = if (dragging) WAVY_THUMB_ACTIVE_RADIUS else WAVY_THUMB_IDLE_RADIUS,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "wavyThumbRadius",
     )
     // The sheen gets a minimum beat even when the switch resolves instantly —
     // a cached offset can land in a few hundred milliseconds — so its entry,
@@ -155,6 +175,18 @@ fun ThinSlider(
         animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
         label = "fillFactor",
     )
+    val wavyState = rememberWavyProgressState(
+        enabled = wavyMode && !sheenVisible,
+        playing = isPlaying,
+        reduceAnimation = reduceAnimation,
+    )
+    val wavePath = remember { Path() }
+    val density = LocalDensity.current
+    val thumbRadiusPx = with(density) { wavyThumbRadius.toPx() }
+    val currentWavyMode by rememberUpdatedState(wavyMode)
+    val currentThumbRadiusPx by rememberUpdatedState(thumbRadiusPx)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
 
     Box(
         modifier = modifier
@@ -167,10 +199,15 @@ fun ThinSlider(
             // — a drag one plus a tap one — meant taps never landed: the drag
             // detector took the pointer and a tap has no drag to report.
             .pointerInput(Unit) {
+                fun pointerFraction(x: Float): Float = if (currentWavyMode) {
+                    wavyPointerFraction(x, size.width.toFloat(), currentThumbRadiusPx)
+                } else {
+                    (x / size.width).coerceIn(0f, 1f)
+                }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     dragging = true
-                    onValueChange((down.position.x / size.width).coerceIn(0f, 1f))
+                    currentOnValueChange(pointerFraction(down.position.x))
 
                     while (true) {
                         val event = awaitPointerEvent()
@@ -180,88 +217,111 @@ fun ThinSlider(
                             break
                         }
                         if (pointer.positionChanged()) {
-                            onValueChange((pointer.position.x / size.width).coerceIn(0f, 1f))
+                            currentOnValueChange(pointerFraction(pointer.position.x))
                             pointer.consume()
                         }
                     }
 
                     dragging = false
-                    onValueChangeFinished?.invoke()
+                    currentOnValueChangeFinished?.invoke()
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(height)
-                .vibrantDiscChrome(vibrant),
-        ) {
-            val radius = CornerRadius(size.height / 2f)
-            drawRoundRect(color = inactiveColor, cornerRadius = radius)
-            // Between the two track colours, and drawn *under* the played fill:
-            // once the playhead reaches the window the transition is no longer
-            // upcoming, and the ordinary progress colour taking it over is what
-            // says so.
-            //
-            // Feathered at both ends rather than drawn as a capsule of its own:
-            // a blend has no hard edge in time, so the marker shouldn't either.
-            // It is painted across the bar's own capsule, so its ends dissolve
-            // into the track instead of sitting on it as a second pill.
-            shownWindow?.takeIf { windowAlpha > 0f }?.let { window ->
-                val from = size.width * window.start.coerceIn(0f, 1f)
-                val to = size.width * window.endInclusive.coerceIn(0f, 1f)
-                val span = to - from
-                if (span > 0f) {
-                    val feather = (span * WINDOW_FEATHER_SHARE)
-                        .coerceIn(WINDOW_FEATHER_MIN.toPx(), WINDOW_FEATHER_MAX.toPx())
-                        .coerceAtMost(span / 2f)
-                    val f = feather / span
-                    val full = markerColor.alpha * windowAlpha
-                    // Smoothstep down each feather: no slope break where the
-                    // ramp meets the flat middle, so there is no line for the
-                    // eye to catch at either end.
-                    val ramp = (0..WINDOW_FEATHER_STEPS).map { step ->
-                        val t = step / WINDOW_FEATHER_STEPS.toFloat()
-                        t to markerColor.copy(alpha = full * t * t * (3f - 2f * t))
-                    }
-                    val stops = ramp.map { (t, c) -> f * t to c } +
-                        ramp.reversed().map { (t, c) -> 1f - f * t to c }
+        if (wavyMode) {
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(activeHeight + 16.dp)
+                    .vibrantDiscChrome(vibrant),
+            ) {
+                val trackHeight = WAVY_TRACK_HEIGHT.toPx()
+                val centerY = size.height / 2f
+                val trackTop = centerY - trackHeight / 2f
+                val radius = CornerRadius(trackHeight / 2f)
+                val cover = if (dragging) 0f else mixPulse?.cover ?: 0f
+                val base = value.coerceIn(0f, 1f)
+                val fraction = base + (1f - base) * cover
+                val thumbX = wavyThumbCenterX(fraction, size.width, thumbRadiusPx)
+                val filledEnd = (thumbX - thumbRadiusPx * 0.75f).coerceAtLeast(0f) * fillFactor
+                val unplayedStart = (thumbX + thumbRadiusPx * 0.75f * fillFactor).coerceAtMost(size.width)
+                val unplayedWidth = (size.width - unplayedStart).coerceAtLeast(0f)
+                if (unplayedWidth > 0f) {
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colorStops = stops.toTypedArray(),
-                            startX = from,
-                            endX = to,
-                        ),
-                        size = size,
+                        color = inactiveColor,
+                        topLeft = Offset(unplayedStart, trackTop),
+                        size = Size(unplayedWidth, trackHeight),
                         cornerRadius = radius,
                     )
                 }
+                shownWindow?.takeIf { windowAlpha > 0f }?.let { window ->
+                    drawTransitionWindow(window, windowAlpha, markerColor, trackTop, trackHeight, radius, minStart = unplayedStart)
+                }
+                val fillAlpha = if (dragging) activeColor.alpha else mixPulse?.alpha(activeColor.alpha) ?: activeColor.alpha
+                if (filledEnd > 0f) {
+                    drawWavyTrackFill(
+                        path = wavePath,
+                        filledEnd = filledEnd,
+                        centerY = centerY,
+                        trackHeight = trackHeight,
+                        maxAmplitude = WAVY_MAX_AMPLITUDE.toPx(),
+                        wavelength = WAVY_WAVELENGTH.toPx(),
+                        waveAmplitude = wavyState.amplitude * fillFactor,
+                        phase1 = wavyState.phase1,
+                        phase2 = wavyState.phase2,
+                        color = activeColor.copy(alpha = fillAlpha * WAVY_FILL_ALPHA_SHARE),
+                    )
+                }
+                if (fillFactor > 0.05f) {
+                    val thumbAlpha = if (vibrant) fillAlpha else (fillAlpha / 0.92f).coerceIn(0f, 1f)
+                    drawCircle(
+                        color = activeColor.copy(alpha = thumbAlpha * fillFactor),
+                        radius = thumbRadiusPx * fillFactor,
+                        center = Offset(thumbX, centerY),
+                    )
+                }
             }
-            // While a blend runs the whole bar is the fill, outgoing song and
-            // incoming alike, and it is the fill's opacity that carries the mix:
-            // brightest on each beat, easing down between them over the unplayed
-            // track colour. A drag in progress always shows the finger.
-            val cover = if (dragging) 0f else mixPulse?.cover ?: 0f
-            val base = value.coerceIn(0f, 1f)
-            val fraction = base + (1f - base) * cover
-            // Scaled by [fillFactor]: retracted to nothing while the sheen
-            // runs (two white signals on one bar would read as progress
-            // fighting the wait) and slid back in when the switch lands. The
-            // capsule's minimum width rides the same factor, so the nub at
-            // zero progress retires with the fill instead of sitting as a
-            // dot under the sheen.
-            val filled = size.width * fraction * fillFactor
-            if (filled > 0f) {
-                val alpha = if (dragging) activeColor.alpha else mixPulse?.alpha(activeColor.alpha) ?: activeColor.alpha
-                drawRoundRect(
-                    color = activeColor.copy(alpha = alpha),
-                    size = Size(
-                        filled.coerceAtLeast(size.height * fillFactor).coerceAtMost(size.width),
-                        size.height,
-                    ),
-                    cornerRadius = radius,
-                )
+        } else {
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(height)
+                    .vibrantDiscChrome(vibrant),
+            ) {
+                val radius = CornerRadius(size.height / 2f)
+                drawRoundRect(color = inactiveColor, cornerRadius = radius)
+                // Between the two track colours, and drawn *under* the played fill:
+                // once the playhead reaches the window the transition is no longer
+                // upcoming, and the ordinary progress colour taking it over is what
+                // says so.
+                shownWindow?.takeIf { windowAlpha > 0f }?.let { window ->
+                    drawTransitionWindow(window, windowAlpha, markerColor, 0f, size.height, radius)
+                }
+                // While a blend runs the whole bar is the fill, outgoing song and
+                // incoming alike, and it is the fill's opacity that carries the mix:
+                // brightest on each beat, easing down between them over the unplayed
+                // track colour. A drag in progress always shows the finger.
+                val cover = if (dragging) 0f else mixPulse?.cover ?: 0f
+                val base = value.coerceIn(0f, 1f)
+                val fraction = base + (1f - base) * cover
+                // Scaled by [fillFactor]: retracted to nothing while the sheen
+                // runs (two white signals on one bar would read as progress
+                // fighting the wait) and slid back in when the switch lands. The
+                // capsule's minimum width rides the same factor, so the nub at
+                // zero progress retires with the fill instead of sitting as a
+                // dot under the sheen.
+                val filled = size.width * fraction * fillFactor
+                if (filled > 0f) {
+                    val alpha = if (dragging) activeColor.alpha else mixPulse?.alpha(activeColor.alpha) ?: activeColor.alpha
+                    drawRoundRect(
+                        color = activeColor.copy(alpha = alpha),
+                        size = Size(
+                            filled.coerceAtLeast(size.height * fillFactor).coerceAtMost(size.width),
+                            size.height,
+                        ),
+                        cornerRadius = radius,
+                    )
+                }
             }
         }
         // Composed only while switching or mixing. The infinite animation therefore costs no
@@ -281,10 +341,63 @@ fun ThinSlider(
                 ),
             exit = fadeOut(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)),
         ) {
-            MixSheen(height = height, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeColor)
+            MixSheen(
+                height = if (wavyMode) WAVY_TRACK_HEIGHT else height,
+                color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeColor,
+            )
         }
     }
 }
+
+/**
+ * Feathered upcoming Automix window painted across the track capsule so its ends dissolve
+ * smoothly into the unplayed bar.
+ */
+private fun DrawScope.drawTransitionWindow(
+    window: ClosedFloatingPointRange<Float>,
+    windowAlpha: Float,
+    markerColor: Color,
+    top: Float,
+    trackHeight: Float,
+    radius: CornerRadius,
+    minStart: Float = 0f,
+) {
+    val from = maxOf(size.width * window.start.coerceIn(0f, 1f), minStart)
+    val to = size.width * window.endInclusive.coerceIn(0f, 1f)
+    val span = to - from
+    if (span <= 0f) return
+    val feather = (span * WINDOW_FEATHER_SHARE)
+        .coerceIn(WINDOW_FEATHER_MIN.toPx(), WINDOW_FEATHER_MAX.toPx())
+        .coerceAtMost(span / 2f)
+    val f = feather / span
+    val full = markerColor.alpha * windowAlpha
+    // Smoothstep down each feather: no slope break where the
+    // ramp meets the flat middle, so there is no line for the
+    // eye to catch at either end.
+    val ramp = (0..WINDOW_FEATHER_STEPS).map { step ->
+        val t = step / WINDOW_FEATHER_STEPS.toFloat()
+        t to markerColor.copy(alpha = full * t * t * (3f - 2f * t))
+    }
+    val stops = ramp.map { (t, c) -> f * t to c } +
+        ramp.reversed().map { (t, c) -> 1f - f * t to c }
+    drawRoundRect(
+        brush = Brush.horizontalGradient(
+            colorStops = stops.toTypedArray(),
+            startX = from,
+            endX = to,
+        ),
+        topLeft = Offset(minStart, top),
+        size = Size((size.width - minStart).coerceAtLeast(0f), trackHeight),
+        cornerRadius = radius,
+    )
+}
+
+private val WAVY_TRACK_HEIGHT = 4.5.dp
+private val WAVY_THUMB_IDLE_RADIUS = 6.5.dp
+private val WAVY_THUMB_ACTIVE_RADIUS = 8.dp
+private val WAVY_MAX_AMPLITUDE = 13.dp
+private val WAVY_WAVELENGTH = 128.dp
+private const val WAVY_FILL_ALPHA_SHARE = 0.72f
 
 private const val SHEEN_BAND_FRACTION = 0.34f
 

@@ -1975,7 +1975,8 @@ fun NowPlayingScreen(
                     scrubber = {
                         PlayerScrubber(shown = shown, durationMs = durationMs,
                             loading = audioVersionSwitching, mixing = mixing && !scrub.scrubbing,
-                            transitionWindow = null, onScrub = onScrub, onScrubFinished = onScrubFinished) {}
+                            transitionWindow = null, onScrub = onScrub, onScrubFinished = onScrubFinished,
+                            isPlaying = isPlaying) {}
                     },
                     transport = {
                         TransportRow(isPlaying, isLoading || audioVersionSwitching,
@@ -2024,6 +2025,7 @@ fun NowPlayingScreen(
                                 ?.let { it.start..it.end },
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
+                            isPlaying = isPlaying,
                         ) {
                             PlaybackQualityLabel(
                                 song = song,
@@ -2240,6 +2242,7 @@ fun NowPlayingScreen(
                             ?.let { it.start..it.end },
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
+                        isPlaying = isPlaying,
                     ) {
                         PlaybackQualityLabel(
                             song = song,
@@ -4184,6 +4187,7 @@ fun NowPlayingScreen(
                             ?.let { it.start..it.end },
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
+                        isPlaying = isPlaying,
                     ) {
                         PlaybackQualityLabel(
                             song = song,
