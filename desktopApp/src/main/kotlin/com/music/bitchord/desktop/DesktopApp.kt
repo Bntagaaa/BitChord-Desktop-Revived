@@ -4891,6 +4891,25 @@ internal fun BitChordDesktopApp(
             LaunchedEffect(tintedPageVisible) {
                 if (!tintedPageVisible) artistBackdropColor = null
             }
+            val playlistMenuActions = remember(accountPlaylists, playlists, youtubeSignedIn, playlistBusy, playlistError) {
+                DesktopPlaylistMenuActions(
+                    accountPlaylists = accountPlaylists,
+                    localPlaylists = playlists,
+                    signedIn = youtubeSignedIn,
+                    busy = playlistBusy,
+                    error = playlistError,
+                    onClearError = { playlistError = null },
+                    onPickAccount = { song, playlist, onDone ->
+                        addToAccountPlaylistFor(listOf(song), playlist, onDone)
+                    },
+                    onPickLocal = { song, playlist, onDone ->
+                        addToLocalPlaylistFor(listOf(song), playlist, onDone)
+                    },
+                    onCreate = { song, title, privacy, onDone ->
+                        createPlaylistFor(listOf(song), title, privacy, onDone)
+                    },
+                )
+            }
             CompositionLocalProvider(
                 LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { tintedPageVisible },
             ) {
@@ -4912,6 +4931,7 @@ internal fun BitChordDesktopApp(
                 sidePanelOpen = overlays.sidePanel != null,
                 nowPlayingOverlayOpen = overlays.nowPlaying,
                 menuPortal = menuPortal,
+                playlistMenuActions = playlistMenuActions,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
                 // Only Replay dresses itself; everywhere else the chrome sits on the plain surface.
                 backdrop = { transparentBase ->
@@ -8685,6 +8705,7 @@ internal fun DesktopFrame(
     sidePanelOpen: Boolean = false,
     nowPlayingOverlayOpen: Boolean = false,
     menuPortal: DesktopMenuPortalState,
+    playlistMenuActions: DesktopPlaylistMenuActions? = null,
     onMenuClosed: () -> Unit,
     modifier: Modifier = Modifier,
     sidebarCollapsed: Boolean,
@@ -8865,25 +8886,6 @@ internal fun DesktopFrame(
         Modifier
     }
     val pageTitleTopPadding = if (hasIntegratedTitleBarSpacer) 0.dp else 8.dp
-    val playlistMenuActions = remember(accountPlaylists, playlists, youtubeSignedIn, playlistBusy, playlistError) {
-        DesktopPlaylistMenuActions(
-            accountPlaylists = accountPlaylists,
-            localPlaylists = playlists,
-            signedIn = youtubeSignedIn,
-            busy = playlistBusy,
-            error = playlistError,
-            onClearError = { playlistError = null },
-            onPickAccount = { song, playlist, onDone ->
-                addToAccountPlaylistFor(listOf(song), playlist, onDone)
-            },
-            onPickLocal = { song, playlist, onDone ->
-                addToLocalPlaylistFor(listOf(song), playlist, onDone)
-            },
-            onCreate = { song, title, privacy, onDone ->
-                createPlaylistFor(listOf(song), title, privacy, onDone)
-            },
-        )
-    }
     CompositionLocalProvider(
         LocalDesktopHaze provides haze,
         LocalDesktopBackdrop provides appBackdrop,
