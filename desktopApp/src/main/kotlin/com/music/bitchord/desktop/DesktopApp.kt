@@ -48,6 +48,18 @@ import com.music.bitchord.ui.player.rememberArtworkColors
 import com.music.bitchord.ui.replay.ReplayCreditCard
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import com.music.bitchord.ui.components.CAP_BRIM_WIDTH
+import com.music.bitchord.ui.components.CAP_BRIM_X
+import com.music.bitchord.ui.components.CAP_BRIM_Y
+import com.music.bitchord.ui.components.CAP_UNITS_H
+import com.music.bitchord.ui.components.CAP_UNITS_W
+import com.music.bitchord.ui.components.SantaCap
+import com.music.bitchord.ui.components.Snowfall
+import com.music.bitchord.ui.components.isHolidaySeason
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.spotify.SpotifyLibrary
@@ -620,6 +632,9 @@ internal fun BitChordDesktopApp(
         }
     }
     var sidebarCollapsed by remember { mutableStateOf(persistence.string("sidebar_collapsed", "false") == "true") }
+    val holidaySeason = remember { isHolidaySeason() }
+    var christmasSnowBurst by remember { mutableIntStateOf(0) }
+    val christmasSession = remember(persistence) { DesktopChristmasSession(persistence) }
     // Expanded drawer is temporary and must not change the saved desktop preference.
     var sidebarDrawerOpen by remember { mutableStateOf(false) }
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
@@ -1154,6 +1169,7 @@ internal fun BitChordDesktopApp(
     fun playCurrent(startPlaying: Boolean = true) {
         val requestedAt = System.nanoTime()
         val song = liveQueue.current ?: return
+        DesktopChristmasProgress.onTrackBecameCurrent(persistence, song)
         selectedSong = song
         history = (listOf(song) + history.filterNot { it.videoId == song.videoId }).take(50)
         if (PhoneConnectController.remote.value.active) {
@@ -1289,6 +1305,26 @@ internal fun BitChordDesktopApp(
         }
         preShuffleOrder = if (shuffle) built.timeline.map(DesktopQueue::orderKey) else emptyList()
         playCurrent()
+    }
+
+    /** Plays the holiday Christmas playlist from the Santa cap, resuming ordered progress. */
+    fun playChristmas() {
+        christmasSnowBurst++
+        if (partyTrackChangeBlocked()) return
+        christmasSession.load(scope) { result ->
+            result.fold(
+                onSuccess = { playlist ->
+                    val source = DesktopQueueSource("Christmas Hits", PlaybackSourceType.BROWSE, playlist.browseId)
+                    shuffle = playlist.shuffle
+                    persistence.saveBoolean("shuffle", playlist.shuffle)
+                    playbackService.shuffleState.value = playlist.shuffle
+                    playSongs(playlist.songs, playlist.start, source)
+                },
+                onFailure = {
+                    DesktopPlayerHost.showMessage("Could not load Christmas tracks")
+                },
+            )
+        }
     }
 
     /**
@@ -4890,6 +4926,9 @@ internal fun BitChordDesktopApp(
             LaunchedEffect(tintedPageVisible) {
                 if (!tintedPageVisible) artistBackdropColor = null
             }
+            LaunchedEffect(liveQueue.current?.queueEntryId, liveQueue.current?.videoId) {
+                DesktopChristmasProgress.onTrackBecameCurrent(persistence, liveQueue.current)
+            }
             val playlistMenuActions = remember(accountPlaylists, playlists, youtubeSignedIn, playlistBusy, playlistError) {
                 DesktopPlaylistMenuActions(
                     accountPlaylists = accountPlaylists,
@@ -4915,6 +4954,7 @@ internal fun BitChordDesktopApp(
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
+                christmasSnowBurst = christmasSnowBurst,
                 sidebarCollapsed = sidebarCollapsed,
                 sidebarDrawerOpen = sidebarDrawerOpen,
                 onSidebarCollapsedChange = { collapsed ->
@@ -5197,6 +5237,7 @@ internal fun BitChordDesktopApp(
                                 spotifyReloads++
                             }
                         },
+                        onSantaCapTap = if (holidaySeason) ::playChristmas else null,
                     )
                 },
                 topBar = { _ ->
@@ -7621,6 +7662,7 @@ private fun DesktopSidebar(
     onConnectSpotify: () -> Unit,
     onReloadPlaylists: () -> Unit,
     onReloadSpotifyPlaylists: () -> Unit,
+    onSantaCapTap: (() -> Unit)? = null,
 ) {
     val width by animateDpAsState(
         targetValue = if (collapsed) 72.dp else 200.dp,
@@ -7740,12 +7782,28 @@ private fun DesktopSidebar(
                         onClick = onToggleCollapse,
                         modifier = Modifier.registerTitleBarInteractive("sidebar_toggle_collapsed"),
                     ) {
-                        Image(
-                            painter = painterResource(Res.drawable.bitchord_logo_original),
-                            contentDescription = "Expand sidebar",
-                            colorFilter = ColorFilter.tint(DesktopForeground),
-                            modifier = Modifier.width(28.dp).height(18.dp),
-                        )
+                        Box(Modifier.width(28.dp).height(18.dp)) {
+                            Image(
+                                painter = painterResource(Res.drawable.bitchord_logo_original),
+                                contentDescription = "Expand sidebar",
+                                colorFilter = ColorFilter.tint(DesktopForeground),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (onSantaCapTap != null) {
+                                val capW = 28.dp * (0.66f / CAP_BRIM_WIDTH)
+                                val capH = capW * (CAP_UNITS_H / CAP_UNITS_W)
+                                SantaCap(
+                                    Modifier
+                                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                        .offset(28.dp * 0.52f - capW * CAP_BRIM_X, 18.dp * 0.21f - capH * CAP_BRIM_Y)
+                                        .size(capW, capH)
+                                        .graphicsLayer {
+                                            rotationZ = -18f
+                                            transformOrigin = TransformOrigin(CAP_BRIM_X, CAP_BRIM_Y)
+                                        },
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(if (linuxImmersive.active) 8.dp else 16.dp))
@@ -7772,6 +7830,18 @@ private fun DesktopSidebar(
                 }
                 Spacer(Modifier.height(8.dp))
             } else {
+                val brandScope = rememberCoroutineScope()
+                val capWobble = remember { Animatable(0f) }
+                val triggerSantaCap = onSantaCapTap?.let { tap ->
+                    {
+                        tap()
+                        brandScope.launch {
+                            capWobble.snapTo(0f)
+                            capWobble.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 260f), initialVelocity = 420f)
+                        }
+                        Unit
+                    }
+                }
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -7782,25 +7852,60 @@ private fun DesktopSidebar(
                         .padding(start = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Image(
-                        painter = painterResource(Res.drawable.bitchord_logo_original),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(DesktopForeground),
-                        modifier = Modifier.width(24.dp).height(15.dp),
-                    )
-                    // Keep the compact, proportional wordmark clear at 80% through 125%
-                    // UI zoom. The SVG also has breathing room around its glyph outlines.
-                    Spacer(Modifier.width(8.dp))
-                    Image(
-                        painter = painterResource(Res.drawable.bitchord_wordmark),
-                        contentDescription = "BitChord",
+                    Row(
                         modifier = Modifier
-                            .width(74.dp * wordmarkScaleCompensation)
-                            .height(15.dp * wordmarkScaleCompensation),
-                        alignment = Alignment.CenterStart,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.tint(DesktopForeground),
-                    )
+                            .then(
+                                if (triggerSantaCap != null) {
+                                    Modifier
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClickLabel = "Play Christmas music",
+                                            onClick = triggerSantaCap,
+                                        )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(24.dp).height(15.dp)) {
+                            Image(
+                                painter = painterResource(Res.drawable.bitchord_logo_original),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(DesktopForeground),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (triggerSantaCap != null) {
+                                val capW = 24.dp * (0.66f / CAP_BRIM_WIDTH)
+                                val capH = capW * (CAP_UNITS_H / CAP_UNITS_W)
+                                SantaCap(
+                                    Modifier
+                                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                        .offset(24.dp * 0.52f - capW * CAP_BRIM_X, 15.dp * 0.21f - capH * CAP_BRIM_Y)
+                                        .size(capW, capH)
+                                        .graphicsLayer {
+                                            rotationZ = -18f + capWobble.value
+                                            transformOrigin = TransformOrigin(CAP_BRIM_X, CAP_BRIM_Y)
+                                        },
+                                )
+                            }
+                        }
+                        // Keep the compact, proportional wordmark clear at 80% through 125%
+                        // UI zoom. The SVG also has breathing room around its glyph outlines.
+                        Spacer(Modifier.width(8.dp))
+                        Image(
+                            painter = painterResource(Res.drawable.bitchord_wordmark),
+                            contentDescription = "BitChord",
+                            modifier = Modifier
+                                .width(74.dp * wordmarkScaleCompensation)
+                                .height(15.dp * wordmarkScaleCompensation),
+                            alignment = Alignment.CenterStart,
+                            contentScale = ContentScale.Fit,
+                            colorFilter = ColorFilter.tint(DesktopForeground),
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = onToggleCollapse,
@@ -8715,6 +8820,7 @@ internal fun DesktopFrame(
     /** The column on the far side of the page — the lyrics or the queue, when one is open. */
     trailing: @Composable () -> Unit = {},
     overlay: @Composable () -> Unit = {},
+    christmasSnowBurst: Int = 0,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val haze = remember { HazeState() }
@@ -9081,6 +9187,7 @@ internal fun DesktopFrame(
                     ) {
                         overlay()
                     }
+                    Snowfall(christmasSnowBurst)
                 }
             }
             if (integratedCaptionActive && windowActions != null) {
