@@ -6010,6 +6010,7 @@ internal fun BitChordDesktopApp(
                             shelves = currentShelves,
                             includeTopPicks = !DesktopContentPreferences.hideTopPicks,
                             includeMoods = !DesktopContentPreferences.hideHomeMoods,
+                            includeSpeedDial = DesktopContentPreferences.homeSpeedDial,
                             onSave = DesktopContentPreferences::updateHomeLayout,
                             onDismiss = { overlays.homeLayout = false },
                         )

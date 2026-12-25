@@ -36,6 +36,29 @@ class DesktopHomeLayoutTest {
     }
 
     @Test
+    fun naturalHomeSectionsPlacesSpeedDialFirstWithoutDuplicatingSourceShelf() {
+        val shelves = listOf(
+            HomeShelf(title = "Listen again", items = emptyList(), layout = ShelfLayout.CARDS),
+            HomeShelf(title = "Mixed for you", items = emptyList(), layout = ShelfLayout.CARDS),
+        )
+        val sections = naturalHomeSections(
+            shelves = shelves,
+            includeTopPicks = true,
+            includeMoods = true,
+            includeSpeedDial = true,
+        )
+        assertEquals(
+            listOf(
+                HomeLayout.keyForShelf("Listen again", "Recents"),
+                HomeLayout.TOP_PICKS,
+                HomeLayout.FIND_YOUR_MOOD,
+                HomeLayout.shelfKey("Mixed for you"),
+            ),
+            sections.map(HomeSectionPref::key),
+        )
+    }
+
+    @Test
     fun moveHomeSectionReordersWithinBounds() {
         val initial = listOf(
             HomeSectionPref("a", "A"),

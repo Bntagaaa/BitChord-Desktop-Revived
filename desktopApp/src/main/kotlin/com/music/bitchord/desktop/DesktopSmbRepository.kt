@@ -20,7 +20,7 @@ import kotlin.streams.toList
 internal object DesktopSmbRepository {
     private val persistence = DesktopPersistence()
     private const val KEY_SHARE_PATH = "smb_share_path"
-    private val AUDIO_EXTS = setOf("mp3", "flac", "alac", "m4a", "aac", "ogg", "opus", "wav", "aiff")
+    private val AUDIO_EXTS = setOf("mp3", "m4a", "flac", "alac", "ogg", "opus", "aac", "wav", "wma", "aif", "aiff", "webm")
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp")
     private val COVER_NAMES = listOf("cover", "folder", "front", "album", "artwork")
 

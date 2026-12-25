@@ -35,6 +35,7 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.SectionHeaderSkeleton
 import com.music.bitchord.ui.components.ShelfRow
@@ -47,7 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Tiles stacked in each column of the Speed Dial grid. */
-private const val SPEED_DIAL_ROWS = 3
+private const val SPEED_DIAL_ROWS = 2
 
 /** Columns shown on narrow viewports (3 whole + sliver of 4th). */
 private const val SPEED_DIAL_COLUMNS_IN_VIEW = 3.35f
@@ -78,21 +79,21 @@ fun isSpeedDialSource(title: String): Boolean {
     return SPEED_DIAL_SOURCE_TITLES.any { it.equals(trimmed, ignoreCase = true) }
 }
 
-private fun speedDialMetrics(maxWidth: Dp): Pair<Dp, Int> {
+private fun speedDialMetrics(maxWidth: Dp, gutter: Dp): Pair<Dp, Int> {
     if (maxWidth >= 600.dp) {
-        val available = (maxWidth - PAGE_GUTTER * 2).coerceAtLeast(1.dp)
+        val available = (maxWidth - gutter * 2).coerceAtLeast(1.dp)
         val colsInView = ((available + SPEED_DIAL_GAP) / 164.dp).toInt().coerceIn(4, 6)
         val tile = ((available - SPEED_DIAL_GAP * (colsInView - 1)) / colsInView)
             .coerceIn(SPEED_DIAL_TILE_MIN_WIDE, SPEED_DIAL_TILE_MAX_WIDE)
         return tile to colsInView
     }
-    val inView = maxWidth - PAGE_GUTTER - SPEED_DIAL_GAP * SPEED_DIAL_COLUMNS_IN_VIEW
+    val inView = maxWidth - gutter - SPEED_DIAL_GAP * SPEED_DIAL_COLUMNS_IN_VIEW
     return minOf(inView / SPEED_DIAL_COLUMNS_IN_VIEW, SPEED_DIAL_TILE_MAX_COMPACT) to 4
 }
 
 /**
  * Speed dial: YouTube's picks of what the account plays most, as a balanced
- * 3-row horizontal grid that fills desktop rows cleanly without a ragged tail.
+ * 2-row horizontal grid that fills desktop rows cleanly without a ragged tail.
  */
 @Composable
 internal fun SpeedDialShelf(
@@ -103,6 +104,7 @@ internal fun SpeedDialShelf(
     currentSong: Song?,
     isPlaying: Boolean,
 ) {
+    val gutter = if (LocalDesktopCompactHeadings.current) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val balancedItems = remember(shelf.items) {
         if (shelf.items.size >= SPEED_DIAL_ROWS * 2) {
             shelf.items.take((shelf.items.size / SPEED_DIAL_ROWS) * SPEED_DIAL_ROWS)
@@ -114,9 +116,9 @@ internal fun SpeedDialShelf(
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(title)
         BoxWithConstraints {
-            val (tile, _) = speedDialMetrics(maxWidth)
+            val (tile, _) = speedDialMetrics(maxWidth, gutter)
             ShelfRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                contentPadding = PaddingValues(horizontal = gutter),
                 horizontalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP),
             ) {
                 items(columns, contentType = { "speed-dial-column" }) { column ->
@@ -141,10 +143,11 @@ fun LazyListScope.speedDialSkeleton() {
     item(key = "skeleton:speed-dial") {
         Column(Modifier.padding(bottom = 26.dp)) {
             SectionHeaderSkeleton()
+            val gutter = if (LocalDesktopCompactHeadings.current) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
             BoxWithConstraints {
-                val (tile, cols) = speedDialMetrics(maxWidth)
+                val (tile, cols) = speedDialMetrics(maxWidth, gutter)
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    contentPadding = PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP),
                     userScrollEnabled = false,
                 ) {

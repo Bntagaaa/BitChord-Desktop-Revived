@@ -31,7 +31,7 @@ internal object DesktopWebDavRepository {
     private const val KEY_PASS_FALLBACK = "webdav_password_fallback"
     private val SECRET_ATTRS = mapOf("application" to "bitchord", "credential" to "webdav_password")
 
-    private val AUDIO_EXTS = setOf("mp3", "flac", "alac", "m4a", "aac", "ogg", "opus", "wav", "aiff")
+    private val AUDIO_EXTS = setOf("mp3", "m4a", "flac", "alac", "ogg", "opus", "aac", "wav", "wma", "aif", "aiff", "webm")
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp")
     private val COVER_NAMES = listOf("cover", "folder", "front", "album", "artwork")
 
@@ -125,7 +125,7 @@ internal object DesktopWebDavRepository {
                 val target = "${cfg.url}/$encoded"
                 val req = Request.Builder()
                     .url(target)
-                    .put(localFile.asRequestBody("application/octet-stream".toMediaType()))
+                    .put(localFile.asRequestBody(mimeForExtension(ext(localFile.name)).toMediaType()))
                     .apply {
                         if (cfg.username.isNotBlank() || cfg.password.isNotBlank()) {
                             header("Authorization", Credentials.basic(cfg.username, cfg.password))
@@ -195,4 +195,18 @@ internal object DesktopWebDavRepository {
     }
 
     private fun ext(url: String): String = url.substringAfterLast('.', "").substringBefore('?').lowercase(Locale.ROOT)
+
+    private fun mimeForExtension(ext: String): String = when (ext.lowercase(Locale.ROOT)) {
+        "webm" -> "audio/webm"
+        "wma" -> "audio/x-ms-wma"
+        "aif", "aiff" -> "audio/aiff"
+        "mp3" -> "audio/mpeg"
+        "m4a", "alac" -> "audio/mp4"
+        "flac" -> "audio/flac"
+        "ogg" -> "audio/ogg"
+        "opus" -> "audio/opus"
+        "aac" -> "audio/aac"
+        "wav" -> "audio/wav"
+        else -> "application/octet-stream"
+    }
 }
