@@ -9724,8 +9724,9 @@ private fun DesktopArtistBanner(
     onShowInfo: (() -> Unit)?,
 ) {
     val reducedBlur = DesktopAppearanceSettings.isBlurReduced()
+    val disableArtistVideo by DesktopAppearanceSettings.disableArtistVideo.collectAsState()
     val compact = headerWidth < 650.dp
-    val motionUrl = if (heroSource == ArtistHeroSource.APPLE_MOTION) {
+    val motionUrl = if (heroSource == ArtistHeroSource.APPLE_MOTION && !disableArtistVideo) {
         appleArt?.wideVideoUrl ?: appleArt?.squareVideoUrl
     } else {
         null

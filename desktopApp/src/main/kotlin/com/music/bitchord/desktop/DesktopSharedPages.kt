@@ -63,6 +63,7 @@ internal object DesktopAppUiHost : AppUiHost {
     }
     override suspend fun artistMotion(browseId: String, artistName: String): com.music.bitchord.data.canvas.CanvasArtwork? {
         if (!DesktopPlayerSettings.animatedCanvas.value) return null
+        if (DesktopAppearanceSettings.disableArtistVideo.value) return null
         val art = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             DesktopAppleArtistArtRepository.artFor(artistName)
         } ?: return null

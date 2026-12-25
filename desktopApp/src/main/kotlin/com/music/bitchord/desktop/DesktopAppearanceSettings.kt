@@ -132,8 +132,6 @@ internal object DesktopAppearanceSettings {
     private val _micaSidebar = flag(KEY_MICA_SIDEBAR, DesktopSidebarMica.isSupported)
     private val _hideVolumeBar = flag(KEY_HIDE_VOLUME_BAR, false)
     private val _showQueueHistory = flag(KEY_SHOW_QUEUE_HISTORY, true)
-    private val _hideSongStatus = flag(KEY_HIDE_SONG_STATUS, false)
-    private val _showListenTogetherButton = flag(KEY_SHOW_LISTEN_TOGETHER_BUTTON, true)
     private val _disableArtistVideo = flag(KEY_DISABLE_ARTIST_VIDEO, false)
     private val _fullBleedDetailArtwork = flag(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
     private val _glassPerformance = flag(KEY_GLASS_PERFORMANCE, false)
@@ -200,8 +198,6 @@ internal object DesktopAppearanceSettings {
     /** Shows up to 25 previously played songs above Now Playing in the queue. */
     val showQueueHistory: StateFlow<Boolean> = _showQueueHistory
 
-    val hideSongStatus: StateFlow<Boolean> = _hideSongStatus
-    val showListenTogetherButton: StateFlow<Boolean> = _showListenTogetherButton
     val disableArtistVideo: StateFlow<Boolean> = _disableArtistVideo
     val fullBleedDetailArtwork: StateFlow<Boolean> = _fullBleedDetailArtwork
     val glassPerformance: StateFlow<Boolean> = _glassPerformance
@@ -255,8 +251,6 @@ internal object DesktopAppearanceSettings {
     fun setHideVolumeBar(value: Boolean) = write(KEY_HIDE_VOLUME_BAR, value, _hideVolumeBar)
 
     fun setShowQueueHistory(value: Boolean) = write(KEY_SHOW_QUEUE_HISTORY, value, _showQueueHistory)
-    fun setHideSongStatus(value: Boolean) = write(KEY_HIDE_SONG_STATUS, value, _hideSongStatus)
-    fun setShowListenTogetherButton(value: Boolean) = write(KEY_SHOW_LISTEN_TOGETHER_BUTTON, value, _showListenTogetherButton)
     fun setDisableArtistVideo(value: Boolean) = write(KEY_DISABLE_ARTIST_VIDEO, value, _disableArtistVideo)
     fun setFullBleedDetailArtwork(value: Boolean) = write(KEY_FULL_BLEED_DETAIL_ARTWORK, value, _fullBleedDetailArtwork)
     fun setGlassPerformance(value: Boolean) = write(KEY_GLASS_PERFORMANCE, value, _glassPerformance)
@@ -294,8 +288,6 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     internal const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
-    internal const val KEY_HIDE_SONG_STATUS = "hide_song_status"
-    internal const val KEY_SHOW_LISTEN_TOGETHER_BUTTON = "show_listen_together_button"
     internal const val KEY_DISABLE_ARTIST_VIDEO = "disable_artist_video"
     internal const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     internal const val KEY_GLASS_PERFORMANCE = "glass_performance"

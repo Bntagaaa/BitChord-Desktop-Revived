@@ -1349,8 +1349,7 @@ fun NowPlayingScreen(
     // answering to that preference exactly as before.
     // A music video sits in the card's place at its own 16:9, never full bleed.
     val heroMode = !videoMode && (
-        spotifyCanvasOnPhone ||
-            (fullBleedArt && playerFillsWindow(windowWidth))
+        spotifyCanvasOnPhone || fullBleedArt
         )
 
     // Whether there's a still image to blow out — a placeholder tile is a card

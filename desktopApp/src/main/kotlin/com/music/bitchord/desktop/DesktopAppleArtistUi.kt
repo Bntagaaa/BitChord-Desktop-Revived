@@ -166,7 +166,8 @@ internal fun DesktopAppleArtistHeader(
                 }
             } else {
                 hero?.let { Image(it, null, Modifier.matchParentSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop) }
-                val video = art?.wideVideoUrl ?: art?.squareVideoUrl
+                val disableArtistVideo by DesktopAppearanceSettings.disableArtistVideo.collectAsState()
+                val video = if (disableArtistVideo) null else art?.wideVideoUrl ?: art?.squareVideoUrl
                 if (video != null) {
                     DesktopContinuedArtistMotionView(
                         url = video,

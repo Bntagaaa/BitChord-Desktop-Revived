@@ -685,22 +685,6 @@ internal fun DesktopSettingsScreen(
             DesktopAppearanceSettings::setDisableArtistVideo,
             icon = DesktopIcons.Settings.VisibilityOff,
         )
-        val hideSongStatus by DesktopAppearanceSettings.hideSongStatus.collectAsState()
-        toggle(
-            DesktopStrings["hide_song_status", "Hide song status"],
-            DesktopStrings["hide_song_status_subtitle", "Hides the 'Playing from...' status line on the player"],
-            hideSongStatus,
-            DesktopAppearanceSettings::setHideSongStatus,
-            icon = DesktopIcons.Settings.VisibilityOff,
-        )
-        val showListenTogetherBtn by DesktopAppearanceSettings.showListenTogetherButton.collectAsState()
-        toggle(
-            DesktopStrings["show_listen_together_button", "Show Listen Together button"],
-            DesktopStrings["show_listen_together_button_subtitle", "Shows the Listen Together shortcut between lyrics and queue"],
-            showListenTogetherBtn,
-            DesktopAppearanceSettings::setShowListenTogetherButton,
-            icon = DesktopIcons.Status.Groups,
-        )
         toggle(
             "Sidebar glow",
             if (effectiveReduceBlur) {
