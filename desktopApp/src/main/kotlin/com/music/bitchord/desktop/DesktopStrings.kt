@@ -23,6 +23,7 @@ object DesktopStrings {
         DesktopLanguage("en", "English"),
         DesktopLanguage("de", "Deutsch"),
         DesktopLanguage("es", "Español"),
+        DesktopLanguage("fa", "فارسی"),
         DesktopLanguage("fr", "Français"),
         DesktopLanguage("he", "עברית"),
         DesktopLanguage("hi", "हिन्दी"),
@@ -33,8 +34,11 @@ object DesktopStrings {
         DesktopLanguage("pl", "Polski"),
         DesktopLanguage("pt", "Português"),
         DesktopLanguage("ru", "Русский"),
+        DesktopLanguage("sv", "Svenska"),
         DesktopLanguage("tr", "Türkçe"),
         DesktopLanguage("zh", "中文"),
+        DesktopLanguage("zh-HK", "中文 (香港)"),
+        DesktopLanguage("zh-TW", "中文 (繁體)"),
     )
 
     private val english: Map<String, String> by lazy { catalogue("en") }

@@ -104,6 +104,8 @@ data class Song(
      * the track played as a 128kbps MP3.
      */
     val sourceQuality: String? = null,
+    /** Whether the source advertised a hi-res lossless stream (>48 kHz or >16-bit). */
+    val sourceHiRes: Boolean = false,
     /** Explicit-content state from the catalogue; null when that source does not say. */
     val isExplicit: Boolean? = null,
     /**
@@ -151,6 +153,7 @@ data class Song(
         localDateAddedSeconds: Long? = null,
         localDateModifiedSeconds: Long? = null,
         sourceQuality: String? = null,
+        sourceHiRes: Boolean = false,
         isExplicit: Boolean? = null,
         playbackSource: String? = null,
         playbackSourceType: PlaybackSourceType? = null,
@@ -177,6 +180,7 @@ data class Song(
         localDateAddedSeconds = localDateAddedSeconds,
         localDateModifiedSeconds = localDateModifiedSeconds,
         sourceQuality = sourceQuality,
+        sourceHiRes = sourceHiRes,
         isExplicit = isExplicit,
         playbackSource = playbackSource,
         playbackSourceType = playbackSourceType,
@@ -503,6 +507,17 @@ private fun HomeShelf.releaseFeedKeys(): Set<String> = items.mapNotNullTo(HashSe
 data class HomeFeed(
     val shelves: List<HomeShelf>,
     val continuation: String?,
+    /** The mood chips across the top of YouTube Music's Home; only the first page has them. */
+    val chips: List<HomeChip> = emptyList(),
+)
+
+/**
+ * One of the chips across the top of YouTube Music's Home: Energize, Workout,
+ * Relax, Podcasts and the rest. [params] asks FEmusic_home for that chip's feed.
+ */
+data class HomeChip(
+    val title: String,
+    val params: String,
 )
 
 /** One server-defined group of the buttons shown on Explore. */

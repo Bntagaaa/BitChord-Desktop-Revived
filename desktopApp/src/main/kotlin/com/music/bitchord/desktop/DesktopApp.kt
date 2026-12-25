@@ -638,6 +638,9 @@ internal fun BitChordDesktopApp(
     // page shows recent searches rather than a result set.
     val searchCommitted by searchSession.committed
     var searchScrollReset by remember { mutableStateOf(0) }
+    var searchingAddons by remember { mutableStateOf(false) }
+    var addonSearchState by remember { mutableStateOf<UiState<List<Song>>?>(null) }
+    var addonSearchJob by remember { mutableStateOf<Job?>(null) }
     var searchFocusRequested by remember { mutableStateOf(false) }
     // A typed query alone must never keep its dropdown open after Search loses focus.
     val searchInputFocused by searchSession.inputFocused
@@ -676,6 +679,8 @@ internal fun BitChordDesktopApp(
     // The home feed is paged: `FEmusic_home` answers with a couple of shelves and a token, and
     // everything else arrives by following it.
     var homeContinuation by remember { mutableStateOf<String?>(null) }
+    var homeChips by remember { mutableStateOf<List<com.music.bitchord.data.model.HomeChip>>(emptyList()) }
+    var selectedHomeChip by remember { mutableStateOf<com.music.bitchord.data.model.HomeChip?>(null) }
     var homeLoadingMore by remember { mutableStateOf(false) }
     // Recently Played has its own request and its own skeleton at the head of the page, as on the
     // phone; it is only asked for with an account to have played on.
@@ -3087,6 +3092,22 @@ internal fun BitChordDesktopApp(
             }
         }
         val request = searchSession.submit() ?: return
+        if (searchingAddons) {
+            addonSearchJob?.cancel()
+            DesktopAddonSearch.record(request.query)
+            addonSearchState = UiState.Loading
+            searchSuggestions = emptyList()
+            searchTypeahead = emptyList()
+            searchFocusRequested = false
+            searchScrollReset++
+            addonSearchJob = scope.launch {
+                DesktopAddonSearch.searchAll(sourceConfigs, request.query).fold(
+                    onSuccess = { addonSearchState = UiState.Success(it) },
+                    onFailure = { addonSearchState = UiState.Error(it.message ?: "Addon search failed") },
+                )
+            }
+            return
+        }
         typedHit?.let(::recordSongSearch)
         searchJob?.cancel()
         overlays.settingsPage = null
@@ -3567,17 +3588,21 @@ internal fun BitChordDesktopApp(
             var mainFeedError: String? = null
             coroutineScope {
                 launch {
-                    val result = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) { DesktopSearchClient.home() }
+                    val chipParams = selectedHomeChip?.params
+                    val result = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) { DesktopSearchClient.home(chipParams) }
                     if (!current() || session != DesktopYouTubeAuth.session) return@launch
                     val feed = result?.getOrNull()
                     if (feed != null) {
                         homeContinuation = feed.continuation
+                        if (chipParams == null && feed.chips.isNotEmpty()) {
+                            homeChips = feed.chips
+                        }
                         publishFresh(feed.shelves, mainPage = true)
                     } else {
                         mainFeedError = result?.exceptionOrNull()?.message ?: "Home request timed out"
                     }
                     finishPrimary()
-                    if (feed != null && identity.matchesSession(session, selectedProfile)) {
+                    if (feed != null && chipParams == null && identity.matchesSession(session, selectedProfile)) {
                         withContext(Dispatchers.IO) { cache.write(identity, feed.shelves) }
                     }
                 }
@@ -3778,8 +3803,10 @@ internal fun BitChordDesktopApp(
             onSuccess = { feed ->
                 val shelves = feed.filter { shelf ->
                     shelf.items.isNotEmpty() &&
-                        !shelf.title.contains("episode", ignoreCase = true) &&
-                        !shelf.title.contains("podcast", ignoreCase = true)
+                        (DesktopContentPreferences.showPodcasts || (
+                            !shelf.title.contains("episode", ignoreCase = true) &&
+                                !shelf.title.contains("podcast", ignoreCase = true)
+                            ))
                 }
                 newState = if (shelves.isNotEmpty()) UiState.Success(shelves)
                 else UiState.Error("Nothing new to show right now")
@@ -6582,6 +6609,12 @@ internal fun BitChordDesktopApp(
                             leadHero = false,
                             onShelfOpen = ::openShelfDestination,
                             homeLayout = DesktopContentPreferences.homeLayout,
+                            chips = if (DesktopContentPreferences.hideHomeChips) emptyList() else homeChips,
+                            selectedChip = selectedHomeChip,
+                            onChipSelect = { chip ->
+                                selectedHomeChip = chip
+                                loadHome()
+                            },
                         )
                         }
                         destination == DesktopDestination.RADIO -> Column(Modifier.fillMaxSize()) {
@@ -6663,6 +6696,40 @@ internal fun BitChordDesktopApp(
                             query = query,
                             onQueryChange = ::editQuery,
                             filter = searchFilter,
+                            searchingAddons = searchingAddons,
+                            addonResults = addonSearchState,
+                            sourceSwitcher = if (sourceConfigs.any { it.enabled && it.isComplete && it.kind == DesktopSourceKind.ADDON }) {
+                                {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                                    ) {
+                                        listOf(false to "YouTube Music", true to "Addons").forEach { (addonsMode, label) ->
+                                            val selected = searchingAddons == addonsMode
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (selected) DesktopAccent else DesktopForeground.copy(alpha = 0.09f),
+                                                    )
+                                                    .clickable {
+                                                        searchingAddons = addonsMode
+                                                        if (addonsMode && query.isNotBlank()) search()
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    color = if (selected) DesktopTheme.palette.onAccent else DesktopForeground,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                             // The playing row's indicator, as the phone passes it: the engine's
                             // live state, not the selection a track change publishes behind it.
                             currentSong = playback.song,
@@ -6781,7 +6848,7 @@ internal fun BitChordDesktopApp(
                                     )
                                 }
                             },
-                            showLanding = !searchCommitted,
+                            showLanding = !searchCommitted && !searchingAddons,
                             landingSuggestionsEnabled = searchTyping,
                             onLandingOutsidePress = {
                                 // Observe, don't consume, the click: the first press may also

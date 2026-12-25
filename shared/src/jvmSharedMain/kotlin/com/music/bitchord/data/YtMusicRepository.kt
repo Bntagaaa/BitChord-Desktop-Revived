@@ -64,10 +64,15 @@ object YtMusicRepository {
      * shelves the same way the official app does as you scroll; signed out
      * it's empty and there's nothing more to fetch.
      */
-    suspend fun home(): Result<HomeFeed> = call("home") {
-        val home = Innertube.browse("FEmusic_home")
-        HomeFeed(InnertubeParser.parseHome(home), InnertubeParser.continuationToken(home))
-    }
+    suspend fun home(chipParams: String? = null): Result<HomeFeed> =
+        call(if (chipParams == null) "home" else "home:chip") {
+            val home = Innertube.browse("FEmusic_home", chipParams)
+            HomeFeed(
+                shelves = InnertubeParser.parseHome(home),
+                continuation = InnertubeParser.continuationToken(home),
+                chips = if (chipParams == null) InnertubeParser.parseHomeChips(home) else emptyList(),
+            )
+        }
 
     /** Recently played is rendered independently, at the top of the Play page. */
     suspend fun homeRecentlyPlayed(): Result<HomeShelf?> = call("home:recent") { recentlyPlayed() }

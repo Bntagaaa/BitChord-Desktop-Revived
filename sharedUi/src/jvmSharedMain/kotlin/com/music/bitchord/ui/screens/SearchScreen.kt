@@ -109,6 +109,8 @@ import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.components.SourceQualityBadge
+import com.music.bitchord.ui.components.sourceQualityBadge
 import com.music.bitchord.ui.components.desktopPageGutter
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
@@ -175,6 +177,9 @@ fun SearchScreen(
     searchingLibrary: Boolean = false,
     /** The Library source's tracks for [query]; null while nothing is typed. */
     libraryResults: UiState<List<Song>>? = null,
+    /** Whether the page is searching enabled addons directly. */
+    searchingAddons: Boolean = false,
+    addonResults: UiState<List<Song>>? = null,
     /** Files on the device are a running order to play through, not a station seed. */
     onLibrarySongClick: (List<Song>, Int) -> Unit = onSongClick,
     /**
@@ -233,15 +238,15 @@ fun SearchScreen(
     // MainViewModel.suggestions. Nothing below it is worth showing while it is
     // up: the results are for whatever was searched before this edit began,
     // and so are the filter tabs above them.
-    val suggesting = suggestions.isNotEmpty() && !searchingLibrary &&
+    val suggesting = suggestions.isNotEmpty() && !searchingLibrary && !searchingAddons &&
         (!showLanding || landingSuggestionsEnabled)
     // Live media results arrive from the parallel typeahead pipeline; show
     // them only while the user is still typing (suggestions visible), so they
     // appear as a dropdown beneath the text completions rather than floating
     // after the search has committed.
     val showTypeahead = typeaheadResults.isNotEmpty() && suggesting
-    LaunchedEffect(listState, results, loadingMore, searchingLibrary) {
-        if (results !is UiState.Success || searchingLibrary) return@LaunchedEffect
+    LaunchedEffect(listState, results, loadingMore, searchingLibrary, searchingAddons) {
+        if (results !is UiState.Success || searchingLibrary || searchingAddons) return@LaunchedEffect
         snapshotFlow {
             val layout = listState.layoutInfo
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
@@ -271,10 +276,10 @@ fun SearchScreen(
                         onQueryChange = onQueryChange,
                         onSubmit = onSubmit,
                         focusRequester = focusRequester,
-                        placeholder = if (searchingLibrary) {
-                            stringResource(Res.string.search_library_hint)
-                        } else {
-                            stringResource(Res.string.search_hint)
+                        placeholder = when {
+                            searchingLibrary -> stringResource(Res.string.search_library_hint)
+                            searchingAddons -> stringResource(Res.string.search_addons_hint)
+                            else -> stringResource(Res.string.search_hint)
                         },
                         modifier = Modifier.padding(start = desktopPageGutter(), end = desktopPageGutter(), bottom = 4.dp),
                     )
@@ -295,7 +300,7 @@ fun SearchScreen(
             // they stay up for an empty or failed search too, or picking a filter
             // that finds nothing would take away the control needed to leave it.
             // They are YouTube's categories, so the Library source has none.
-            if (results != null && !suggesting && !searchingLibrary) {
+            if (results != null && !suggesting && !searchingLibrary && !searchingAddons) {
                 SearchFilterTabs(filter = filter, onFilterChange = onFilterChange, signedIn = signedIn)
             }
         }
@@ -397,6 +402,15 @@ fun SearchScreen(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     onSongClick = onLibrarySongClick,
+                    onSongLongPress = onSongLongPress,
+                    onSongSwipe = onSongSwipe,
+                )
+                searchingAddons -> addonSearchResults(
+                    query = query.trim(),
+                    results = addonResults,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    onSongClick = onSongClick,
                     onSongLongPress = onSongLongPress,
                     onSongSwipe = onSongSwipe,
                 )
@@ -618,6 +632,60 @@ private fun LazyListScope.librarySearchResults(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outline,
                     )
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.addonSearchResults(
+    query: String,
+    results: UiState<List<Song>>?,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onSongClick: (List<Song>, Int) -> Unit,
+    onSongLongPress: (Song) -> Unit,
+    onSongSwipe: (Song) -> Unit,
+) {
+    when (results) {
+        null -> item(key = "addons:empty") {
+            MessageState(stringResource(Res.string.search_addons_empty))
+        }
+        UiState.Loading -> songListSkeleton(keyPrefix = "skeleton:search:addons")
+        is UiState.Error -> item(key = "addons:error") { MessageState(results.message) }
+        is UiState.Success -> if (results.data.isEmpty()) {
+            item(key = "addons:no-match") {
+                MessageState(stringResource(Res.string.search_addons_no_results, query))
+            }
+        } else {
+            val tracks = results.data
+            itemsIndexed(tracks, key = { index, song -> "addon_${song.videoId}_$index" }) { index, song ->
+                Column(Modifier.fillMaxWidth()) {
+                    SongRow(
+                        song = song,
+                        onClick = { onSongClick(tracks, index) },
+                        onLongPress = { onSongLongPress(song) },
+                        onSwipeToQueue = { onSongSwipe(song) },
+                        isCurrent = song.isSameTrackAs(currentSong),
+                        isPlaying = isPlaying && song.isSameTrackAs(currentSong),
+                        searchPlayingStyle = true,
+                        activeTint = PlayingAccent,
+                    )
+                    song.sourceQualityBadge()?.let { badge ->
+                        SourceQualityBadge(
+                            quality = badge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET, bottom = 6.dp),
+                        )
+                    }
+                    if (index < tracks.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                    }
                 }
             }
         }

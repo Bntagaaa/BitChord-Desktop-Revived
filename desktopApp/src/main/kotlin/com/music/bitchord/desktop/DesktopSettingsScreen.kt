@@ -147,6 +147,7 @@ internal fun DesktopSettingsScreen(
     onCustomizeHome: () -> Unit = {},
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
+    var editingSignatureApi by remember { mutableStateOf(false) }
     var pendingResetMode by remember { mutableStateOf<DesktopResetMode?>(null) }
     var confirmImportBackup by remember { mutableStateOf(false) }
     var backupStatusDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -688,6 +689,23 @@ internal fun DesktopSettingsScreen(
                     "To use Spotify Canvas, provide your Spotify sp_dc cookie."
                 },
                 onClick = { onOpenPage(SPOTIFY_CANVAS) },
+            )
+        }
+        val signatureApiUrl by DesktopSignatureSettings.url.collectAsState()
+        row(
+            DesktopStrings["artist_signatures_url", "Signature API URL"],
+            signatureApiUrl.ifBlank { DesktopStrings["artist_signatures_unconfigured", "Not configured — click to set API URL"] },
+            "artist signature handwritten logo api health",
+            icon = true,
+        ) {
+            DesktopSettingsRow(
+                DesktopStrings["artist_signatures_url", "Signature API URL"],
+                subtitle = signatureApiUrl.ifBlank {
+                    DesktopStrings["artist_signatures_unconfigured", "Not configured — click to set API URL"]
+                },
+                icon = DesktopIcons.Settings.Appearance,
+                value = if (signatureApiUrl.isNotBlank()) "Configured" else "Off",
+                onClick = { editingSignatureApi = true },
             )
         }
         toggle(
@@ -1236,6 +1254,12 @@ internal fun DesktopSettingsScreen(
                 },
                 onTest = onTestSource,
             )
+        }
+    }
+
+    if (editingSignatureApi) {
+        DesktopModalPortal {
+            DesktopSignatureApiDialog(onDismiss = { editingSignatureApi = false })
         }
     }
 

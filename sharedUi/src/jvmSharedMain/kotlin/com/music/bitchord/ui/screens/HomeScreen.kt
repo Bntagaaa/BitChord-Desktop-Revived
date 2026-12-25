@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.foundation.lazy.items
@@ -92,6 +93,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.HomeChip
 import com.music.bitchord.data.model.HomeLayout
 import com.music.bitchord.data.model.HomeSectionPref
 import com.music.bitchord.data.model.HomeShelf
@@ -291,8 +293,13 @@ fun HomeScreen(
      * the default: the feed's order, every row shown.
      */
     homeLayout: HomeLayout = HomeLayout.Default,
+    /** YouTube Music's category chips across the top of Home. */
+    chips: List<HomeChip> = emptyList(),
+    selectedChip: HomeChip? = null,
+    onChipSelect: ((HomeChip?) -> Unit)? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
+    val speedDialOn by SpeedDialSetting.enabled.collectAsStateWithLifecycle()
     val compactHeadings = LocalDesktopCompactHeadings.current
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -328,6 +335,11 @@ fun HomeScreen(
         ) {
             if (title != null) {
                 item { HomeTitle(title) }
+            }
+            if (onChipSelect != null && chips.isNotEmpty()) {
+                item(key = "home-chips") {
+                    HomeChipRow(chips = chips, selected = selectedChip, onSelect = onChipSelect)
+                }
             }
             if (!signedIn && onSignIn != null) {
                 item {
@@ -401,6 +413,7 @@ fun HomeScreen(
                             )
                         },
                         onShelfOpen = onShelfOpen,
+                        speedDialGrid = speedDialOn,
                     )
                     if (loadingMore) feedMoreSkeleton()
                 }
@@ -453,7 +466,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
     recentsViewType: LibraryViewType,
     onRecentsViewTypeToggle: () -> Unit,
     onShelfOpen: ((HomeShelf) -> Unit)?,
+    speedDialGrid: Boolean = false,
 ) {
+    val speedDialKey = if (speedDialGrid) {
+        shelves.firstOrNull { isSpeedDialSource(it.title) && it.items.isNotEmpty() }
+            ?.let { HomeLayout.keyForShelf(it.title, RECENTS_TITLE) }
+    } else {
+        null
+    }
     val natural = buildList {
         if (onTopPickClick != null) {
             add(HomeSectionPref(HomeLayout.TOP_PICKS, "Top Picks"))
@@ -503,7 +523,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
                 }
                 item(key = section.key, contentType = shelfContentType) {
                     val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
-                    if (isRecentShelf) {
+                    if (section.key == speedDialKey) {
+                        SpeedDialShelf(
+                            shelf = shelf,
+                            title = stringResource(Res.string.speed_dial),
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                        )
+                    } else if (isRecentShelf) {
                         RecentShelf(
                             shelf = shelf,
                             viewType = recentsViewType,
@@ -533,6 +562,43 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeChipRow(
+    chips: List<HomeChip>,
+    selected: HomeChip?,
+    onSelect: (HomeChip?) -> Unit,
+) {
+    val gutter = if (LocalDesktopCompactHeadings.current) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+        contentPadding = PaddingValues(horizontal = gutter),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(chips, key = { it.title }) { chip ->
+            val isSelected = chip == selected
+            val ink = MaterialTheme.colorScheme.onSurface
+            val fill by animateColorAsState(if (isSelected) ink else ink.copy(alpha = 0.1f), label = "chipFill")
+            val label by animateColorAsState(if (isSelected) MaterialTheme.colorScheme.surface else ink, label = "chipLabel")
+            Box(
+                modifier = Modifier
+                    .height(34.dp)
+                    .clip(CircleShape)
+                    .background(fill)
+                    .clickable { onSelect(if (isSelected) null else chip) }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = chip.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = label,
+                    maxLines = 1,
+                )
             }
         }
     }
