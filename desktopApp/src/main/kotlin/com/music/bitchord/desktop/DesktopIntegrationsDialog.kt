@@ -70,6 +70,7 @@ internal fun DesktopIntegrationsPage(
     onOpenListenBrainz: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<DiscordField?>(null) }
+    var editingResonance by remember { mutableStateOf(false) }
     val local by DesktopDiscordRpc.localClient.collectAsState()
     val token by DesktopDiscordRpc.token.collectAsState()
     val username by DesktopDiscordRpc.username.collectAsState()
@@ -107,7 +108,12 @@ internal fun DesktopIntegrationsPage(
                 onClick = onOpenDiscord,
             )
         }
-        ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onEdit = { editing = it })
+        ScrobblingSection(onOpenLastfm, onOpenListenBrainz, onOpenResonance = { editingResonance = true }, onEdit = { editing = it })
+    }
+    if (editingResonance) {
+        DesktopModalPortal {
+            DesktopResonanceDialog(onDismiss = { editingResonance = false })
+        }
     }
     editing?.let { field ->
         DesktopModalPortal {
@@ -395,6 +401,7 @@ private fun DiscordSection(
 private fun ScrobblingSection(
     onOpenLastfm: () -> Unit,
     onOpenListenBrainz: () -> Unit,
+    onOpenResonance: () -> Unit,
     onEdit: (DiscordField) -> Unit,
 ) {
     val lastfmEnabled by DesktopScrobbleSettings.lastfmEnabled.collectAsState()
@@ -478,6 +485,15 @@ private fun ScrobblingSection(
                 },
             )
         }
+        IntegrationRule()
+        val resonanceCfg by DesktopResonanceManager.config.collectAsState()
+        PanelActionRow(
+            title = "Resonance",
+            icon = DesktopIcons.Settings.ServerRack,
+            subtitle = if (resonanceCfg.isConfigured) "${resonanceCfg.server} (${resonanceCfg.username})" else "Self-hosted scrobbler with offline outbox",
+            destructive = false,
+            onClick = onOpenResonance,
+        )
         IntegrationRule()
         PanelSwitchRow(
             title = "Last.fm",

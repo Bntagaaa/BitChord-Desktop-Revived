@@ -6,7 +6,7 @@
     "shared/src/jvmSharedMain/kotlin/com/music/bitchord/playback/smart/AnalysisStore.kt": "77732073ebbd10289018dfd65e876a34e2289df98006294c99699dd993bc9c1d",
     "shared/src/jvmSharedMain/kotlin/com/music/bitchord/playback/smart/BeatTracker.kt": "08cbdf541d35eb77c36f17ea40cbc6a83a16c190821b33633c6a22c729929c93",
     "shared/src/jvmSharedMain/kotlin/com/music/bitchord/playback/smart/VocalTracker.kt": "cee4476fbb70fb0ac238f89c0d31bec314a20fbef12ad826633f065f3476d682",
-    "shared/src/jvmSharedMain/kotlin/com/music/bitchord/playback/smart/AutoMixSession.kt": "b4b399eb7c691c4f809caffd24b607dc97c810f2e82e6a6ede8bfeea820d4f34"
+    "shared/src/jvmSharedMain/kotlin/com/music/bitchord/playback/smart/AutoMixSession.kt": "071a2bc3317fa797b7958b2bc1d1e5128dd584604d83dfc44f3f197871dcb609"
   },
   "files": {
     "app/src/main/assets/beat_this_final0_q8.onnx": "7801f9c1adfd5ff193f37ececa3320bf1fda1ddee2bf7de341cea4c25ffd0acd",

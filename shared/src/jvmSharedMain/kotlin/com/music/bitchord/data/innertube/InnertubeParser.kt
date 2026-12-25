@@ -9,6 +9,7 @@ import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.completeArtistCredits
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.HomeChip
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.LikeStatus
@@ -206,6 +207,26 @@ object InnertubeParser {
                 ?: section.o("gridRenderer")?.let(::gridShelf)
         }
     }
+
+    /**
+     * The chips across the top of Home. Each one's navigation endpoint is
+     * FEmusic_home again, with the params that narrow it to that chip.
+     */
+    fun parseHomeChips(response: JsonObject): List<HomeChip> =
+        response.o("contents")
+            .o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull()
+            .o("tabRenderer").o("content").o("sectionListRenderer")
+            .o("header").o("chipCloudRenderer").a("chips")
+            .orEmpty()
+            .mapNotNull { chip ->
+                val renderer = chip.o("chipCloudChipRenderer") ?: return@mapNotNull null
+                val endpoint = renderer.o("navigationEndpoint").o("browseEndpoint") ?: return@mapNotNull null
+                if (endpoint.s("browseId") != "FEmusic_home") return@mapNotNull null
+                val params = endpoint.s("params")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val title = renderer.o("text").runs().trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                HomeChip(title, params)
+            }
+            .distinctBy { it.title }
 
     /**
      * The Moods & genres browse page is a set of navigation-button grids, not
@@ -705,6 +726,8 @@ object InnertubeParser {
                 .o("musicPlayButtonRenderer").o("playNavigationEndpoint")
                 .o("watchEndpoint").s("videoId")
             ?: return null
+
+        if (renderer.isPrivateUpload()) UploadedTracks.mark(videoId)
 
         val columns = renderer.a("flexColumns").orEmpty()
         val title = columns.getOrNull(0)
@@ -1823,6 +1846,23 @@ private fun JsonElement?.findString(key: String): String? = when (this) {
             ?: values.firstNotNullOfOrNull { it.findString(key) }
     }
     is JsonArray -> firstNotNullOfOrNull { it.findString(key) }
+    else -> null
+}
+
+private fun JsonObject.isPrivateUpload(): Boolean =
+    containsKeyDeep("musicDeletePrivatelyOwnedEntityCommand") ||
+        findStringDeep("musicVideoType")?.contains("PRIVATELY_OWNED", ignoreCase = true) == true
+
+private fun JsonElement.containsKeyDeep(target: String): Boolean = when (this) {
+    is JsonObject -> containsKey(target) || values.any { it.containsKeyDeep(target) }
+    is JsonArray -> any { it.containsKeyDeep(target) }
+    else -> false
+}
+
+private fun JsonElement.findStringDeep(target: String): String? = when (this) {
+    is JsonObject -> (this[target] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: values.firstNotNullOfOrNull { it.findStringDeep(target) }
+    is JsonArray -> firstNotNullOfOrNull { it.findStringDeep(target) }
     else -> null
 }
 

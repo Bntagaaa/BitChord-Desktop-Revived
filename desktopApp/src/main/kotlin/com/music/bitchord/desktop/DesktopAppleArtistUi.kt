@@ -166,7 +166,8 @@ internal fun DesktopAppleArtistHeader(
                 }
             } else {
                 hero?.let { Image(it, null, Modifier.matchParentSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop) }
-                val video = art?.wideVideoUrl ?: art?.squareVideoUrl
+                val disableArtistVideo by DesktopAppearanceSettings.disableArtistVideo.collectAsState()
+                val video = if (disableArtistVideo) null else art?.wideVideoUrl ?: art?.squareVideoUrl
                 if (video != null) {
                     DesktopContinuedArtistMotionView(
                         url = video,
@@ -236,10 +237,16 @@ internal fun DesktopAppleArtistHeader(
             ) {
                 val mark = logo
                 val logoMissing = art?.logoUrl == null || logoResult?.isFailure == true
-                val signature by produceState<Result<ImageBitmap?>?>(null, name, logoMissing) {
-                    value = if (logoMissing) Result.success(DesktopArtistSignatures.signatureFor(name)) else null
+                val signature by produceState<ResolvedSignature?>(
+                    initialValue = if (logoMissing) DesktopArtistSignatures.cached(name) else null,
+                    key1 = name,
+                    key2 = logoMissing,
+                ) {
+                    if (logoMissing && value == null) {
+                        value = DesktopArtistSignatures.resolveFor(name)
+                    }
                 }
-                val ink = signature?.getOrNull()
+                val ink = signature?.bitmap
                 if (mark != null) {
                     val aspect = mark.width.toFloat() / mark.height
                     val width = minOf(headerWidth * 0.45f, 282.dp, 94.dp * aspect)
@@ -249,7 +256,7 @@ internal fun DesktopAppleArtistHeader(
                     val width = minOf(headerWidth * 0.5f, 320.dp, 110.dp * aspect)
                     Image(ink, name, Modifier.width(width).height(width / aspect), contentScale = ContentScale.Fit,
                         colorFilter = ColorFilter.tint(Color.White, BlendMode.SrcIn))
-                } else if (logoMissing && signature != null) {
+                } else if (logoMissing) {
                     Text(canonicalAppleArtistName(name), fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, maxLines = 2)
                 } else {
                     Spacer(Modifier.height(94.dp))
@@ -603,10 +610,15 @@ internal fun DesktopAppleShelf(
  */
 @Composable
 internal fun DesktopArtistSignature(name: String) {
-    val signature by produceState<ImageBitmap?>(null, name) {
-        value = DesktopArtistSignatures.signatureFor(name)
+    val enabled by DesktopSignatureSettings.enabled.collectAsState()
+    if (!enabled) return
+    val signature by produceState<ResolvedSignature?>(
+        initialValue = DesktopArtistSignatures.cached(name),
+        key1 = name,
+    ) {
+        if (value == null) value = DesktopArtistSignatures.resolveFor(name)
     }
-    val ink = signature ?: return
+    val ink = signature?.bitmap ?: return
     if (ink.width <= 0 || ink.height <= 0) return
     val aspect = ink.width.toFloat() / ink.height
     val width = minOf(300.dp, 96.dp * aspect)

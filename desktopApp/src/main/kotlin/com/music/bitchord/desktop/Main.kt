@@ -65,12 +65,17 @@ fun main() {
     // The player is the phone's, from the shared UI module; this is what it reads underneath.
     PlayerPlatform.install(DesktopPlayerHost)
     com.music.bitchord.ui.AppUi.install(DesktopAppUiHost)
+    com.music.bitchord.ui.screens.SpeedDialSetting.enabled = DesktopContentPreferences.homeSpeedDialFlow
     // The data layer both apps share logs through here, and keeps translated
     // lyrics beside the rest of the desktop's cache.
     DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
         DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
     }
     LyricsTranslation.cacheDir = DesktopMediaCache.directory.toFile()
+    // Apply any persisted global HTTP/HTTPS/SOCKS5 proxy immediately.
+    DesktopProxySettings.config.value
+    // Publish saved WebDAV credentials into Http's auth interceptor.
+    DesktopWebDavRepository.config.value
     // Spotify's account library shares the web-player token implementation used by Canvas.
     SpotifyLibrary.auth = SpotifyLibrary.Auth {
         DesktopSpotifyLibraryAuth.tokens()

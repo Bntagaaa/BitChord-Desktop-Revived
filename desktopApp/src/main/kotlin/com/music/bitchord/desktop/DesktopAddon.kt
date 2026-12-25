@@ -657,6 +657,12 @@ internal object DesktopAddonSource {
                         } else {
                             DesktopModuleSource.qualityTier("${track.audioQuality} ${track.format}")
                         },
+                        sourceHiRes = !track.isDolbyAtmos && (
+                            track.audioQuality.contains("hi_res", ignoreCase = true) ||
+                                track.audioQuality.contains("hires", ignoreCase = true) ||
+                                track.audioQuality.contains("24", ignoreCase = true) ||
+                                track.format.contains("hi_res", ignoreCase = true)
+                            ),
                     ),
                 )
             }

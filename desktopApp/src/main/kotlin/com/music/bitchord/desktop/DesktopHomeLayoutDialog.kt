@@ -37,12 +37,20 @@ import com.music.bitchord.data.model.editableSections
 import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.ui.screens.desktopTopScrollFade
+import com.music.bitchord.ui.screens.isSpeedDialSource
 
 internal fun naturalHomeSections(
     shelves: List<HomeShelf>,
     includeTopPicks: Boolean,
     includeMoods: Boolean,
+    includeSpeedDial: Boolean = false,
 ): List<HomeSectionPref> = buildList {
+    if (includeSpeedDial) {
+        val speedDialShelf = shelves.firstOrNull { isSpeedDialSource(it.title) }
+        val speedDialKey = speedDialShelf?.let { HomeLayout.keyForShelf(it.title, "Recents") }
+            ?: HomeLayout.shelfKey("Speed dial")
+        add(HomeSectionPref(speedDialKey, DesktopStrings["speed_dial", "Speed dial"]))
+    }
     if (includeTopPicks) {
         add(HomeSectionPref(HomeLayout.TOP_PICKS, "Top Picks for You"))
     }
@@ -77,11 +85,12 @@ internal fun DesktopHomeLayoutDialog(
     shelves: List<HomeShelf>,
     includeTopPicks: Boolean,
     includeMoods: Boolean,
+    includeSpeedDial: Boolean = DesktopContentPreferences.homeSpeedDial,
     onSave: (HomeLayout) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val natural = remember(shelves, includeTopPicks, includeMoods) {
-        naturalHomeSections(shelves, includeTopPicks, includeMoods)
+    val natural = remember(shelves, includeTopPicks, includeMoods, includeSpeedDial) {
+        naturalHomeSections(shelves, includeTopPicks, includeMoods, includeSpeedDial)
     }
     var draft by remember(currentLayout, natural) {
         mutableStateOf(currentLayout.editableSections(natural))

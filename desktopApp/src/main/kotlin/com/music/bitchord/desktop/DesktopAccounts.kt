@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.innertube.UploadedTracks
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
 import kotlinx.serialization.Serializable
@@ -281,12 +282,15 @@ internal object DesktopAccounts {
     }
 
     fun select(accountId: String, profileId: String?) {
+        val previous = activeAccountId()
+        if (previous != accountId) UploadedTracks.clear()
         persistence.saveString(KEY_ACTIVE_ACCOUNT, accountId)
         persistence.saveString(KEY_ACTIVE_PROFILE, profileId.orEmpty())
         applyActive()
     }
 
     fun remove(accountId: String) {
+        if (activeAccountId() == accountId) UploadedTracks.clear()
         DesktopSecretStore.remove(attributesFor(accountId))
         persistence.saveString(cookieFallbackKey(accountId), "")
         val remaining = accounts().filterNot { it.accountId == accountId }

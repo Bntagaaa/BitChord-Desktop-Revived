@@ -151,14 +151,14 @@ internal fun DesktopAppleArtistLogo(
             value = ResolvedArtistLogo(bitmap = loaded, bounds = bounds, isSignature = false, settled = true)
             return@produceState
         }
-        val sig = if (artistName.isNotBlank()) DesktopArtistSignatures.signatureFor(artistName) else null
+        val cachedSig = if (artistName.isNotBlank()) DesktopArtistSignatures.cached(artistName) else null
+        if (cachedSig != null) {
+            value = ResolvedArtistLogo(bitmap = cachedSig.bitmap, bounds = cachedSig.bounds, isSignature = true, settled = true)
+            return@produceState
+        }
+        val sig = if (artistName.isNotBlank()) DesktopArtistSignatures.resolveFor(artistName) else null
         if (sig != null) {
-            val bounds = withContext(Dispatchers.Default) {
-                val pixels = IntArray(sig.width * sig.height)
-                sig.readPixels(pixels, 0, 0, sig.width, sig.height)
-                computeOpaqueBounds(pixels, sig.width, sig.height)
-            }
-            value = ResolvedArtistLogo(bitmap = sig, bounds = bounds, isSignature = true, settled = true)
+            value = ResolvedArtistLogo(bitmap = sig.bitmap, bounds = sig.bounds, isSignature = true, settled = true)
             return@produceState
         }
         value = ResolvedArtistLogo(settled = true)

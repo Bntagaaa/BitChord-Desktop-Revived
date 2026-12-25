@@ -1,5 +1,6 @@
 package com.music.bitchord.data
 
+import com.music.bitchord.data.proxy.ProxyRouter
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Dns
@@ -140,7 +141,11 @@ object Http {
     }
 
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
-        .dns(preferIpv4Dns)
+        .dns(YouTubeAddressFamily.dns)
+        .addInterceptor(YouTubeAddressFamily.connectGuard)
+        .proxySelector(ProxyRouter.selector)
+        .proxyAuthenticator(ProxyRouter.proxyAuthenticator)
+        .addInterceptor(ProxyRouter.failClosedInterceptor)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
@@ -181,4 +186,16 @@ object Http {
         })
         .connectionPool(ConnectionPool(16, 3, TimeUnit.MINUTES))
         .build()
+
+    private val connectionEvictor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "bitchord-http-evict").apply { isDaemon = true }
+    }
+
+    /** Closes pooled sockets so a proxy change takes effect immediately on subsequent calls. */
+    fun evictConnections() {
+        connectionEvictor.execute {
+            client.connectionPool.evictAll()
+            imageClient.connectionPool.evictAll()
+        }
+    }
 }

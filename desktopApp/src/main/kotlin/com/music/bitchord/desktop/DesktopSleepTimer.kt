@@ -36,5 +36,16 @@ object DesktopSleepTimer {
     fun remainingMs(): Long? = deadlineNs.get().takeIf { it != 0L }
         ?.let { (it - System.nanoTime()).coerceAtLeast(0L) / 1_000_000L }
 
+    /** Linear/smooth fade multiplier during the final 30s when fade-out is enabled. */
+    fun fadeGain(fadeOutEnabled: Boolean): Float {
+        if (!fadeOutEnabled) return 1f
+        val remaining = remainingMs() ?: return 1f
+        if (remaining >= FADE_WINDOW_MS) return 1f
+        val t = (remaining.toFloat() / FADE_WINDOW_MS.toFloat()).coerceIn(0f, 1f)
+        return t * t
+    }
+
     fun isExpired(): Boolean = deadlineNs.get() != 0L && remainingMs() == 0L
+
+    private const val FADE_WINDOW_MS = 30_000L
 }

@@ -28,6 +28,12 @@ internal object DesktopContentPreferences {
         private set
     var hideHomeMoods by mutableStateOf(persistence.boolean("content_hide_home_moods", false))
         private set
+    var homeSpeedDial by mutableStateOf(persistence.boolean("content_home_speed_dial", false))
+        private set
+    var hideHomeChips by mutableStateOf(persistence.boolean("content_hide_home_chips", false))
+        private set
+    var showPodcasts by mutableStateOf(persistence.boolean("content_show_podcasts", true))
+        private set
     var squareVideos by mutableStateOf(persistence.boolean("content_square_video_thumbnails", false))
         private set
     private val layoutJson = Json { ignoreUnknownKeys = true }
@@ -58,6 +64,21 @@ internal object DesktopContentPreferences {
         persistence.saveBoolean("content_hide_home_moods", value)
         syncSectionVisibility(HomeLayout.FIND_YOUR_MOOD, !value)
     }
+    fun updateHomeSpeedDial(value: Boolean) {
+        homeSpeedDial = value
+        persistence.saveBoolean("content_home_speed_dial", value)
+        _homeSpeedDialFlow.value = value
+    }
+    fun updateHideHomeChips(value: Boolean) {
+        hideHomeChips = value
+        persistence.saveBoolean("content_hide_home_chips", value)
+    }
+    fun updateShowPodcasts(value: Boolean) {
+        showPodcasts = value
+        persistence.saveBoolean("content_show_podcasts", value)
+    }
+    private val _homeSpeedDialFlow = kotlinx.coroutines.flow.MutableStateFlow(homeSpeedDial)
+    val homeSpeedDialFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _homeSpeedDialFlow
     fun updateSquareVideos(value: Boolean) { squareVideos = value; persistence.saveBoolean("content_square_video_thumbnails", value) }
 
     fun updateHomeLayout(layout: HomeLayout) {
@@ -161,21 +182,30 @@ internal fun DesktopSettingsRows.contentPreferenceRows(
             DesktopSettingsRow(
                 title,
                 subtitle = subtitle,
-                icon = DesktopIcons.Navigation.GridView,
+                icon = DesktopIcons.Navigation.Grid2x2,
                 onClick = onCustomizeHome,
             )
         }
     }
+    toggle("Speed dial",
+        "Show YouTube's Listen again as a grid at the top of Home.",
+        prefs.homeSpeedDial, prefs::updateHomeSpeedDial, icon = DesktopIcons.Navigation.Grid2x2)
     toggle("Prefer music-only version",
         "Playlist and queue videos play as their audio version; manual video switches and Search videos still play as video.",
-        prefs.preferMusicOnly, prefs::updatePreferMusicOnly, icon = DesktopIcons.Player.MusicVideo)
+        prefs.preferMusicOnly, prefs::updatePreferMusicOnly, icon = DesktopIcons.Player.VideoCamera)
     toggle("Hide Recents", null, prefs.hideRecents, prefs::updateHideRecents, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Hide videos from Home",
         "Video-only shelves are hidden. Search, artists and playlists remain unchanged.",
         prefs.hideHomeVideos, prefs::updateHideHomeVideos, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Hide Top Picks for You", null, prefs.hideTopPicks, prefs::updateHideTopPicks, icon = DesktopIcons.Status.Sparkles)
     toggle("Hide Find Your Mood", null, prefs.hideHomeMoods, prefs::updateHideHomeMoods, icon = DesktopIcons.Player.Like)
+    toggle("Hide Category Chips",
+        "Hides the mood and activity filter chips across the top of Home.",
+        prefs.hideHomeChips, prefs::updateHideHomeChips, icon = DesktopIcons.Settings.VisibilityOff)
+    toggle("Show Podcasts",
+        "Include podcast shelves and episodes on Home and New feeds.",
+        prefs.showPodcasts, prefs::updateShowPodcasts, icon = DesktopIcons.Player.MusicVideo)
     toggle("Square video thumbnails",
         "Display music videos with square covers wherever thumbnail layout supports it.",
-        prefs.squareVideos, prefs::updateSquareVideos, icon = DesktopIcons.Navigation.GridView)
+        prefs.squareVideos, prefs::updateSquareVideos, icon = DesktopIcons.Navigation.Grid2x2)
 }

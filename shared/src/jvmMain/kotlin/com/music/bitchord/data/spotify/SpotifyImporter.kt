@@ -160,8 +160,10 @@ object SpotifyImporter {
      * best candidate by title, artist, length and album, and failing that the
      * search's first hit.
      */
-    suspend fun matchTrack(track: SpotifyTrack): Song? {
-        val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
+    suspend fun matchTrack(track: SpotifyTrack, languagePreference: String = ""): Song? {
+        val query = listOf(track.title, track.artist, languagePreference.trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
         val candidates = YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull()
             ?.filterIsInstance<SearchResult.Track>()
             ?.map { it.song }

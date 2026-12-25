@@ -631,6 +631,7 @@ private fun DesktopTabbedLibrary(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(DesktopLibraryTab.PLAYLISTS) }
     var filterQuery by rememberSaveable { mutableStateOf("") }
+    var listView by rememberSaveable { mutableStateOf(false) }
     val globalSort by AppUi.host.librarySort.collectAsStateWithLifecycle()
     var localSort by rememberSaveable { mutableStateOf<LibrarySort?>(null) }
     val activeSort = localSort ?: globalSort
@@ -651,7 +652,7 @@ private fun DesktopTabbedLibrary(
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val columns = desktopShelfCardCount(maxWidth)
+        val columns = if (listView) 1 else desktopShelfCardCount(maxWidth)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -659,8 +660,8 @@ private fun DesktopTabbedLibrary(
                 top = if (showTitle) LocalDesktopPageTitleTopPadding.current else 0.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
-            horizontalArrangement = Arrangement.spacedBy(DESKTOP_SHELF_SPACING),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (listView) 0.dp else DESKTOP_SHELF_SPACING),
+            verticalArrangement = Arrangement.spacedBy(if (listView) 2.dp else 24.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = DESKTOP_PAGE_GUTTER)
@@ -769,6 +770,23 @@ private fun DesktopTabbedLibrary(
                             maxLines = 1,
                         )
                     }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                            .clickable { listView = !listView }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (listView) BitChordIcons.GridView else BitChordIcons.ListView,
+                            contentDescription = stringResource(
+                                if (listView) Res.string.library_view_grid else Res.string.library_view_list,
+                            ),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
 
@@ -822,15 +840,19 @@ private fun DesktopTabbedLibrary(
                 is UiState.Success -> {
                     if (selectedTab == DesktopLibraryTab.PLAYLISTS) {
                         item(key = "desktop-leading-new") {
-                            NewShelfCard(
-                                icon = BitChordIcons.Plus,
-                                label = stringResource(Res.string.new_playlist),
-                                subtitle = stringResource(Res.string.saved_to_youtube_music),
-                                onClick = onNewPlaylist,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            if (listView) {
+                                SpotifyNewPlaylistRow(onClick = onNewPlaylist)
+                            } else {
+                                NewShelfCard(
+                                    icon = BitChordIcons.Plus,
+                                    label = stringResource(Res.string.new_playlist),
+                                    subtitle = stringResource(Res.string.saved_to_youtube_music),
+                                    onClick = onNewPlaylist,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
-                        if (onImportSpotifyPlaylist != null) {
+                        if (onImportSpotifyPlaylist != null && !listView) {
                             item(key = "desktop-leading-spotify") {
                                 NewShelfCard(
                                     icon = BitChordIcons.Download,
@@ -849,13 +871,29 @@ private fun DesktopTabbedLibrary(
                         }
                     } else {
                         items(filteredItems, key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" }) { item ->
-                            ShelfCard(
-                                item = item,
-                                onClick = { onShelfItemClick(item) },
-                                onLongPress = { onShelfItemLongPress(item) },
-                                modifier = Modifier.fillMaxWidth(),
-                                isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
-                            )
+                            val pinned = item.browseId != null && item.browseId in pinnedPlaylists
+                            if (listView) {
+                                SpotifyLibraryRow(
+                                    item = item,
+                                    kindLabel = when (selectedTab) {
+                                        DesktopLibraryTab.ALBUMS -> stringResource(Res.string.library_kind_album)
+                                        DesktopLibraryTab.PLAYLISTS -> stringResource(Res.string.library_kind_playlist)
+                                        DesktopLibraryTab.ARTISTS -> stringResource(Res.string.artists)
+                                        DesktopLibraryTab.SUBSCRIPTIONS -> selectedTab.label
+                                    },
+                                    isPinned = pinned,
+                                    onClick = { onShelfItemClick(item) },
+                                    onLongPress = { onShelfItemLongPress(item) },
+                                )
+                            } else {
+                                ShelfCard(
+                                    item = item,
+                                    onClick = { onShelfItemClick(item) },
+                                    onLongPress = { onShelfItemLongPress(item) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    isPinned = pinned,
+                                )
+                            }
                         }
                     }
                 }

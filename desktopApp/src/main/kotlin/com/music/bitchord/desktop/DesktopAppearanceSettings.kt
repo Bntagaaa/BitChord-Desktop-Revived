@@ -131,6 +131,8 @@ internal object DesktopAppearanceSettings {
     // Mica-style navigation is lightweight wallpaper tinting, independent of blur.
     private val _micaSidebar = flag(KEY_MICA_SIDEBAR, DesktopSidebarMica.isSupported)
     private val _hideVolumeBar = flag(KEY_HIDE_VOLUME_BAR, false)
+    private val _showQueueHistory = flag(KEY_SHOW_QUEUE_HISTORY, false)
+    private val _disableArtistVideo = flag(KEY_DISABLE_ARTIST_VIDEO, false)
     private val _hideLyricsPreview = flag(KEY_HIDE_LYRICS_PREVIEW, false)
     private val _showTotalDuration = flag(KEY_SHOW_TOTAL_DURATION, false)
     private val _disableSpotifyCanvas = flag(KEY_DISABLE_SPOTIFY_CANVAS, false)
@@ -191,6 +193,11 @@ internal object DesktopAppearanceSettings {
     /** Removes the volume slider from the main player. */
     val hideVolumeBar: StateFlow<Boolean> = _hideVolumeBar
 
+    /** Shows up to 25 previously played songs above Now Playing in the queue. */
+    val showQueueHistory: StateFlow<Boolean> = _showQueueHistory
+
+    val disableArtistVideo: StateFlow<Boolean> = _disableArtistVideo
+
     /** Hides the lyrics preview strip on the main player screen. */
     val hideLyricsPreview: StateFlow<Boolean> = _hideLyricsPreview
 
@@ -239,6 +246,9 @@ internal object DesktopAppearanceSettings {
 
     fun setHideVolumeBar(value: Boolean) = write(KEY_HIDE_VOLUME_BAR, value, _hideVolumeBar)
 
+    fun setShowQueueHistory(value: Boolean) = write(KEY_SHOW_QUEUE_HISTORY, value, _showQueueHistory)
+    fun setDisableArtistVideo(value: Boolean) = write(KEY_DISABLE_ARTIST_VIDEO, value, _disableArtistVideo)
+
     fun setHideLyricsPreview(value: Boolean) = write(KEY_HIDE_LYRICS_PREVIEW, value, _hideLyricsPreview)
 
     fun setShowTotalDuration(value: Boolean) = write(KEY_SHOW_TOTAL_DURATION, value, _showTotalDuration)
@@ -271,6 +281,8 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_PERFORMANCE_PROFILE = "performance_profile"
     internal const val KEY_MICA_SIDEBAR = "mica_sidebar"
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
+    internal const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
+    internal const val KEY_DISABLE_ARTIST_VIDEO = "disable_artist_video"
     internal const val KEY_HIDE_LYRICS_PREVIEW = "hide_lyrics_preview"
     internal const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     internal const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"

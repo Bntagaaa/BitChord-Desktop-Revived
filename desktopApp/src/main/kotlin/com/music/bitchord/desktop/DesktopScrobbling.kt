@@ -2,6 +2,10 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
+import com.music.bitchord.data.scrobbling.PendingScrobble
+import com.music.bitchord.data.scrobbling.ScrobbleDelivery
+import com.music.bitchord.data.scrobbling.ScrobbleOutbox
+import com.music.bitchord.data.scrobbling.ScrobbleProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.forms.submitForm
@@ -47,6 +51,7 @@ object DesktopScrobbling {
     private val client = HttpClient(CIO) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
+    private val outbox = ScrobbleOutbox(DesktopScrobbleStore)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeSongId: String? = null
     private var activeStartedAtMs = 0L
@@ -136,7 +141,62 @@ object DesktopScrobbling {
         submitIndependently(
             { if (lastFmConfigured) updateLastFm(song) },
             { submitListens(song, "playing_now", 0L, 0L, durationMs) },
+            {
+                if (DesktopResonanceManager.config.value.isConfigured) {
+                    DesktopResonanceManager.submitNowPlaying(song, durationMs, 0L)
+                }
+            },
         )
+    }
+
+    fun drainOutbox() {
+        val accounts = buildSet {
+            if (DesktopResonanceManager.config.value.isConfigured) add("resonance")
+            if (listenBrainzConfigured) add("listenbrainz")
+        }
+        if (accounts.isEmpty()) return
+        scope.launch {
+            runCatching {
+                outbox.drain(accounts) { event ->
+                    val durationMs = (event.durationSeconds ?: 0) * 1_000L
+                    when (event.provider) {
+                        ScrobbleProvider.LISTENBRAINZ -> {
+                            val token = listenBrainzToken()?.takeIf { DesktopScrobbleSettings.listenBrainzEnabled.value }
+                                ?: return@drain ScrobbleDelivery.Permanent("not configured")
+                            val song = Song(
+                                videoId = "",
+                                title = event.track,
+                                artist = event.artist,
+                                thumbnailUrl = null,
+                                albumName = event.album,
+                                fromAutoplay = false,
+                            )
+                            runCatching {
+                                postListen(LISTENBRAINZ_ENDPOINT, token, listenBrainzPayload(
+                                    song, "single", event.startMs,
+                                    event.endMs, durationMs,
+                                    event.artist.forListenBrainz(),
+                                ))
+                            }.fold(
+                                onSuccess = { ScrobbleDelivery.Sent },
+                                onFailure = { ScrobbleDelivery.Transient(it.message ?: "error") },
+                            )
+                        }
+                        ScrobbleProvider.RESONANCE -> {
+                            val code = DesktopResonanceManager.submitListen(
+                                artist = event.artist,
+                                track = event.track,
+                                album = event.album,
+                                durationMs = durationMs,
+                                listenedAtSeconds = event.listenedAtSeconds,
+                            )
+                            if (code in 200..299) ScrobbleDelivery.Sent else ScrobbleDelivery.Transient("resonance status $code")
+                        }
+                        else -> ScrobbleDelivery.Permanent("unsupported provider")
+                    }
+                }
+            }
+        }
     }
 
     suspend fun scrobble(song: Song): Result<Unit> = runCatching {
@@ -407,9 +467,29 @@ object DesktopScrobbling {
         submitIndependently(
             {
                 if (officialToken != null) {
-                    postListen(LISTENBRAINZ_ENDPOINT, officialToken, listenBrainzPayload(
-                        song, listenType, startMs, endMs, durationMs, song.artist.forListenBrainz(),
-                    ))
+                    val result = runCatching {
+                        postListen(LISTENBRAINZ_ENDPOINT, officialToken, listenBrainzPayload(
+                            song, listenType, startMs, endMs, durationMs, song.artist.forListenBrainz(),
+                        ))
+                    }
+                    if (result.isFailure && listenType == "single") {
+                        val ts = (startMs / 1_000L).coerceAtLeast(MIN_LISTEN_TIMESTAMP)
+                        outbox.enqueue(
+                            PendingScrobble(
+                                provider = ScrobbleProvider.LISTENBRAINZ,
+                                account = "listenbrainz",
+                                artist = song.artist,
+                                track = song.title,
+                                album = song.albumName,
+                                durationSeconds = (durationMs / 1_000L).toInt().takeIf { it > 0 },
+                                timestampSeconds = ts,
+                                listenedAtSeconds = ts,
+                                startMs = startMs,
+                                endMs = endMs,
+                            ),
+                        )
+                    }
+                    result.getOrThrow()
                 }
             },
             {
@@ -417,6 +497,34 @@ object DesktopScrobbling {
                     postListen(custom, customToken(), listenBrainzPayload(
                         song, listenType, startMs, endMs, durationMs, song.artist,
                     ))
+                }
+            },
+            {
+                if (listenType == "single" && DesktopResonanceManager.config.value.isConfigured) {
+                    val ts = (startMs / 1_000L).coerceAtLeast(MIN_LISTEN_TIMESTAMP)
+                    val code = DesktopResonanceManager.submitListen(
+                        artist = song.artist,
+                        track = song.title,
+                        album = song.albumName,
+                        durationMs = durationMs,
+                        listenedAtSeconds = ts,
+                    )
+                    if (code !in 200..299) {
+                        outbox.enqueue(
+                            PendingScrobble(
+                                provider = ScrobbleProvider.RESONANCE,
+                                account = "resonance",
+                                artist = song.artist,
+                                track = song.title,
+                                album = song.albumName,
+                                durationSeconds = (durationMs / 1_000L).toInt().takeIf { it > 0 },
+                                timestampSeconds = ts,
+                                listenedAtSeconds = ts,
+                                startMs = startMs,
+                                endMs = endMs,
+                            ),
+                        )
+                    }
                 }
             },
         )
