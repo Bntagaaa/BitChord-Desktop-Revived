@@ -3,10 +3,12 @@ package com.music.bitchord.desktop
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.LoadedFont
 import androidx.compose.ui.text.platform.Font as loadedFont
+import java.util.concurrent.ConcurrentHashMap
 import bitchord.desktopapp.generated.resources.Res
 import bitchord.desktopapp.generated.resources.sf_pro_display_bold
 import bitchord.desktopapp.generated.resources.sf_pro_display_heavy
@@ -41,19 +43,24 @@ internal fun desktopSfProFamily(mode: DesktopFontMode): FontFamily {
     }
 }
 
+private val classifiedFontCache = ConcurrentHashMap<String, Font>()
+
 @Composable
-private fun desktopSfProFont(mode: DesktopFontMode, logical: FontWeight): androidx.compose.ui.text.font.Font {
+private fun desktopSfProFont(mode: DesktopFontMode, logical: FontWeight): Font {
     val physical = mode.physicalCut(logical)
     val font = composeFont(sfProCutResource(physical), logical)
     return remember(font, physical) {
         if (font !is LoadedFont) font else {
-            val original = font.data
-            val classified = fontBytesWithWeight(original, physical.weight)
-            if (classified === original) font else loadedFont(
-                identity = "${font.identity}:physical-weight=${physical.weight}",
-                data = classified,
-                weight = logical,
-            )
+            val cacheKey = "${font.identity}:${physical.weight}:${logical.weight}"
+            classifiedFontCache.getOrPut(cacheKey) {
+                val original = font.data
+                val classified = fontBytesWithWeight(original, physical.weight)
+                if (classified === original) font else loadedFont(
+                    identity = "${font.identity}:physical-weight=${physical.weight}",
+                    data = classified,
+                    weight = logical,
+                )
+            }
         }
     }
 }

@@ -92,6 +92,9 @@ object DesktopSearchClient {
 
     suspend fun trackLinks(videoId: String): Result<Song> = YtMusicRepository.trackLinks(videoId)
 
+    suspend fun playlistsShelf(): Result<List<com.music.bitchord.data.model.ShelfItem>> =
+        YtMusicRepository.playlistsShelf()
+
     suspend fun library(): Result<LibraryPage> = YtMusicRepository.library()
 
     /** Follows Liked Music's pages past the first, handing each page's ids over as it lands. */

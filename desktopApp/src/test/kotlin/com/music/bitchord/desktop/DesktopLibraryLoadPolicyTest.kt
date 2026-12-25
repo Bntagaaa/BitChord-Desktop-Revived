@@ -32,4 +32,44 @@ class DesktopLibraryLoadPolicyTest {
         assertTrue(DesktopLibraryLoadPolicy.shouldFetch(false, true, true, false))
         assertFalse(DesktopLibraryLoadPolicy.shouldFetch(false, true, true, true))
     }
+
+    @Test
+    fun `full library fetch is deferred on Home until Library or playlist picker opens`() {
+        assertFalse(DesktopLibraryLoadPolicy.shouldFetchFullLibrary(
+            accountChanged = true,
+            hasLoadedFullLibrary = false,
+            playlistDialogOpen = false,
+            libraryVisible = false,
+        ))
+        assertTrue(DesktopLibraryLoadPolicy.shouldFetchFullLibrary(
+            accountChanged = false,
+            hasLoadedFullLibrary = false,
+            playlistDialogOpen = false,
+            libraryVisible = true,
+        ))
+        assertTrue(DesktopLibraryLoadPolicy.shouldFetchFullLibrary(
+            accountChanged = true,
+            hasLoadedFullLibrary = true,
+            playlistDialogOpen = false,
+            libraryVisible = true,
+        ))
+        assertFalse(DesktopLibraryLoadPolicy.shouldFetchFullLibrary(
+            accountChanged = false,
+            hasLoadedFullLibrary = true,
+            playlistDialogOpen = false,
+            libraryVisible = true,
+        ))
+        assertTrue(DesktopLibraryLoadPolicy.shouldFetchFullLibrary(
+            accountChanged = false,
+            hasLoadedFullLibrary = false,
+            playlistDialogOpen = true,
+            libraryVisible = false,
+        ))
+        assertFalse(DesktopLibraryLoadPolicy.shouldFetchFullLibrary(
+            accountChanged = false,
+            hasLoadedFullLibrary = true,
+            playlistDialogOpen = true,
+            libraryVisible = false,
+        ))
+    }
 }

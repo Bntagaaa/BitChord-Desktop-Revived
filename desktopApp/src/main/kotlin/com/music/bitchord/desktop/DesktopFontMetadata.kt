@@ -36,12 +36,20 @@ internal fun fontBytesWithWeight(bytes: ByteArray, weight: Int): ByteArray {
     buffer.putShort(os2.offset + 4, weight.toShort())
     fun checksum(offset: Int, length: Int): Int {
         var total = 0
-        for (word in 0 until length step 4) {
-            var value = 0
+        val fullWords = length and -4
+        var pos = offset
+        val end = offset + fullWords
+        while (pos < end) {
+            total += buffer.getInt(pos)
+            pos += 4
+        }
+        val remaining = length - fullWords
+        if (remaining > 0) {
+            var tail = 0
             for (byte in 0..3) {
-                value = (value shl 8) or if (word + byte < length) adjusted[offset + word + byte].toInt() and 0xff else 0
+                tail = (tail shl 8) or if (byte < remaining) adjusted[pos + byte].toInt() and 0xff else 0
             }
-            total += value
+            total += tail
         }
         return total
     }

@@ -11,4 +11,17 @@ internal object DesktopLibraryLoadPolicy {
         playlistDialogOpen: Boolean,
         libraryVisible: Boolean,
     ): Boolean = accountChanged || !hasLoadedLibrary || (playlistDialogOpen && !libraryVisible)
+
+    /**
+     * Startup loads only the lightweight Playlists shelf for the sidebar. The full 7-feed
+     * library (liked/added songs, albums, artists, subscriptions, podcasts) is deferred until
+     * Library or the playlist picker needs it, or after an idle startup delay.
+     */
+    fun shouldFetchFullLibrary(
+        accountChanged: Boolean,
+        hasLoadedFullLibrary: Boolean,
+        playlistDialogOpen: Boolean,
+        libraryVisible: Boolean,
+    ): Boolean = (libraryVisible && (accountChanged || !hasLoadedFullLibrary)) ||
+        (playlistDialogOpen && !hasLoadedFullLibrary)
 }
