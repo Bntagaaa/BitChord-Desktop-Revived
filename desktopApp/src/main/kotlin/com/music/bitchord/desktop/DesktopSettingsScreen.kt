@@ -400,6 +400,13 @@ internal fun DesktopSettingsScreen(
             badge = "BETA",
         )
         if (automix) {
+            val automixSameAlbum by DesktopAudioExtras.automixSameAlbum.collectAsState()
+            toggle(
+                DesktopStrings["automix_same_album", "Mix album tracks"],
+                DesktopStrings["automix_same_album_subtitle", "Blend songs in a row from the same album too, instead of playing them gapless"],
+                automixSameAlbum,
+                DesktopAudioExtras::setAutomixSameAlbum,
+            )
             val title = DesktopStrings["automix_duration", "Automix duration"]
             val description = if (bitPerfectBypass) {
                 "Bypassed in Bit-perfect mode"
@@ -482,6 +489,42 @@ internal fun DesktopSettingsScreen(
             skipSilence,
             onSkipSilenceChange,
             icon = DesktopIcons.Audio.VolumeOff,
+        )
+        val loudnessNorm by DesktopAudioExtras.loudnessNormalization.collectAsState()
+        toggle(
+            DesktopStrings["loudness_normalization", "Loudness normalization"],
+            if (bitPerfectBypass) {
+                "Bypassed in Bit-perfect mode"
+            } else {
+                DesktopStrings["loudness_normalization_subtitle", "Levels tracks independently with peak limiting during blends"]
+            },
+            loudnessNorm,
+            DesktopAudioExtras::setLoudnessNormalization,
+            icon = DesktopIcons.Audio.GraphicEq,
+        )
+        val sleepFade by DesktopAudioExtras.sleepTimerFadeOut.collectAsState()
+        toggle(
+            DesktopStrings["sleep_timer_fade_out", "Fade out before pausing"],
+            DesktopStrings["sleep_timer_fade_out_subtitle", "Gradually lowers volume over the last 30 seconds of the sleep timer"],
+            sleepFade,
+            DesktopAudioExtras::setSleepTimerFadeOut,
+            icon = DesktopIcons.Player.SleepTimer,
+        )
+        val ytPremiumAudio by DesktopAudioExtras.youtubePremiumAudio.collectAsState()
+        toggle(
+            DesktopStrings["youtube_premium_audio", "YouTube Premium audio"],
+            DesktopStrings["youtube_premium_audio_subtitle", "Prefer higher-quality ~256 kbps Opus stream when available on your account"],
+            ytPremiumAudio,
+            DesktopAudioExtras::setYoutubePremiumAudio,
+            icon = DesktopIcons.Settings.Wifi,
+        )
+        val karaokeTwoStem by DesktopAudioExtras.karaokeTwoStemFallback.collectAsState()
+        toggle(
+            "Lightweight 2-stem Karaoke fallback",
+            "Use Vocals-Only separation on slower machines instead of full 4-stem SCNet",
+            karaokeTwoStem,
+            DesktopAudioExtras::setKaraokeTwoStemFallback,
+            icon = com.music.bitchord.ui.icons.SfStyleIcons.KaraokeMic,
         )
         iconRow(
             DesktopIcons.Player.SleepTimer,
@@ -593,6 +636,48 @@ internal fun DesktopSettingsScreen(
             DesktopAppearanceSettings::setLiquidGlass,
             icon = DesktopIcons.Settings.LiquidGlass,
             enabled = !effectiveReduceBlur,
+        )
+        val glassPerformance by DesktopAppearanceSettings.glassPerformance.collectAsState()
+        if (liquidGlass && !effectiveReduceBlur) {
+            toggle(
+                DesktopStrings["glass_performance", "Better performance for Glass"],
+                "Disables heavy refraction shaders while keeping the frosted Liquid Glass look",
+                glassPerformance,
+                DesktopAppearanceSettings::setGlassPerformance,
+                icon = DesktopIcons.Settings.Performance,
+            )
+        }
+        val fullBleedDetail by DesktopAppearanceSettings.fullBleedDetailArtwork.collectAsState()
+        toggle(
+            DesktopStrings["full_screen_detail_cover", "Full-screen album/playlist cover"],
+            DesktopStrings["full_screen_detail_cover_subtitle", "Runs album and playlist covers to the edges of the page"],
+            fullBleedDetail,
+            DesktopAppearanceSettings::setFullBleedDetailArtwork,
+            icon = DesktopIcons.Window.Fullscreen,
+        )
+        val disableArtistVideo by DesktopAppearanceSettings.disableArtistVideo.collectAsState()
+        toggle(
+            DesktopStrings["disable_artist_video", "Disable artist's looping video"],
+            DesktopStrings["disable_artist_video_subtitle", "Shows a still photo instead of looping video on artist pages and Top Picks"],
+            disableArtistVideo,
+            DesktopAppearanceSettings::setDisableArtistVideo,
+            icon = DesktopIcons.Settings.VisibilityOff,
+        )
+        val hideSongStatus by DesktopAppearanceSettings.hideSongStatus.collectAsState()
+        toggle(
+            DesktopStrings["hide_song_status", "Hide song status"],
+            DesktopStrings["hide_song_status_subtitle", "Hides the 'Playing from...' status line on the player"],
+            hideSongStatus,
+            DesktopAppearanceSettings::setHideSongStatus,
+            icon = DesktopIcons.Settings.VisibilityOff,
+        )
+        val showListenTogetherBtn by DesktopAppearanceSettings.showListenTogetherButton.collectAsState()
+        toggle(
+            DesktopStrings["show_listen_together_button", "Show Listen Together button"],
+            DesktopStrings["show_listen_together_button_subtitle", "Shows the Listen Together shortcut between lyrics and queue"],
+            showListenTogetherBtn,
+            DesktopAppearanceSettings::setShowListenTogetherButton,
+            icon = DesktopIcons.Status.Groups,
         )
         toggle(
             "Sidebar glow",

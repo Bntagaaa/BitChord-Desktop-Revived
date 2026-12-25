@@ -2606,9 +2606,15 @@ internal fun BitChordDesktopApp(
     LaunchedEffect(Unit) {
         while (currentCoroutineContext().isActive) {
             delay(1_000L)
+            val sleepFadeEnabled = DesktopAudioExtras.sleepTimerFadeOut.value
+            val remainingSleep = DesktopSleepTimer.remainingMs()
+            if (sleepFadeEnabled && remainingSleep != null && remainingSleep < 30_000L) {
+                playbackEngine.setVolume(volume * DesktopSleepTimer.fadeGain(true))
+            }
             if (DesktopSleepTimer.isExpired()) {
                 DesktopSleepTimer.cancel()
                 playbackEngine.pause()
+                playbackEngine.setVolume(volume)
             }
         }
     }
@@ -6008,6 +6014,7 @@ internal fun BitChordDesktopApp(
                                 exitProcess(0)
                             }
                         }
+                    DesktopDacVolumeHudOverlay()
                     DesktopToastHost()
                     }
                 },
