@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="filter-1" filterUnits="userSpaceOnUse" x="-52" y="-52" width="1128" height="1128" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="14"/><feOffset dx="0" dy="8" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="linear-gradient-1" x1="0" y1="0" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#242424"/>
+      <stop offset="0.5" stop-color="#1c1c1c"/>
+      <stop offset="1" stop-color="#151515"/>
+    </linearGradient>
+    <radialGradient id="radial-gradient-1" cx="512" cy="153.6" r="819.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="linear-gradient-2" x1="2.56" y1="2.56" x2="2.56" y2="1021.44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="0.25" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="0.7" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+  <title>12 Echo Dark.svg</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <g>
+      <g filter="url(#filter-1)">
+        <path d="M281.6 0 L742.4 0 C897.923 0 1024 126.077 1024 281.6 L1024 742.4 C1024 897.923 897.923 1024 742.4 1024 L281.6 1024 C126.077 1024 0 897.923 0 742.4 L0 281.6 C0 126.077 126.077 0 281.6 0 Z" fill="url(#linear-gradient-1)"/>
+      </g>
+      <path d="M281.6 0 L742.4 0 C897.923 0 1024 126.077 1024 281.6 L1024 742.4 C1024 897.923 897.923 1024 742.4 1024 L281.6 1024 C126.077 1024 0 897.923 0 742.4 L0 281.6 C0 126.077 126.077 0 281.6 0 Z" fill="url(#radial-gradient-1)"/>
+      <path d="M281.6 2.56 L742.4 2.56 C896.51 2.56 1021.44 127.49 1021.44 281.6 L1021.44 742.4 C1021.44 896.51 896.51 1021.44 742.4 1021.44 L281.6 1021.44 C127.49 1021.44 2.56 896.51 2.56 742.4 L2.56 281.6 C2.56 127.49 127.49 2.56 281.6 2.56 Z" fill="none" stroke="url(#linear-gradient-2)" stroke-width="2"/>
+    </g>
+    <path d="M190.886 579.463 C202.959 559.037 229.41 552.304 249.77 564.432 L249.791 564.432 C397.906 652.406 642.278 660.495 783.692 617.575 C806.401 610.688 830.415 623.508 837.296 646.216 C844.178 668.935 831.369 692.934 808.645 699.838 C646.31 749.118 376.45 739.596 205.922 638.363 C185.453 626.241 178.758 599.861 190.886 579.463 Z" fill="#ffffff" stroke="#ffffff" stroke-width="14" stroke-linejoin="round" opacity="0.56"/>
+    <path d="M254.621 434.13 C264.993 417.255 287.053 411.932 303.901 422.304 C427.431 498.249 615.733 520.238 761.846 475.886 C780.794 470.163 800.808 480.842 806.56 499.759 C812.266 518.707 801.582 538.684 782.666 544.446 C615.766 595.087 408.279 570.556 266.419 483.383 C249.572 473.011 244.25 450.956 254.621 434.13 Z" fill="#ffffff" stroke="#ffffff" stroke-width="14" stroke-linejoin="round" opacity="0.78"/>
+    <path d="M310.871 308.982 C319.102 295.482 336.773 291.201 350.273 299.487 C458.174 365.395 594.006 380.323 753.975 343.773 C769.391 340.262 784.757 349.919 788.268 365.34 C791.797 380.761 782.177 396.126 766.724 399.639 C591.663 439.65 441.501 422.414 320.364 348.383 C306.865 340.097 302.585 322.481 310.871 308.982 Z" fill="#ffffff" stroke="#ffffff" stroke-width="14" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -184,6 +184,8 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
     val focusRequester = remember(shown.owner) { FocusRequester() }
     val reduceAnimation = DesktopAppearanceSettings.reduceAnimation.value
     val morph = remember(shown.owner) { DesktopMenuMorphState(reduceAnimation) }
+    var lockedPlaceAbove by remember(shown.owner) { mutableStateOf<Boolean?>(null) }
+    var lockedAlignEnd by remember(shown.owner) { mutableStateOf<Boolean?>(null) }
 
     LaunchedEffect(shown.owner, isClosing) {
         if (!isClosing) {
@@ -381,7 +383,8 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
             if (useOverlayAnchor) {
                 val fitsBelow = anchor.top.roundToInt() + child.height + overlayPad <= constraints.maxHeight
                 val fitsAbove = anchor.bottom.roundToInt() - child.height >= overlayPad
-                val placeAbove = !fitsBelow && fitsAbove
+                val placeAbove = lockedPlaceAbove ?: (!fitsBelow && fitsAbove)
+                if (lockedPlaceAbove == null) lockedPlaceAbove = placeAbove
                 val rawY = if (placeAbove) anchor.bottom.roundToInt() - child.height else anchor.top.roundToInt()
                 finalY = rawY.coerceIn(
                     overlayPad,
@@ -390,9 +393,11 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
 
                 val leftAligned = anchor.left.roundToInt()
                 val rightAligned = anchor.right.roundToInt() - child.width
-                val alignEnd = (anchor.center.x >= constraints.maxWidth * 0.5f ||
+                val computedAlignEnd = (anchor.center.x >= constraints.maxWidth * 0.5f ||
                     leftAligned + child.width + overlayPad > constraints.maxWidth) &&
                     rightAligned >= overlayPad
+                val alignEnd = lockedAlignEnd ?: computedAlignEnd
+                if (lockedAlignEnd == null) lockedAlignEnd = alignEnd
                 val rawX = if (alignEnd) rightAligned else leftAligned
                 finalX = rawX.coerceIn(
                     overlayPad,
@@ -401,7 +406,8 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
             } else {
                 val below = anchor.bottom.roundToInt() + margin
                 val above = anchor.top.roundToInt() - child.height - margin
-                val placeAbove = below + child.height + margin > constraints.maxHeight && above >= margin
+                val placeAbove = lockedPlaceAbove ?: (below + child.height + margin > constraints.maxHeight && above >= margin)
+                if (lockedPlaceAbove == null) lockedPlaceAbove = placeAbove
                 val y = if (placeAbove) above else below
                 finalX = (anchor.left.roundToInt() + shown.horizontalBiasPx).coerceIn(
                     margin,

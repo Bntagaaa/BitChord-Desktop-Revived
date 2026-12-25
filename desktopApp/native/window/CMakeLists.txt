@@ -11,7 +11,7 @@ foreach(suffix "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
 endforeach()
 
 # Keep the WASAPI/JNI DLL, Windows integrated caption subclass, and taskbar controls together.
-add_library(bitchord_window SHARED window_jni.cpp native_caption.cpp taskbar_controls.cpp)
+add_library(bitchord_window SHARED window_jni.cpp native_caption.cpp taskbar_controls.cpp window_icon.cpp)
 set_target_properties(bitchord_window PROPERTIES PREFIX "")
 
 if(DEFINED ENV{JAVA_HOME})
@@ -28,7 +28,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND NOT CMAKE_HOST_WIN32)
     target_include_directories(bitchord_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../win32)
 endif()
 
-target_link_libraries(bitchord_window PRIVATE user32 ole32 uuid dwmapi gdi32 comctl32)
+target_link_libraries(bitchord_window PRIVATE user32 ole32 uuid dwmapi gdi32 comctl32 shell32)
 
 if(MINGW)
     # The desktop app loads this DLL from its private runtime directory. Gradle daemons and

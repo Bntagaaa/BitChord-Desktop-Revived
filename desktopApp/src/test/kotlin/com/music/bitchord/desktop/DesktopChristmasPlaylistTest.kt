@@ -27,6 +27,7 @@ class DesktopChristmasPlaylistTest {
         videoId = videoId,
         title = "Track $videoId",
         artist = "Artist",
+        thumbnailUrl = null,
         playbackSourceId = sourceId,
         queueTier = tier,
     )

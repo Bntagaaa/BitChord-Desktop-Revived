@@ -998,13 +998,23 @@ internal fun BitChordDesktopApp(
     // Bumped when the session changes underneath, so the loader below re-runs without anything it
     // is keyed on having to change to something and back.
     var sessionRevision by remember { mutableStateOf(0) }
+    val activeOwnerNames = remember(activeAccount, activeProfileId) {
+        val resolvedProfileId = activeProfileId ?: activeAccount?.activeProfileId
+        val profileName = activeAccount?.profiles
+            ?.firstOrNull { it.profileId == resolvedProfileId }
+            ?.name
+        listOfNotNull(activeAccount?.name, profileName)
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .toSet()
+    }
     // Read off the library rather than fetched again: the Playlists shelf is the same feed the
     // picker wants, minus the entries no edit can be aimed at.
-    val accountPlaylists = remember(libraryState) {
+    val accountPlaylists = remember(libraryState, activeOwnerNames) {
         (libraryState as? UiState.Success)?.data?.shelves
             ?.firstOrNull { it.title == PLAYLISTS_SHELF }
             ?.items
-            ?.let(DesktopSearchClient::userPlaylists)
+            ?.let { DesktopSearchClient.userPlaylists(it, activeOwnerNames) }
             .orEmpty()
     }
     // The original BitChord Radio tab loads the signed-in listener's "Mixed for you"
@@ -2185,17 +2195,21 @@ internal fun BitChordDesktopApp(
     }
 
     /** Creates a playlist — on the account when there is one, otherwise here. */
-    fun createPlaylist(title: String, privacy: PlaylistPrivacy) {
-        if (deferUntilLibraryRestored { createPlaylist(title, privacy) }) return
+    fun createPlaylistFor(
+        seeds: List<Song>,
+        title: String,
+        privacy: PlaylistPrivacy,
+        onSuccess: () -> Unit,
+    ) {
+        if (deferUntilLibraryRestored { createPlaylistFor(seeds, title, privacy, onSuccess) }) return
         val name = title.trim()
         if (name.isBlank()) return
-        val seeds = activePlaylistSongs()
         // A track from another source cannot go in an account playlist, so the playlist made to
         // hold it is one kept here.
         if (!DesktopYouTubeAuth.isSignedIn || seeds.any { !DesktopSearchClient.isVideoId(it.videoId) }) {
             playlists = playlists + DesktopPlaylist(title = name, songs = seeds)
             persistence.savePlaylists(playlists)
-            closePlaylistDialogs()
+            onSuccess()
             return
         }
         playlistBusy = true
@@ -2203,7 +2217,9 @@ internal fun BitChordDesktopApp(
         scope.launch {
             DesktopSearchClient.createPlaylist(name, privacy, seeds.map(Song::videoId))
                 .onSuccess { playlistId ->
-                    closePlaylistDialogs()
+                    playlistBusy = false
+                    playlistError = null
+                    onSuccess()
                     editPlaylistShelf { items ->
                         val card = ShelfItem(
                             title = name,
@@ -2232,6 +2248,10 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    fun createPlaylist(title: String, privacy: PlaylistPrivacy) {
+        createPlaylistFor(activePlaylistSongs(), title, privacy, ::closePlaylistDialogs)
+    }
+
     fun openPlaylist(playlist: DesktopPlaylist) {
         showCollection(
             DesktopCollection(
@@ -2245,18 +2265,28 @@ internal fun BitChordDesktopApp(
         )
     }
 
-    fun addToPlaylist(playlist: DesktopPlaylist) {
-        val songs = activePlaylistSongs()
+    fun addToLocalPlaylistFor(
+        songs: List<Song>,
+        playlist: DesktopPlaylist,
+        onSuccess: () -> Unit,
+    ) {
         if (songs.isEmpty()) return
         playlists = playlists.map { current ->
             if (current.id == playlist.id) current.copy(songs = (current.songs + songs).distinctBy(Song::videoId)) else current
         }
         persistence.savePlaylists(playlists)
-        closePlaylistDialogs()
+        onSuccess()
     }
 
-    fun addToAccountPlaylist(playlist: UserPlaylist) {
-        val songs = activePlaylistSongs()
+    fun addToPlaylist(playlist: DesktopPlaylist) {
+        addToLocalPlaylistFor(activePlaylistSongs(), playlist, ::closePlaylistDialogs)
+    }
+
+    fun addToAccountPlaylistFor(
+        songs: List<Song>,
+        playlist: UserPlaylist,
+        onSuccess: () -> Unit,
+    ) {
         if (songs.isEmpty()) return
         playlistBusy = true
         playlistError = null
@@ -2269,7 +2299,9 @@ internal fun BitChordDesktopApp(
                 songs
             }
             if (missing.isEmpty()) {
-                closePlaylistDialogs()
+                playlistBusy = false
+                playlistError = null
+                onSuccess()
                 DesktopPlayerHost.showMessage("Already in ${playlist.title}")
                 return@launch
             }
@@ -2282,11 +2314,17 @@ internal fun BitChordDesktopApp(
                     return@launch
                 }
             }
-            closePlaylistDialogs()
+            playlistBusy = false
+            playlistError = null
+            onSuccess()
             if (songs.size > 1) {
                 DesktopPlayerHost.showMessage("Added ${missing.size} songs to ${playlist.title}")
             }
         }
+    }
+
+    fun addToAccountPlaylist(playlist: UserPlaylist) {
+        addToAccountPlaylistFor(activePlaylistSongs(), playlist, ::closePlaylistDialogs)
     }
 
     playbackEngine = playbackService.engine
@@ -4244,17 +4282,16 @@ internal fun BitChordDesktopApp(
         mediaVersionJob = scope.launch {
             mediaVersionSwitching = true
             try {
-                val resolved = withContext(Dispatchers.IO) {
-                    if (original.isVideo) YtMusicRepository.resolveAudio(original)
-                    else YtMusicRepository.resolveVideo(original)
+                val resolvedVersion = withContext(Dispatchers.IO) {
+                    YtMusicRepository.otherVersionOf(original)
                 }
                 if (liveQueue.index != slot || liveQueue.current !== original ||
                     activeAccountId != account || !DesktopVideoBeta.enabled.value || DesktopListenTogether.state.value.inParty) return@launch
-                if (resolved == null || resolved.isVideo == original.isVideo) {
+                if (resolvedVersion == null || resolvedVersion.isVideo == original.isVideo) {
                     if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
-                val updated = liveQueue.withMediaVersion(original, resolved) ?: run {
+                val updated = liveQueue.withMediaVersion(original, resolvedVersion.song) ?: run {
                     if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
@@ -4262,7 +4299,7 @@ internal fun BitChordDesktopApp(
                 // Only update the queue and history when the audio-thread handoff has succeeded.
                 // Keeping the existing session prevents an audible stop during the network lookup.
                 val changed = withContext(Dispatchers.IO) {
-                    playbackEngine.switchVersion(original.videoId, replacement)
+                    playbackEngine.switchVersion(original.videoId, replacement, resolvedVersion.map)
                 }
                 if (!changed) {
                     if (manual && liveQueue.current === original) {
@@ -4892,6 +4929,25 @@ internal fun BitChordDesktopApp(
             LaunchedEffect(liveQueue.current?.queueEntryId, liveQueue.current?.videoId) {
                 DesktopChristmasProgress.onTrackBecameCurrent(persistence, liveQueue.current)
             }
+            val playlistMenuActions = remember(accountPlaylists, playlists, youtubeSignedIn, playlistBusy, playlistError) {
+                DesktopPlaylistMenuActions(
+                    accountPlaylists = accountPlaylists,
+                    localPlaylists = playlists,
+                    signedIn = youtubeSignedIn,
+                    busy = playlistBusy,
+                    error = playlistError,
+                    onClearError = { playlistError = null },
+                    onPickAccount = { song, playlist, onDone ->
+                        addToAccountPlaylistFor(listOf(song), playlist, onDone)
+                    },
+                    onPickLocal = { song, playlist, onDone ->
+                        addToLocalPlaylistFor(listOf(song), playlist, onDone)
+                    },
+                    onCreate = { song, title, privacy, onDone ->
+                        createPlaylistFor(listOf(song), title, privacy, onDone)
+                    },
+                )
+            }
             CompositionLocalProvider(
                 LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { tintedPageVisible },
             ) {
@@ -4914,6 +4970,7 @@ internal fun BitChordDesktopApp(
                 sidePanelOpen = overlays.sidePanel != null,
                 nowPlayingOverlayOpen = overlays.nowPlaying,
                 menuPortal = menuPortal,
+                playlistMenuActions = playlistMenuActions,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
                 // Only Replay dresses itself; everywhere else the chrome sits on the plain surface.
                 backdrop = { transparentBase ->
@@ -8742,6 +8799,7 @@ internal fun DesktopFrame(
     sidePanelOpen: Boolean = false,
     nowPlayingOverlayOpen: Boolean = false,
     menuPortal: DesktopMenuPortalState,
+    playlistMenuActions: DesktopPlaylistMenuActions? = null,
     onMenuClosed: () -> Unit,
     modifier: Modifier = Modifier,
     sidebarCollapsed: Boolean,
@@ -8927,6 +8985,7 @@ internal fun DesktopFrame(
         LocalDesktopHaze provides haze,
         LocalDesktopBackdrop provides appBackdrop,
         LocalDesktopMenuPortal provides menuPortal,
+        LocalDesktopPlaylistMenuActions provides playlistMenuActions,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
         LocalDesktopPageTitleTopPadding provides pageTitleTopPadding,
