@@ -59,7 +59,7 @@ internal object DesktopAddonSearch {
         val lists = coroutineScope {
             enabledAddons.map { config ->
                 async {
-                    DesktopAddon.search(config, trimmed, PER_ADDON_LIMIT)
+                    DesktopAddonSource.search(config, trimmed, PER_ADDON_LIMIT)
                         .getOrDefault(emptyList())
                         .mapNotNull { (it as? SearchResult.Track)?.song }
                 }
