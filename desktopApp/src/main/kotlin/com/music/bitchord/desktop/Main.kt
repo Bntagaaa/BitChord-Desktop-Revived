@@ -48,7 +48,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.swing.Swing
-import org.jetbrains.compose.resources.painterResource
 
 fun main() {
     DesktopStartupDiagnostics.processEntry()
@@ -377,8 +376,12 @@ private fun desktopMain(
                 DesktopWindowsCaptionAppearance.setDarkMode(isDarkTheme)
             }
         }
+        LaunchedEffect(composeWindow, appIcon) {
+            DesktopWindowIcon.applyAndSync(composeWindow, appIcon, syncSystemLauncher = true)
+        }
         DisposableEffect(composeWindow) {
             onDispose {
+                DesktopWindowIcon.release(composeWindow)
                 DesktopWindowsCaptionAppearance.detach(composeWindow)
                 if (DesktopPlatform.isWindows) {
                     DesktopWindowsTaskbarControls.detach(composeWindow)
@@ -393,6 +396,7 @@ private fun desktopMain(
             if (DesktopPlatform.isWindows && becameVisible) {
                 delay(150)
                 DesktopWindowsTaskbarControls.resync(composeWindow)
+                DesktopWindowIcon.applyAndSync(composeWindow, appIcon, syncSystemLauncher = false)
             }
         }
         LaunchedEffect(raiseRequest) {
@@ -551,7 +555,7 @@ private fun desktopMain(
             state = state,
             visible = visible,
             title = "BitChord",
-            icon = painterResource(appIcon.resource),
+            icon = null,
             decoration = WindowDecoration.SystemDefault,
             transparent = false,
             resizable = true,
@@ -565,7 +569,7 @@ private fun desktopMain(
                 onCloseRequest = closeWindow,
                 visible = visible,
                 title = "BitChord",
-                icon = painterResource(appIcon.resource),
+                icon = null,
                 state = state,
                 // Linux uses client-side immersive decorations when enabled; otherwise the OS draws its frame.
                 undecorated = linuxImmersiveEnabled,

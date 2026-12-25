@@ -48,6 +48,18 @@ import com.music.bitchord.ui.player.rememberArtworkColors
 import com.music.bitchord.ui.replay.ReplayCreditCard
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import com.music.bitchord.ui.components.CAP_BRIM_WIDTH
+import com.music.bitchord.ui.components.CAP_BRIM_X
+import com.music.bitchord.ui.components.CAP_BRIM_Y
+import com.music.bitchord.ui.components.CAP_UNITS_H
+import com.music.bitchord.ui.components.CAP_UNITS_W
+import com.music.bitchord.ui.components.SantaCap
+import com.music.bitchord.ui.components.Snowfall
+import com.music.bitchord.ui.components.isHolidaySeason
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.connect.ConnectProtocol
 import com.music.bitchord.data.spotify.SpotifyLibrary
@@ -622,6 +634,9 @@ internal fun BitChordDesktopApp(
         }
     }
     var sidebarCollapsed by remember { mutableStateOf(persistence.string("sidebar_collapsed", "false") == "true") }
+    val holidaySeason = remember { isHolidaySeason() }
+    var christmasSnowBurst by remember { mutableIntStateOf(0) }
+    val christmasSession = remember(persistence) { DesktopChristmasSession(persistence) }
     // Expanded drawer is temporary and must not change the saved desktop preference.
     var sidebarDrawerOpen by remember { mutableStateOf(false) }
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
@@ -990,13 +1005,23 @@ internal fun BitChordDesktopApp(
     // Bumped when the session changes underneath, so the loader below re-runs without anything it
     // is keyed on having to change to something and back.
     var sessionRevision by remember { mutableStateOf(0) }
+    val activeOwnerNames = remember(activeAccount, activeProfileId) {
+        val resolvedProfileId = activeProfileId ?: activeAccount?.activeProfileId
+        val profileName = activeAccount?.profiles
+            ?.firstOrNull { it.profileId == resolvedProfileId }
+            ?.name
+        listOfNotNull(activeAccount?.name, profileName)
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .toSet()
+    }
     // Read off the library rather than fetched again: the Playlists shelf is the same feed the
     // picker wants, minus the entries no edit can be aimed at.
-    val accountPlaylists = remember(libraryState) {
+    val accountPlaylists = remember(libraryState, activeOwnerNames) {
         (libraryState as? UiState.Success)?.data?.shelves
             ?.firstOrNull { it.title == PLAYLISTS_SHELF }
             ?.items
-            ?.let(DesktopSearchClient::userPlaylists)
+            ?.let { DesktopSearchClient.userPlaylists(it, activeOwnerNames) }
             .orEmpty()
     }
     // The original BitChord Radio tab loads the signed-in listener's "Mixed for you"
@@ -1151,6 +1176,7 @@ internal fun BitChordDesktopApp(
     fun playCurrent(startPlaying: Boolean = true) {
         val requestedAt = System.nanoTime()
         val song = liveQueue.current ?: return
+        DesktopChristmasProgress.onTrackBecameCurrent(persistence, song)
         selectedSong = song
         history = (listOf(song) + history.filterNot { it.videoId == song.videoId }).take(50)
         if (PhoneConnectController.remote.value.active) {
@@ -1286,6 +1312,26 @@ internal fun BitChordDesktopApp(
         }
         preShuffleOrder = if (shuffle) built.timeline.map(DesktopQueue::orderKey) else emptyList()
         playCurrent()
+    }
+
+    /** Plays the holiday Christmas playlist from the Santa cap, resuming ordered progress. */
+    fun playChristmas() {
+        christmasSnowBurst++
+        if (partyTrackChangeBlocked()) return
+        christmasSession.load(scope) { result ->
+            result.fold(
+                onSuccess = { playlist ->
+                    val source = DesktopQueueSource("Christmas Hits", PlaybackSourceType.BROWSE, playlist.browseId)
+                    shuffle = playlist.shuffle
+                    persistence.saveBoolean("shuffle", playlist.shuffle)
+                    playbackService.shuffleState.value = playlist.shuffle
+                    playSongs(playlist.songs, playlist.start, source)
+                },
+                onFailure = {
+                    DesktopPlayerHost.showMessage("Could not load Christmas tracks")
+                },
+            )
+        }
     }
 
     /**
@@ -2161,17 +2207,21 @@ internal fun BitChordDesktopApp(
     }
 
     /** Creates a playlist — on the account when there is one, otherwise here. */
-    fun createPlaylist(title: String, privacy: PlaylistPrivacy) {
-        if (deferUntilLibraryRestored { createPlaylist(title, privacy) }) return
+    fun createPlaylistFor(
+        seeds: List<Song>,
+        title: String,
+        privacy: PlaylistPrivacy,
+        onSuccess: () -> Unit,
+    ) {
+        if (deferUntilLibraryRestored { createPlaylistFor(seeds, title, privacy, onSuccess) }) return
         val name = title.trim()
         if (name.isBlank()) return
-        val seeds = activePlaylistSongs()
         // A track from another source cannot go in an account playlist, so the playlist made to
         // hold it is one kept here.
         if (!DesktopYouTubeAuth.isSignedIn || seeds.any { !DesktopSearchClient.isVideoId(it.videoId) }) {
             playlists = playlists + DesktopPlaylist(title = name, songs = seeds)
             persistence.savePlaylists(playlists)
-            closePlaylistDialogs()
+            onSuccess()
             return
         }
         playlistBusy = true
@@ -2179,7 +2229,9 @@ internal fun BitChordDesktopApp(
         scope.launch {
             DesktopSearchClient.createPlaylist(name, privacy, seeds.map(Song::videoId))
                 .onSuccess { playlistId ->
-                    closePlaylistDialogs()
+                    playlistBusy = false
+                    playlistError = null
+                    onSuccess()
                     editPlaylistShelf { items ->
                         val card = ShelfItem(
                             title = name,
@@ -2208,6 +2260,10 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    fun createPlaylist(title: String, privacy: PlaylistPrivacy) {
+        createPlaylistFor(activePlaylistSongs(), title, privacy, ::closePlaylistDialogs)
+    }
+
     fun openPlaylist(playlist: DesktopPlaylist) {
         showCollection(
             DesktopCollection(
@@ -2221,18 +2277,28 @@ internal fun BitChordDesktopApp(
         )
     }
 
-    fun addToPlaylist(playlist: DesktopPlaylist) {
-        val songs = activePlaylistSongs()
+    fun addToLocalPlaylistFor(
+        songs: List<Song>,
+        playlist: DesktopPlaylist,
+        onSuccess: () -> Unit,
+    ) {
         if (songs.isEmpty()) return
         playlists = playlists.map { current ->
             if (current.id == playlist.id) current.copy(songs = (current.songs + songs).distinctBy(Song::videoId)) else current
         }
         persistence.savePlaylists(playlists)
-        closePlaylistDialogs()
+        onSuccess()
     }
 
-    fun addToAccountPlaylist(playlist: UserPlaylist) {
-        val songs = activePlaylistSongs()
+    fun addToPlaylist(playlist: DesktopPlaylist) {
+        addToLocalPlaylistFor(activePlaylistSongs(), playlist, ::closePlaylistDialogs)
+    }
+
+    fun addToAccountPlaylistFor(
+        songs: List<Song>,
+        playlist: UserPlaylist,
+        onSuccess: () -> Unit,
+    ) {
         if (songs.isEmpty()) return
         playlistBusy = true
         playlistError = null
@@ -2245,7 +2311,9 @@ internal fun BitChordDesktopApp(
                 songs
             }
             if (missing.isEmpty()) {
-                closePlaylistDialogs()
+                playlistBusy = false
+                playlistError = null
+                onSuccess()
                 DesktopPlayerHost.showMessage("Already in ${playlist.title}")
                 return@launch
             }
@@ -2258,11 +2326,17 @@ internal fun BitChordDesktopApp(
                     return@launch
                 }
             }
-            closePlaylistDialogs()
+            playlistBusy = false
+            playlistError = null
+            onSuccess()
             if (songs.size > 1) {
                 DesktopPlayerHost.showMessage("Added ${missing.size} songs to ${playlist.title}")
             }
         }
+    }
+
+    fun addToAccountPlaylist(playlist: UserPlaylist) {
+        addToAccountPlaylistFor(activePlaylistSongs(), playlist, ::closePlaylistDialogs)
     }
 
     playbackEngine = playbackService.engine
@@ -4280,17 +4354,16 @@ internal fun BitChordDesktopApp(
         mediaVersionJob = scope.launch {
             mediaVersionSwitching = true
             try {
-                val resolved = withContext(Dispatchers.IO) {
-                    if (original.isVideo) YtMusicRepository.resolveAudio(original)
-                    else YtMusicRepository.resolveVideo(original)
+                val resolvedVersion = withContext(Dispatchers.IO) {
+                    YtMusicRepository.otherVersionOf(original)
                 }
                 if (liveQueue.index != slot || liveQueue.current !== original ||
                     activeAccountId != account || !DesktopVideoBeta.enabled.value || DesktopListenTogether.state.value.inParty) return@launch
-                if (resolved == null || resolved.isVideo == original.isVideo) {
+                if (resolvedVersion == null || resolvedVersion.isVideo == original.isVideo) {
                     if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
-                val updated = liveQueue.withMediaVersion(original, resolved) ?: run {
+                val updated = liveQueue.withMediaVersion(original, resolvedVersion.song) ?: run {
                     if (manual) DesktopPlayerHost.showMessage("No matching version found")
                     return@launch
                 }
@@ -4298,7 +4371,7 @@ internal fun BitChordDesktopApp(
                 // Only update the queue and history when the audio-thread handoff has succeeded.
                 // Keeping the existing session prevents an audible stop during the network lookup.
                 val changed = withContext(Dispatchers.IO) {
-                    playbackEngine.switchVersion(original.videoId, replacement)
+                    playbackEngine.switchVersion(original.videoId, replacement, resolvedVersion.map)
                 }
                 if (!changed) {
                     if (manual && liveQueue.current === original) {
@@ -4965,12 +5038,35 @@ internal fun BitChordDesktopApp(
             LaunchedEffect(tintedPageVisible) {
                 if (!tintedPageVisible) artistBackdropColor = null
             }
+            LaunchedEffect(liveQueue.current?.queueEntryId, liveQueue.current?.videoId) {
+                DesktopChristmasProgress.onTrackBecameCurrent(persistence, liveQueue.current)
+            }
+            val playlistMenuActions = remember(accountPlaylists, playlists, youtubeSignedIn, playlistBusy, playlistError) {
+                DesktopPlaylistMenuActions(
+                    accountPlaylists = accountPlaylists,
+                    localPlaylists = playlists,
+                    signedIn = youtubeSignedIn,
+                    busy = playlistBusy,
+                    error = playlistError,
+                    onClearError = { playlistError = null },
+                    onPickAccount = { song, playlist, onDone ->
+                        addToAccountPlaylistFor(listOf(song), playlist, onDone)
+                    },
+                    onPickLocal = { song, playlist, onDone ->
+                        addToLocalPlaylistFor(listOf(song), playlist, onDone)
+                    },
+                    onCreate = { song, title, privacy, onDone ->
+                        createPlaylistFor(listOf(song), title, privacy, onDone)
+                    },
+                )
+            }
             CompositionLocalProvider(
                 LocalDesktopArtistAccentColor provides artistBackdropColor.takeIf { tintedPageVisible },
             ) {
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
+                christmasSnowBurst = christmasSnowBurst,
                 sidebarCollapsed = sidebarCollapsed,
                 sidebarDrawerOpen = sidebarDrawerOpen,
                 onSidebarCollapsedChange = { collapsed ->
@@ -4986,6 +5082,7 @@ internal fun BitChordDesktopApp(
                 sidePanelOpen = overlays.sidePanel != null,
                 nowPlayingOverlayOpen = overlays.nowPlaying,
                 menuPortal = menuPortal,
+                playlistMenuActions = playlistMenuActions,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
                 // Only Replay dresses itself; everywhere else the chrome sits on the plain surface.
                 backdrop = { transparentBase ->
@@ -5264,6 +5361,7 @@ internal fun BitChordDesktopApp(
                                 spotifyReloads++
                             }
                         },
+                        onSantaCapTap = if (holidaySeason) ::playChristmas else null,
                     )
                 },
                 topBar = { _ ->
@@ -7827,6 +7925,7 @@ private fun DesktopSidebar(
     onConnectServer: () -> Unit = { onDestinationSelected(DesktopDestination.SETTINGS) },
     onReloadPlaylists: () -> Unit,
     onReloadSpotifyPlaylists: () -> Unit,
+    onSantaCapTap: (() -> Unit)? = null,
 ) {
     val width by animateDpAsState(
         targetValue = if (collapsed) 72.dp else 200.dp,
@@ -7946,12 +8045,28 @@ private fun DesktopSidebar(
                         onClick = onToggleCollapse,
                         modifier = Modifier.registerTitleBarInteractive("sidebar_toggle_collapsed"),
                     ) {
-                        Image(
-                            painter = painterResource(Res.drawable.bitchord_logo_original),
-                            contentDescription = "Expand sidebar",
-                            colorFilter = ColorFilter.tint(DesktopForeground),
-                            modifier = Modifier.width(28.dp).height(18.dp),
-                        )
+                        Box(Modifier.width(28.dp).height(18.dp)) {
+                            Image(
+                                painter = painterResource(Res.drawable.bitchord_logo_original),
+                                contentDescription = "Expand sidebar",
+                                colorFilter = ColorFilter.tint(DesktopForeground),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (onSantaCapTap != null) {
+                                val capW = 28.dp * (0.66f / CAP_BRIM_WIDTH)
+                                val capH = capW * (CAP_UNITS_H / CAP_UNITS_W)
+                                SantaCap(
+                                    Modifier
+                                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                        .offset(28.dp * 0.52f - capW * CAP_BRIM_X, 18.dp * 0.21f - capH * CAP_BRIM_Y)
+                                        .size(capW, capH)
+                                        .graphicsLayer {
+                                            rotationZ = -18f
+                                            transformOrigin = TransformOrigin(CAP_BRIM_X, CAP_BRIM_Y)
+                                        },
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(if (linuxImmersive.active) 8.dp else 16.dp))
@@ -7978,6 +8093,18 @@ private fun DesktopSidebar(
                 }
                 Spacer(Modifier.height(8.dp))
             } else {
+                val brandScope = rememberCoroutineScope()
+                val capWobble = remember { Animatable(0f) }
+                val triggerSantaCap = onSantaCapTap?.let { tap ->
+                    {
+                        tap()
+                        brandScope.launch {
+                            capWobble.snapTo(0f)
+                            capWobble.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 260f), initialVelocity = 420f)
+                        }
+                        Unit
+                    }
+                }
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -7988,25 +8115,60 @@ private fun DesktopSidebar(
                         .padding(start = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Image(
-                        painter = painterResource(Res.drawable.bitchord_logo_original),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(DesktopForeground),
-                        modifier = Modifier.width(24.dp).height(15.dp),
-                    )
-                    // Keep the compact, proportional wordmark clear at 80% through 125%
-                    // UI zoom. The SVG also has breathing room around its glyph outlines.
-                    Spacer(Modifier.width(8.dp))
-                    Image(
-                        painter = painterResource(Res.drawable.bitchord_wordmark),
-                        contentDescription = "BitChord",
+                    Row(
                         modifier = Modifier
-                            .width(74.dp * wordmarkScaleCompensation)
-                            .height(15.dp * wordmarkScaleCompensation),
-                        alignment = Alignment.CenterStart,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.tint(DesktopForeground),
-                    )
+                            .then(
+                                if (triggerSantaCap != null) {
+                                    Modifier
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClickLabel = "Play Christmas music",
+                                            onClick = triggerSantaCap,
+                                        )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(24.dp).height(15.dp)) {
+                            Image(
+                                painter = painterResource(Res.drawable.bitchord_logo_original),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(DesktopForeground),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (triggerSantaCap != null) {
+                                val capW = 24.dp * (0.66f / CAP_BRIM_WIDTH)
+                                val capH = capW * (CAP_UNITS_H / CAP_UNITS_W)
+                                SantaCap(
+                                    Modifier
+                                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                        .offset(24.dp * 0.52f - capW * CAP_BRIM_X, 15.dp * 0.21f - capH * CAP_BRIM_Y)
+                                        .size(capW, capH)
+                                        .graphicsLayer {
+                                            rotationZ = -18f + capWobble.value
+                                            transformOrigin = TransformOrigin(CAP_BRIM_X, CAP_BRIM_Y)
+                                        },
+                                )
+                            }
+                        }
+                        // Keep the compact, proportional wordmark clear at 80% through 125%
+                        // UI zoom. The SVG also has breathing room around its glyph outlines.
+                        Spacer(Modifier.width(8.dp))
+                        Image(
+                            painter = painterResource(Res.drawable.bitchord_wordmark),
+                            contentDescription = "BitChord",
+                            modifier = Modifier
+                                .width(74.dp * wordmarkScaleCompensation)
+                                .height(15.dp * wordmarkScaleCompensation),
+                            alignment = Alignment.CenterStart,
+                            contentScale = ContentScale.Fit,
+                            colorFilter = ColorFilter.tint(DesktopForeground),
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = onToggleCollapse,
@@ -8940,6 +9102,7 @@ internal fun DesktopFrame(
     sidePanelOpen: Boolean = false,
     nowPlayingOverlayOpen: Boolean = false,
     menuPortal: DesktopMenuPortalState,
+    playlistMenuActions: DesktopPlaylistMenuActions? = null,
     onMenuClosed: () -> Unit,
     modifier: Modifier = Modifier,
     sidebarCollapsed: Boolean,
@@ -8960,6 +9123,7 @@ internal fun DesktopFrame(
     /** The column on the far side of the page — the lyrics or the queue, when one is open. */
     trailing: @Composable () -> Unit = {},
     overlay: @Composable () -> Unit = {},
+    christmasSnowBurst: Int = 0,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val haze = remember { HazeState() }
@@ -9124,6 +9288,7 @@ internal fun DesktopFrame(
         LocalDesktopHaze provides haze,
         LocalDesktopBackdrop provides appBackdrop,
         LocalDesktopMenuPortal provides menuPortal,
+        LocalDesktopPlaylistMenuActions provides playlistMenuActions,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
         LocalDesktopPageTitleTopPadding provides pageTitleTopPadding,
@@ -9325,6 +9490,7 @@ internal fun DesktopFrame(
                     ) {
                         overlay()
                     }
+                    Snowfall(christmasSnowBurst)
                 }
             }
             if (integratedCaptionActive && windowActions != null) {

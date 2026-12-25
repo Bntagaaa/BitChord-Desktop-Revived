@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.innertube.VersionTimeMap
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.data.settings.MixBlend
@@ -365,7 +366,12 @@ class DesktopPlaybackEngine internal constructor(
         /** Replaces only the playing deck; a quality upgrade must not discard the prepared next deck. */
         class ReplaceCurrent(val track: Track, val playWhenReady: Boolean, val generation: Long) : Command
         /** Switch the media rendition without clearing the queue or starting an independent player. */
-        class SwitchVersion(val expectedId: String, val track: Track, val confirmation: CompletableDeferred<Boolean>) : Command
+        class SwitchVersion(
+            val expectedId: String,
+            val track: Track,
+            val timeMap: VersionTimeMap?,
+            val confirmation: CompletableDeferred<Boolean>,
+        ) : Command
         class RecoverCurrent(
             val failed: Track,
             val replacement: Track,
@@ -462,13 +468,15 @@ class DesktopPlaybackEngine internal constructor(
      * Prepare an alternate audio/video rendition while the current audio remains audible.
      * The audio thread validates the expected song before an atomic deck replacement.
      */
-    suspend fun switchVersion(expectedId: String, replacement: Song): Boolean {
+    suspend fun switchVersion(expectedId: String, replacement: Song, timeMap: VersionTimeMap? = null): Boolean {
         if (!running.get() || _state.value.song?.videoId != expectedId) return false
+        fun landingMs(rawPosMs: Long): Long =
+            (timeMap?.map(rawPosMs.coerceAtLeast(0L)) ?: rawPosMs).coerceAtLeast(0L)
         val live = DesktopMusicSources.resolveLive(replacement, audioQuality).getOrElse { return false }
         val prepared = try {
             val snapshot = _state.value
             if (snapshot.song?.videoId != expectedId) return false
-            openTrack(replacement, live.stream, snapshot.positionMs.coerceAtLeast(0L))
+            openTrack(replacement, live.stream, landingMs(snapshot.positionMs))
                 .getOrElse { return false }
         } finally {
             live.pendingSubstitute?.cancel()
@@ -478,7 +486,7 @@ class DesktopPlaybackEngine internal constructor(
             prepared.decoder.close()
             return false
         }
-        val millis = latest.positionMs.coerceAtLeast(0L)
+        val millis = landingMs(latest.positionMs)
         if (kotlin.math.abs(millis - prepared.startUs / 1_000L) > UPGRADE_RESEEK_THRESHOLD_MS) {
             if (!prepared.decoder.seek(millis * 1_000L)) {
                 prepared.decoder.close()
@@ -498,7 +506,7 @@ class DesktopPlaybackEngine internal constructor(
             return false
         }
         val ack = CompletableDeferred<Boolean>()
-        commands += Command.SwitchVersion(expectedId, prepared, ack)
+        commands += Command.SwitchVersion(expectedId, prepared, timeMap, ack)
         java.util.concurrent.locks.LockSupport.unpark(thread)
         try {
             return ack.await()
@@ -1257,6 +1265,11 @@ class DesktopPlaybackEngine internal constructor(
     /** Fade plus any echo tail. [fadeTotal] remains the nominal fader span. */
     private var transitionTotal = 0
     private var transitionEcho: DesktopTransitionEcho? = null
+    /** Self-contained equal-power crossfade used when switching audio <-> video cuts. */
+    private var versionOutgoing: Track? = null
+    private var versionFadeRemaining = 0
+    private var versionFadeTotal = 0
+    private var versionMixBuffer = FloatArray(0)
 
     /**
      * Samples of the incoming track already rendered under the outgoing one.
@@ -1518,7 +1531,8 @@ class DesktopPlaybackEngine internal constructor(
             mixCount = count
         }
         val (blended, blendedCount) = blend(track, mixBlock, mixCount)
-        renderProcessed(track, blended, blendedCount)
+        val (versioned, versionedCount) = mixVersionFade(blended, blendedCount)
+        renderProcessed(track, versioned, versionedCount)
         completeBlendBlock()
         publishPosition(current ?: track)
     }
@@ -1604,6 +1618,36 @@ class DesktopPlaybackEngine internal constructor(
     /** Starts [playhead] over: what the speakers are playing right now is [positionUs] of [track]. */
     private fun resetPlayhead(track: Track, positionUs: Long) {
         playhead.reset(sink.framesPlayed(), positionUs, usPerFrame(track))
+    }
+
+    private fun clearVersionFade() {
+        versionOutgoing?.decoder?.close()
+        versionOutgoing = null
+        versionFadeRemaining = 0
+        versionFadeTotal = 0
+    }
+
+    /** Equal-power cos/sin crossfade from the previous cut to the new one over [VERSION_FADE_MS]. */
+    private fun mixVersionFade(incoming: FloatArray, count: Int): Pair<FloatArray, Int> {
+        val outgoing = versionOutgoing
+        if (outgoing == null || versionFadeRemaining <= 0 || count <= 0) return incoming to count
+        if (versionMixBuffer.size < count) versionMixBuffer = FloatArray(count)
+        val other = readIncoming(outgoing, count)
+        val read = if (other != null) incomingReadCount else 0
+        val total = versionFadeTotal.coerceAtLeast(1)
+        val halfPi = (kotlin.math.PI / 2.0)
+        var index = 0
+        while (index < count) {
+            val t = ((total - versionFadeRemaining).toFloat() / total).coerceIn(0f, 1f)
+            val fromGain = kotlin.math.cos(t * halfPi).toFloat()
+            val toGain = kotlin.math.sin(t * halfPi).toFloat()
+            val leaving = if (other != null && index < read) other[index] else 0f
+            versionMixBuffer[index] = leaving * fromGain + incoming[index] * toGain
+            versionFadeRemaining = (versionFadeRemaining - 1).coerceAtLeast(0)
+            index++
+        }
+        if (versionFadeRemaining <= 0) clearVersionFade()
+        return versionMixBuffer to count
     }
 
     /** Mixes the outgoing track with the one coming in, when a crossfade is running. */
@@ -2300,8 +2344,38 @@ class DesktopPlaybackEngine internal constructor(
                         DesktopScrobbling.onVersionSwapped(
                             command.expectedId, command.track.song.videoId,
                         )
-                        replaceCurrent(command.track, playWhenReady = !paused)
-                        command.confirmation.complete(current === command.track)
+                        val oldTrack = current
+                        if (!paused && oldTrack != null && sink.isOpen) {
+                            // The outgoing cut kept playing while the new one primed: re-align if needed.
+                            val rawPosMs = (playhead.peek(framesWritten) / 1_000L).coerceAtLeast(0L)
+                            val targetMs = (command.timeMap?.map(rawPosMs) ?: rawPosMs).coerceAtLeast(0L)
+                            if (kotlin.math.abs(targetMs - command.track.startUs / 1_000L) > UPGRADE_RESEEK_THRESHOLD_MS) {
+                                if (command.track.decoder.seek(targetMs * 1_000L)) {
+                                    command.track.startUs = targetMs * 1_000L
+                                }
+                            }
+                            clearVersionFade()
+                            versionOutgoing = oldTrack
+                            current = command.track
+                            command.track.decoder.prepareForPlayback()
+                            resetPlayhead(command.track, command.track.startUs)
+                            val channels = sink.format.channels.coerceAtLeast(1)
+                            versionFadeTotal = (sink.format.sampleRate * VERSION_FADE_MS / 1_000L).toInt() * channels
+                            versionFadeRemaining = versionFadeTotal
+                            _state.update {
+                                it.copy(
+                                    song = command.track.song,
+                                    isPlaying = true,
+                                    positionMs = (command.track.startUs / 1_000L).coerceAtLeast(0L),
+                                    awaitingAudio = false,
+                                )
+                            }
+                            command.confirmation.complete(true)
+                        } else {
+                            clearVersionFade()
+                            replaceCurrent(command.track, playWhenReady = !paused)
+                            command.confirmation.complete(current === command.track)
+                        }
                     }
                 }
                 is Command.RecoverCurrent -> {
@@ -2528,6 +2602,7 @@ class DesktopPlaybackEngine internal constructor(
 
     private fun startTrack(track: Track, playWhenReady: Boolean) {
         visual.cancel()
+        if (current !== track) clearVersionFade()
         // Never the one being started: a restart of the current track would otherwise close the
         // decoder it is about to read from.
         if (current !== track) current?.decoder?.close()
@@ -2696,6 +2771,7 @@ class DesktopPlaybackEngine internal constructor(
     }
 
     private fun performSeek(millis: Long) {
+        clearVersionFade()
         // Past the midpoint the listener is looking at — and seeking in — the incoming song, so
         // the blend is finished on the spot and the seek lands on that one.
         if (displaySwitched && upcoming != null) promoteUpcoming()
@@ -3316,6 +3392,7 @@ class DesktopPlaybackEngine internal constructor(
 
     private fun closeEverything() {
         visual.cancel()
+        clearVersionFade()
         discardLoop()
         current?.decoder?.close()
         upcoming?.decoder?.close()
@@ -3584,6 +3661,9 @@ class DesktopPlaybackEngine internal constructor(
 
         /** Avoid a decoder seek for sub-tick drift while an upgraded rendition is opening. */
         private const val UPGRADE_RESEEK_THRESHOLD_MS = 250L
+
+        /** Equal-power crossfade duration when switching between audio and video cuts. */
+        private const val VERSION_FADE_MS = 1_000L
 
         /** A few actual frames, not merely an opened URL, before an audible stream replacement. */
         private const val UPGRADE_PRIME_SAMPLES = 2_048

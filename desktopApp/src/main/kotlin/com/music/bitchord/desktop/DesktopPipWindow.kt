@@ -22,7 +22,6 @@ import java.awt.event.WindowEvent
 import java.beans.PropertyChangeListener
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
-import org.jetbrains.compose.resources.painterResource
 
 internal enum class DesktopPipDrawer { NONE, LYRICS, QUEUE }
 
@@ -124,7 +123,7 @@ internal fun DesktopPipWindow(
             onCloseRequest = { controller.close(raise) },
             state = state,
             title = "BitChord · Picture in picture",
-            icon = painterResource(appIcon.resource),
+            icon = null,
             undecorated = true,
             transparent = translucentSupported,
             resizable = true,
@@ -175,6 +174,9 @@ internal fun DesktopPipWindow(
             val currentCompact by rememberUpdatedState(preferences.compact)
             val currentDrawer by rememberUpdatedState(activeDrawer)
 
+            LaunchedEffect(native, appIcon) {
+                DesktopWindowIcon.applyAndSync(native, appIcon, syncSystemLauncher = false)
+            }
             DisposableEffect(native) {
                 updatePipMinimumSize(native, currentDensity, currentCompact)
                 val listener = object : WindowAdapter() {
@@ -192,6 +194,7 @@ internal fun DesktopPipWindow(
                 native.addHierarchyListener(hierarchy)
                 native.addPropertyChangeListener("graphicsConfiguration", configuration)
                 onDispose {
+                    DesktopWindowIcon.release(native)
                     native.removeWindowListener(listener)
                     native.removeWindowFocusListener(listener)
                     native.removeHierarchyListener(hierarchy)

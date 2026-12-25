@@ -98,11 +98,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val linuxOrtGpuEnabled = providers.gradleProperty("bitchord.ort.gpu").orNull == "true"
 val ortVersion = if (targetOs == "windows") "1.24.3" else "1.29.0"
-val ortArtifact = if (targetOs == "windows") {
-    "com.microsoft.onnxruntime:onnxruntime:$ortVersion"
-} else {
+val ortArtifact = if (targetOs == "linux" && linuxOrtGpuEnabled) {
     "com.microsoft.onnxruntime:onnxruntime_gpu:$ortVersion"
+} else {
+    "com.microsoft.onnxruntime:onnxruntime:$ortVersion"
 }
 val ortPlatform = if (targetOs == "windows") "win-x64" else "linux-x64"
 val ortDistribution by configurations.creating {
@@ -164,6 +165,7 @@ val targetOnnxRuntime by tasks.registering(Zip::class) {
     archiveFileName.set("onnxruntime-$ortVersion-$ortPlatform.jar")
     destinationDirectory.set(layout.buildDirectory.dir("onnxruntime"))
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    inputs.property("ortArtifact", ortArtifact)
     inputs.files(ortDistribution)
     if (targetOs == "windows") {
         dependsOn(downloadWindowsDirectMlOrt)

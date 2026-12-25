@@ -3,6 +3,10 @@ package com.music.bitchord.data
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
+import com.music.bitchord.data.innertube.OfficialVersion
+import com.music.bitchord.data.innertube.ResolvedVersion
+import com.music.bitchord.data.innertube.VersionInfo
+import com.music.bitchord.data.innertube.VersionTimeMap
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.model.isExactArtistMatch
@@ -50,9 +54,112 @@ object YtMusicRepository {
     private val audioVersionCache = ConcurrentHashMap<String, Song>()
     // Cache successful video lookups only. A temporary miss must remain retryable.
     private val videoVersionCache = ConcurrentHashMap<String, Song>()
+    // Bidirectional cache of watch-queue pairs and their VersionTimeMap alignment.
+    private val versionInfoCache = ConcurrentHashMap<String, VersionInfo>()
 
     fun cachedAudioVersion(videoId: String): Song? = audioVersionCache[videoId]
     fun cachedVideoVersion(videoId: String): Song? = videoVersionCache[videoId]
+    fun cachedVersionMap(videoId: String): VersionTimeMap? = versionInfoCache[videoId]?.official?.map
+
+    private fun rememberPair(a: Song, aIsVideo: Boolean, b: Song, map: VersionTimeMap?) {
+        versionInfoCache[a.videoId] = VersionInfo(
+            isVideo = aIsVideo,
+            self = a,
+            official = OfficialVersion(song = b, map = map),
+        )
+        versionInfoCache[b.videoId] = VersionInfo(
+            isVideo = !aIsVideo,
+            self = b,
+            official = OfficialVersion(song = a, map = map?.inverted()),
+        )
+        if (aIsVideo) {
+            audioVersionCache[a.videoId] = b.copy(isVideo = false)
+            videoVersionCache[b.videoId] = a.copy(isVideo = true)
+        } else {
+            videoVersionCache[a.videoId] = b.copy(isVideo = true)
+            audioVersionCache[b.videoId] = a.copy(isVideo = false)
+        }
+    }
+
+    /**
+     * Song or video, and YouTube Music's own paired cut with `segmentMap`
+     * alignment if the watch queue exposes one.
+     */
+    suspend fun versionsOf(song: Song): VersionInfo {
+        versionInfoCache[song.videoId]?.let { return it }
+        val root = runCatching { Innertube.watchNext(song.videoId) }.getOrNull()
+        val info = root?.let { InnertubeParser.parseVersions(it, song.videoId) }
+            ?: VersionInfo(isVideo = song.isVideo, self = null, official = null)
+        val official = info.official
+        if (official != null) {
+            rememberPair(song, info.isVideo, official.song, official.map)
+        } else if (root != null) {
+            versionInfoCache[song.videoId] = info
+        }
+        Log.d(
+            TAG,
+            "versions(${song.videoId}): ${if (info.isVideo) "video" else "song"}; " +
+                if (official != null) {
+                    "YouTube pairs ${official.song.videoId} (${official.map?.segments?.size ?: 0} segments)"
+                } else {
+                    "no official pair"
+                },
+        )
+        return info
+    }
+
+    /**
+     * The other cut of [song]: YouTube Music's official watch-queue pair
+     * (with its `VersionTimeMap` when available), otherwise the best search
+     * match with no duration veto. Returns null when no match exists.
+     */
+    suspend fun otherVersionOf(song: Song): ResolvedVersion? {
+        val info = versionsOf(song)
+        info.official?.let { official ->
+            val targetIsVideo = !info.isVideo
+            return ResolvedVersion(
+                song = official.song.copy(isVideo = targetIsVideo),
+                isVideo = targetIsVideo,
+                map = official.map,
+            )
+        }
+        val wantVideo = !info.isVideo
+        val artist = song.artist.ifBlank { info.self?.artist.orEmpty() }
+        if (artist.isBlank()) {
+            Log.w(TAG, "versions(${song.videoId}): no official pair and no artist to search '${song.title}'")
+            return null
+        }
+        // Video timing includes intros and outros the catalogue song omits, so runtimes are not vetoed.
+        val target = TrackMatcher.Target(
+            title = song.title,
+            artist = artist,
+            durationSec = null,
+            isVideo = info.isVideo,
+        )
+        val filter = if (wantVideo) SearchFilter.VIDEOS else SearchFilter.SONGS
+        for (query in TrackMatcher.queries(target)) {
+            val candidates = search(query, filter)
+                .getOrNull()
+                ?.filterIsInstance<SearchResult.Track>()
+                ?.map { it.song }
+                ?.filter { it.videoId != song.videoId }
+                .orEmpty()
+            val best = TrackMatcher.ranked(candidates, target).firstOrNull()
+                ?: if (wantVideo) {
+                    TrackMatcher.bestOfficialVideoForAudio(candidates, target)
+                } else {
+                    TrackMatcher.bestOfficialAudioForVideo(candidates, target)
+                }
+            if (best != null) {
+                Log.d(TAG, "versions(${song.videoId}): '${song.title}' -> '${best.title}' (${best.videoId}) by search")
+                val tagged = best.copy(isVideo = wantVideo)
+                rememberPair(song, info.isVideo, tagged, null)
+                return ResolvedVersion(song = tagged, isVideo = wantVideo, map = null)
+            }
+        }
+        Log.w(TAG, "versions(${song.videoId}): no ${if (wantVideo) "video" else "song"} version of '${song.title}'")
+        return null
+    }
 
     /**
      * The core personalised feed. It stays deliberately independent from the
@@ -425,6 +532,10 @@ object YtMusicRepository {
     suspend fun resolveAudio(song: Song): Song {
         if (!song.isVideo) return song
         audioVersionCache[song.videoId]?.let { return it }
+        otherVersionOf(song)?.takeIf { !it.isVideo }?.let { resolved ->
+            audioVersionCache[song.videoId] = resolved.song
+            return resolved.song
+        }
         val target = TrackMatcher.targetOf(song)
         for (query in TrackMatcher.queries(target)) {
             val candidates = search(query, SearchFilter.SONGS)
@@ -434,7 +545,7 @@ object YtMusicRepository {
                 .orEmpty()
             TrackMatcher.best(candidates, target)?.let { match ->
                 Log.d(TAG, "audio switch: '${song.title}' -> '${match.title}' ($query)")
-                audioVersionCache[song.videoId] = match
+                rememberPair(song, true, match.copy(isVideo = false), null)
                 return match
             }
             // Music-video timing is visual timing, not the audio release's
@@ -442,7 +553,7 @@ object YtMusicRepository {
             // song/artist match even when the video has a long intro or outro.
             TrackMatcher.bestOfficialAudioForVideo(candidates, target)?.let { match ->
                 Log.d(TAG, "audio switch: accepted video/runtime drift '${song.title}' -> '${match.title}' ($query)")
-                audioVersionCache[song.videoId] = match
+                rememberPair(song, true, match.copy(isVideo = false), null)
                 return match
             }
         }
@@ -462,6 +573,10 @@ object YtMusicRepository {
     suspend fun resolveVideo(song: Song): Song? {
         if (song.isVideo) return null
         videoVersionCache[song.videoId]?.let { return it }
+        otherVersionOf(song)?.takeIf { it.isVideo }?.let { resolved ->
+            videoVersionCache[song.videoId] = resolved.song
+            return resolved.song
+        }
         val target = TrackMatcher.targetOf(song)
         for (query in TrackMatcher.queries(target)) {
             val candidates = search(query, SearchFilter.VIDEOS)
@@ -471,7 +586,7 @@ object YtMusicRepository {
                 .orEmpty()
             TrackMatcher.bestOfficialVideoForAudio(candidates, target)?.let { match ->
                 Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' ($query)")
-                videoVersionCache[song.videoId] = match
+                rememberPair(song, false, match.copy(isVideo = true), null)
                 return match
             }
         }
