@@ -229,6 +229,10 @@ internal fun DesktopSettingsScreen(
             }
             navigationRow("Last.fm", "Connect, disconnect, scrobble tracks, primary artist, now playing, and scrobble timing") { onOpenPage(INTEGRATIONS) }
             navigationRow("ListenBrainz", "Connect with a token, disconnect and scrobble the primary artist") { onOpenPage(INTEGRATIONS) }
+            navigationRow("Resonance", "Self-hosted scrobbler with Bearer API key and offline retry outbox") { onOpenPage(INTEGRATIONS) }
+        }
+        sections.section(NETWORK) {
+            navigationRow("Proxy", "HTTP, HTTPS, SOCKS5 global proxy with encrypted auth and test connection") { onOpenPage(NETWORK) }
         }
         sections.section(LISTEN_TOGETHER) {
             navigationRow(LISTEN_TOGETHER.title, "Create or join a room by code, nickname, party size, custom server, queue and host controls") { onOpenPage(LISTEN_TOGETHER) }

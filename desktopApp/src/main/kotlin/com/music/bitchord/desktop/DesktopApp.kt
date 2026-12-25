@@ -6183,6 +6183,9 @@ internal fun BitChordDesktopApp(
                                                 bottomScrollInset = contentPadding,
                                             )
                                             DesktopSettingsPage.LICENSES -> DesktopLicensesPage()
+                                            DesktopSettingsPage.NETWORK -> DesktopProxySettingsPage(
+                                                bottomScrollInset = contentPadding.calculateBottomPadding(),
+                                            )
                                             else -> DesktopSettingsScreen(
                                                 page = page,
                                                 bottomScrollInset = contentPadding.calculateBottomPadding(),

@@ -73,6 +73,8 @@ fun main() {
         DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
     }
     LyricsTranslation.cacheDir = DesktopMediaCache.directory.toFile()
+    // Apply any persisted global HTTP/HTTPS/SOCKS5 proxy immediately.
+    DesktopProxySettings.config.value
     // Spotify's account library shares the web-player token implementation used by Canvas.
     SpotifyLibrary.auth = SpotifyLibrary.Auth {
         DesktopSpotifyLibraryAuth.tokens()
