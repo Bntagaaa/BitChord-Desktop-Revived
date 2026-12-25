@@ -182,30 +182,30 @@ internal fun DesktopSettingsRows.contentPreferenceRows(
             DesktopSettingsRow(
                 title,
                 subtitle = subtitle,
-                icon = DesktopIcons.Navigation.GridView,
+                icon = DesktopIcons.Navigation.Grid2x2,
                 onClick = onCustomizeHome,
             )
         }
     }
+    toggle("Speed dial",
+        "Show YouTube's Listen again as a grid at the top of Home.",
+        prefs.homeSpeedDial, prefs::updateHomeSpeedDial, icon = DesktopIcons.Navigation.Grid2x2)
     toggle("Prefer music-only version",
         "Playlist and queue videos play as their audio version; manual video switches and Search videos still play as video.",
-        prefs.preferMusicOnly, prefs::updatePreferMusicOnly, icon = DesktopIcons.Player.MusicVideo)
+        prefs.preferMusicOnly, prefs::updatePreferMusicOnly, icon = DesktopIcons.Player.VideoCamera)
     toggle("Hide Recents", null, prefs.hideRecents, prefs::updateHideRecents, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Hide videos from Home",
         "Video-only shelves are hidden. Search, artists and playlists remain unchanged.",
         prefs.hideHomeVideos, prefs::updateHideHomeVideos, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Hide Top Picks for You", null, prefs.hideTopPicks, prefs::updateHideTopPicks, icon = DesktopIcons.Status.Sparkles)
-    toggle("Speed dial",
-        "Show YouTube's Listen again shelf as a compact 3-row horizontal grid on Home.",
-        prefs.homeSpeedDial, prefs::updateHomeSpeedDial, icon = DesktopIcons.Navigation.GridView)
+    toggle("Hide Find Your Mood", null, prefs.hideHomeMoods, prefs::updateHideHomeMoods, icon = DesktopIcons.Player.Like)
     toggle("Hide Category Chips",
         "Hides the mood and activity filter chips across the top of Home.",
         prefs.hideHomeChips, prefs::updateHideHomeChips, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Show Podcasts",
         "Include podcast shelves and episodes on Home and New feeds.",
         prefs.showPodcasts, prefs::updateShowPodcasts, icon = DesktopIcons.Player.MusicVideo)
-    toggle("Hide Find Your Mood", null, prefs.hideHomeMoods, prefs::updateHideHomeMoods, icon = DesktopIcons.Player.Like)
     toggle("Square video thumbnails",
         "Display music videos with square covers wherever thumbnail layout supports it.",
-        prefs.squareVideos, prefs::updateSquareVideos, icon = DesktopIcons.Navigation.GridView)
+        prefs.squareVideos, prefs::updateSquareVideos, icon = DesktopIcons.Navigation.Grid2x2)
 }

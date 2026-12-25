@@ -153,6 +153,11 @@ fun QueueSidePanel(
     /** The desktop panel draws Queue in the same shared header as Lyrics and Now playing. */
     showTitle: Boolean = true,
     isPlaying: Boolean? = null,
+    selecting: Boolean = false,
+    selectedIndices: Set<Int> = emptySet(),
+    onToggleSelecting: (() -> Unit)? = null,
+    onToggleSelect: ((Int) -> Unit)? = null,
+    bottomOverlay: (@Composable () -> Unit)? = null,
 ) {
     InlineQueue(
         queue = queue,
@@ -167,5 +172,10 @@ fun QueueSidePanel(
         showTitle = showTitle,
         isPlaying = isPlaying,
         translucentAutoplaySwitch = false,
+        selecting = selecting,
+        selectedIndices = selectedIndices,
+        onToggleSelecting = onToggleSelecting,
+        onToggleSelect = onToggleSelect,
+        bottomOverlay = bottomOverlay,
     )
 }

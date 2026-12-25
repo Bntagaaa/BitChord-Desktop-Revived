@@ -558,6 +558,8 @@ internal enum class DesktopDestination(val id: String, val label: String) {
     HISTORY("history", "Recently Played"),
     DOWNLOADS("downloads", "Downloads"),
     LOCAL_MUSIC("local-music", "Local Music"),
+    WEBDAV("webdav", "WebDAV"),
+    SMB("smb", "SMB / NAS"),
     SETTINGS("settings", "Settings"),
 }
 
@@ -1391,6 +1393,9 @@ internal fun BitChordDesktopApp(
         }
         persistence.saveLikedIds(likedIds)
         persistence.saveDislikedIds(dislikedIds)
+        if (status == LikeStatus.LIKE && DesktopDownloadExtras.downloadLikedSongs.value) {
+            downloadSong(song)
+        }
         scope.launch {
             DesktopSearchClient.rate(song.videoId, status)
                 .onFailure { DesktopTrackLog.log("youtube: rating ${song.videoId} failed: ${it.message}") }
@@ -2476,6 +2481,31 @@ internal fun BitChordDesktopApp(
     }
 
     LaunchedEffect(playbackSpeed) { playbackEngine.setPlaybackSpeed(playbackSpeed) }
+    LaunchedEffect(playback.song?.videoId) {
+        if (playback.song != null) DesktopScrobbling.drainOutbox()
+    }
+    val downloadLikedEnabled by DesktopDownloadExtras.downloadLikedSongs.collectAsState()
+    LaunchedEffect(downloadLikedEnabled, youtubeSignedIn) {
+        if (!downloadLikedEnabled || !youtubeSignedIn) return@LaunchedEffect
+        startup.awaitInteractive()
+        val liked = withContext(Dispatchers.IO) { YtMusicRepository.playlist("VLLM").getOrNull() } ?: return@LaunchedEffect
+        val have = downloads.mapTo(HashSet(), Song::videoId)
+        liked.songs.filter { it.videoId !in have && it.videoId !in downloadInProgress }.forEach(::downloadSong)
+    }
+    val syncPlaylistsEnabled by DesktopDownloadExtras.syncDownloadedPlaylists.collectAsState()
+    LaunchedEffect(syncPlaylistsEnabled, youtubeSignedIn) {
+        if (!syncPlaylistsEnabled || !youtubeSignedIn) return@LaunchedEffect
+        startup.awaitInteractive()
+        while (true) {
+            val records = DesktopPlaylistDownloads.records.value.filter { it.id.startsWith("VL") }
+            val have = downloads.mapTo(HashSet(), Song::videoId)
+            for (record in records) {
+                val live = withContext(Dispatchers.IO) { YtMusicRepository.playlist(record.id).getOrNull() } ?: continue
+                live.songs.filter { it.videoId !in have && it.videoId !in downloadInProgress }.forEach(::downloadSong)
+            }
+            delay(30L * 60_000L)
+        }
+    }
     LaunchedEffect(volume) { playbackEngine.setVolume(volume) }
     LaunchedEffect(audioQuality) { playbackEngine.setAudioQuality(audioQuality.name) }
     LaunchedEffect(automixPerformance) {
@@ -3538,6 +3568,7 @@ internal fun BitChordDesktopApp(
             homeState = UiState.Error("YouTube Music is disabled")
             return
         }
+        val chipParams = selectedHomeChip?.params
         homeState = UiState.Loading
         homeJob = scope.launch {
             startup.awaitInteractive()
@@ -3547,11 +3578,11 @@ internal fun BitChordDesktopApp(
             val topPicksCache = withContext(Dispatchers.IO) {
                 DesktopTopPicksCache(DesktopMediaCache.directory.resolve("top-picks-v1.json"))
             }
-            val cached = withContext(Dispatchers.IO) { cache.read(identity) }
-            val cachedTopPicks = withContext(Dispatchers.IO) { topPicksCache.read(identity) }
+            val cached = if (chipParams == null) withContext(Dispatchers.IO) { cache.read(identity) } else emptyList()
+            val cachedTopPicks = if (chipParams == null) withContext(Dispatchers.IO) { topPicksCache.read(identity) } else null
             fun current() = generation == homeGeneration && identity == selectedHomeIdentity()
             if (!current()) return@launch
-            if (cachedTopPicks != null && !DesktopContentPreferences.hideTopPicks && topPicks.isNullOrEmpty() && cachedTopPicks.picks.isNotEmpty()) {
+            if (chipParams == null && cachedTopPicks != null && !DesktopContentPreferences.hideTopPicks && topPicks.isNullOrEmpty() && cachedTopPicks.picks.isNotEmpty()) {
                 topPicks = cachedTopPicks.picks
                 topPicksCacheFresh = cachedTopPicks.fresh
             }
@@ -3565,7 +3596,7 @@ internal fun BitChordDesktopApp(
             val selectedProfile = accounts.firstOrNull { it.accountId == identity.accountId }
                 ?.profiles?.firstOrNull { it.profileId == identity.profileId }
             // Keep the selected account's offline page if its credentials cannot be renewed.
-            if (session == null && identity.accountId != null && cached.isNotEmpty()) return@launch
+            if (chipParams == null && session == null && identity.accountId != null && cached.isNotEmpty()) return@launch
             DesktopStartupDiagnostics.once(DesktopStartupDiagnostics.Milestone.HOME_FEED_REQUESTED)
             var primaryPending = true
             val pendingShelves = mutableListOf<Pair<List<HomeShelf>, Boolean>>()
@@ -3586,15 +3617,14 @@ internal fun BitChordDesktopApp(
                 primaryPending = false
                 pendingShelves.forEach { (shelves, prepend) -> publishFresh(shelves, prepend = prepend) }
                 pendingShelves.clear()
-                if (current() && homeState is UiState.Success && !homeFromCache) {
+                if (current() && homeState is UiState.Success && !homeFromCache && chipParams == null) {
                     topPicksReadyGeneration++
                 }
             }
-            homeRecentsLoading = session != null
+            homeRecentsLoading = chipParams == null && session != null
             var mainFeedError: String? = null
             coroutineScope {
                 launch {
-                    val chipParams = selectedHomeChip?.params
                     val result = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) { DesktopSearchClient.home(chipParams) }
                     if (!current() || session != DesktopYouTubeAuth.session) return@launch
                     val feed = result?.getOrNull()
@@ -3603,7 +3633,11 @@ internal fun BitChordDesktopApp(
                         if (chipParams == null && feed.chips.isNotEmpty()) {
                             homeChips = feed.chips
                         }
-                        publishFresh(feed.shelves, mainPage = true)
+                        if (chipParams != null && feed.shelves.isEmpty()) {
+                            homeState = UiState.Success(emptyList())
+                        } else {
+                            publishFresh(feed.shelves, mainPage = true)
+                        }
                     } else {
                         mainFeedError = result?.exceptionOrNull()?.message ?: "Home request timed out"
                     }
@@ -3612,7 +3646,7 @@ internal fun BitChordDesktopApp(
                         withContext(Dispatchers.IO) { cache.write(identity, feed.shelves) }
                     }
                 }
-                if (session != null) {
+                if (chipParams == null && session != null) {
                     launch {
                         val shelf = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
                             YtMusicRepository.homeRecentlyPlayed().getOrNull()
@@ -3622,12 +3656,14 @@ internal fun BitChordDesktopApp(
                         shelf?.let { publishFresh(listOf(it), prepend = true) }
                     }
                 }
-                DesktopSearchClient.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
-                    launch {
-                        val shelves = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
-                            DesktopSearchClient.homeSupplement(browseId).getOrNull()
+                if (chipParams == null) {
+                    DesktopSearchClient.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
+                        launch {
+                            val shelves = withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
+                                DesktopSearchClient.homeSupplement(browseId).getOrNull()
+                            }
+                            shelves?.let { publishFresh(it) }
                         }
-                        shelves?.let { publishFresh(it) }
                     }
                 }
             }
@@ -4531,6 +4567,10 @@ internal fun BitChordDesktopApp(
             }
     }
 
+    val queueSelection = remember { DesktopQueueSelectionState() }
+    var queueSelectedIndices by remember { mutableStateOf(emptySet<Int>()) }
+    var queueSelecting by remember { mutableStateOf(false) }
+
     // The queue's edits, for the player's queue and the queue column alike.
     fun removeFromQueue(at: Int) {
         if (DesktopListenTogether.state.value.controlsLocked) return
@@ -4548,6 +4588,28 @@ internal fun BitChordDesktopApp(
                 partySyncHolder[0]?.onLocalIntent()
             }
         }
+    }
+
+    fun removeMultipleFromQueue(indices: Set<Int>) {
+        if (DesktopListenTogether.state.value.controlsLocked || indices.isEmpty()) return
+        val previous = liveQueue
+        var edited = previous
+        indices.sortedDescending().forEach { idx ->
+            if (idx != edited.index) edited = edited.removeAt(idx)
+        }
+        if (edited !== previous) {
+            liveQueue = edited
+            saveQueue()
+            partySyncHolder[0]?.onLocalIntent()
+            DesktopQueueUndo.record("Removed ${indices.size} songs", previous) { restored ->
+                liveQueue = restored
+                saveQueue()
+                partySyncHolder[0]?.onLocalIntent()
+            }
+        }
+        queueSelectedIndices = emptySet()
+        queueSelecting = false
+        queueSelection.close()
     }
 
     fun moveInQueue(from: Int, to: Int) {
@@ -5110,10 +5172,18 @@ internal fun BitChordDesktopApp(
                             DesktopShortcut.VOLUME_UP -> {
                                 volume = (volume + 0.05f).coerceIn(0f, 1f)
                                 persistence.saveString("volume", volume.toString())
+                                DesktopDacVolumeHud.show(
+                                    volume,
+                                    if (DesktopAudioOutputSettings.mode.value.isExclusiveHardware) "DAC volume" else "Volume",
+                                )
                             }
                             DesktopShortcut.VOLUME_DOWN -> {
                                 volume = (volume - 0.05f).coerceIn(0f, 1f)
                                 persistence.saveString("volume", volume.toString())
+                                DesktopDacVolumeHud.show(
+                                    volume,
+                                    if (DesktopAudioOutputSettings.mode.value.isExclusiveHardware) "DAC volume" else "Volume",
+                                )
                             }
                             DesktopShortcut.SHUFFLE -> setShuffle(!shuffle)
                             DesktopShortcut.REPEAT -> if (!DesktopListenTogether.state.value.controlsLocked) {
@@ -5177,6 +5247,10 @@ internal fun BitChordDesktopApp(
                         onConnectSpotify = {
                             dismissDrawer()
                             overlays.settingsPage = DesktopSettingsPage.SPOTIFY_CANVAS
+                        },
+                        onConnectServer = {
+                            dismissDrawer()
+                            overlays.settingsPage = DesktopSettingsPage.NETWORK
                         },
                         onReloadPlaylists = {
                             if (libraryState !is UiState.Loading) reloadLibrary()
@@ -5379,6 +5453,58 @@ internal fun BitChordDesktopApp(
                                 modifier = Modifier.fillMaxSize(),
                                 showTitle = false,
                                 isPlaying = playback.isPlaying,
+                                selecting = queueSelecting,
+                                selectedIndices = queueSelectedIndices,
+                                onToggleSelecting = {
+                                    queueSelecting = !queueSelecting
+                                    queueSelectedIndices = emptySet()
+                                    if (queueSelecting) queueSelection.start() else queueSelection.close()
+                                },
+                                onToggleSelect = { idx ->
+                                    queueSelectedIndices = if (idx in queueSelectedIndices) {
+                                        queueSelectedIndices - idx
+                                    } else {
+                                        queueSelectedIndices + idx
+                                    }
+                                },
+                                bottomOverlay = if (queueSelecting) {
+                                    {
+                                        val selectedSongs = remember(queueSelectedIndices, liveQueue.songs) {
+                                            queueSelectedIndices.sorted().mapNotNull { liveQueue.songs.getOrNull(it) }
+                                        }
+                                        DesktopQueueBulkActionBar(
+                                            count = queueSelectedIndices.size,
+                                            onSelectAll = {
+                                                val upcoming = ((liveQueue.index + 1)..liveQueue.songs.lastIndex).toSet()
+                                                queueSelectedIndices = upcoming
+                                            },
+                                            onAddToPlaylist = {
+                                                if (selectedSongs.isNotEmpty()) {
+                                                    playlistTarget = null
+                                                    playlistTargetSongs = selectedSongs
+                                                    playlistTargetSubtitle = "${selectedSongs.size} songs from queue"
+                                                }
+                                                queueSelecting = false
+                                                queueSelectedIndices = emptySet()
+                                                queueSelection.close()
+                                            },
+                                            onDownload = {
+                                                selectedSongs.forEach(::downloadSong)
+                                                DesktopPlayerHost.showMessage("Queued ${selectedSongs.size} downloads")
+                                                queueSelecting = false
+                                                queueSelectedIndices = emptySet()
+                                                queueSelection.close()
+                                            },
+                                            onRemove = { removeMultipleFromQueue(queueSelectedIndices) },
+                                            onClose = {
+                                                queueSelecting = false
+                                                queueSelectedIndices = emptySet()
+                                                queueSelection.close()
+                                            },
+                                            modifier = Modifier.padding(top = 6.dp),
+                                        )
+                                    }
+                                } else null,
                             )
                             DesktopSidePanel.DETAILS -> DesktopNowPlayingDetailsPanel(
                                 song = current,
@@ -6527,6 +6653,29 @@ internal fun BitChordDesktopApp(
                                     playlistTargetSubtitle = "${openedCollection!!.title} · ${ready.size} songs"
                                 }
                             } else null,
+                            onPlaylistReordered = if (openedCollection?.owned == true) {
+                                { reordered ->
+                                    openedCollection = openedCollection?.copy(songs = reordered)
+                                }
+                            } else null,
+                            onAddSuggestion = if (openedCollection?.owned == true) {
+                                { suggested ->
+                                    val target = openedCollection
+                                    val pid = target?.playlistId
+                                    if (target != null && pid != null) {
+                                        scope.launch {
+                                            YtMusicRepository.addToPlaylist(pid, suggested.videoId)
+                                                .onSuccess {
+                                                    openedCollection = target.copy(songs = target.songs + suggested)
+                                                    DesktopPlayerHost.showMessage("Added ${suggested.title}")
+                                                }
+                                                .onFailure {
+                                                    DesktopPlayerHost.showMessage("Could not add song: ${it.message ?: "Error"}")
+                                                }
+                                        }
+                                    }
+                                }
+                            } else null,
                             onDownload = ::downloadSong,
                             downloadedIds = downloads.map(Song::videoId).toSet(),
                             downloadInProgress = downloadInProgress,
@@ -6634,12 +6783,18 @@ internal fun BitChordDesktopApp(
                             onShelfOpen = ::openShelfDestination,
                             homeLayout = DesktopContentPreferences.homeLayout,
                             chips = if (DesktopContentPreferences.hideHomeChips) emptyList() else homeChips,
-                            selectedChip = selectedHomeChip,
+                            selectedChip = if (DesktopContentPreferences.hideHomeChips) null else selectedHomeChip,
                             onChipSelect = { chip ->
                                 selectedHomeChip = chip
                                 loadHome()
                             },
                         )
+                        LaunchedEffect(DesktopContentPreferences.hideHomeChips) {
+                            if (DesktopContentPreferences.hideHomeChips && selectedHomeChip != null) {
+                                selectedHomeChip = null
+                                loadHome()
+                            }
+                        }
                         }
                         destination == DesktopDestination.RADIO -> Column(Modifier.fillMaxSize()) {
                             if (linuxHeaderActive) {
@@ -7164,6 +7319,18 @@ internal fun BitChordDesktopApp(
                                 )
                             }
                         }
+                        destination == DesktopDestination.WEBDAV -> DesktopNetworkLibraryPage(
+                            kind = DesktopNetworkServerKind.WEBDAV,
+                            onPlaySongs = { songs, index -> playSongs(songs, index) },
+                            onOpenNetworkSettings = { openSettingsPage(DesktopSettingsPage.NETWORK) },
+                            contentPadding = contentPadding,
+                        )
+                        destination == DesktopDestination.SMB -> DesktopNetworkLibraryPage(
+                            kind = DesktopNetworkServerKind.SMB,
+                            onPlaySongs = { songs, index -> playSongs(songs, index) },
+                            onOpenNetworkSettings = { openSettingsPage(DesktopSettingsPage.NETWORK) },
+                            contentPadding = contentPadding,
+                        )
                         destination == DesktopDestination.LOCAL_MUSIC -> DesktopLocalMusicPage(
                             persistence = persistence,
                             songs = remember(localSongs, downloads) {
@@ -7653,6 +7820,7 @@ private fun DesktopSidebar(
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
     onOpenSpotifyPlaylist: (SpotifyPlaylist) -> Unit,
     onConnectSpotify: () -> Unit,
+    onConnectServer: () -> Unit = onOpenSettings,
     onReloadPlaylists: () -> Unit,
     onReloadSpotifyPlaylists: () -> Unit,
 ) {
@@ -7853,6 +8021,11 @@ private fun DesktopSidebar(
             var libraryExpanded by remember { mutableStateOf(true) }
             var playlistsExpanded by remember { mutableStateOf(true) }
             var spotifyPlaylistsExpanded by remember { mutableStateOf(true) }
+            var serversExpanded by remember { mutableStateOf(true) }
+            val webDavCfg by DesktopWebDavRepository.config.collectAsState()
+            val smbPath by DesktopSmbRepository.sharePath.collectAsState()
+            val webDavConfigured = webDavCfg.isConfigured
+            val smbConfigured = smbPath.isNotBlank()
             val queued by DesktopDownloadQueue.active.collectAsState()
             DesktopSidebarItem(
                 DesktopPrimaryNavigationIcons.Home,
@@ -8144,6 +8317,41 @@ private fun DesktopSidebar(
                                 ) { onOpenSpotifyPlaylist(playlist) }
                             }
                         }
+                    }
+                }
+                item(key = "section:servers") {
+                    Spacer(Modifier.height(8.dp))
+                    DesktopSidebarSectionHeader(
+                        title = "Servers",
+                        expanded = serversExpanded,
+                        onClick = { serversExpanded = !serversExpanded },
+                    )
+                }
+                if (serversExpanded) {
+                    if (webDavConfigured) {
+                        item(key = "servers:webdav") {
+                            DesktopSidebarItem(
+                                icon = DesktopIcons.Settings.Globe,
+                                label = "WebDAV",
+                                selected = !settingsOpen && destination == DesktopDestination.WEBDAV,
+                            ) { onDestinationSelected(DesktopDestination.WEBDAV) }
+                        }
+                    }
+                    if (smbConfigured) {
+                        item(key = "servers:smb") {
+                            DesktopSidebarItem(
+                                icon = DesktopIcons.Settings.NetworkDrive,
+                                label = "SMB / NAS",
+                                selected = !settingsOpen && destination == DesktopDestination.SMB,
+                            ) { onDestinationSelected(DesktopDestination.SMB) }
+                        }
+                    }
+                    item(key = "servers:connect") {
+                        DesktopSidebarItem(
+                            icon = DesktopIcons.Settings.ServerRack,
+                            label = "Connect Server",
+                            selected = false,
+                        ) { onConnectServer() }
                     }
                 }
             }
@@ -10729,12 +10937,10 @@ private fun DesktopLocalMusicPage(
         }
     }
     val artists = remember(filteredSongs) {
-        filteredSongs.groupBy { it.artist.ifBlank { "On This Computer" } }
-            .entries.sortedBy { it.key.lowercase() }
+        DesktopLocalGroups.artists(filteredSongs).associate { it.title to it.songs }.entries.toList()
     }
     val albums = remember(filteredSongs) {
-        filteredSongs.groupBy { it.albumName?.takeIf(String::isNotBlank) ?: "Unknown Album" }
-            .entries.sortedBy { it.key.lowercase() }
+        DesktopLocalGroups.albums(filteredSongs).associate { it.title to it.songs }.entries.toList()
     }
     val linuxImmersive = LocalDesktopLinuxImmersive.current
     val linuxHeaderActive = linuxImmersive.active && !linuxImmersive.legacyTopBar
@@ -11071,6 +11277,8 @@ private fun DesktopCollectionPage(
     onDownload: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
     onAddCollectionToPlaylist: ((List<Song>) -> Unit)? = null,
+    onPlaylistReordered: ((List<Song>) -> Unit)? = null,
+    onAddSuggestion: ((Song) -> Unit)? = null,
     downloadedIds: Set<String>,
     downloadInProgress: Set<String>,
     /** The record for this page's whole-collection download, when one exists. */
@@ -11100,6 +11308,21 @@ private fun DesktopCollectionPage(
     }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
     var albumInfoOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderOpen by remember(collection.browseId) { mutableStateOf(false) }
+    val canReorderPlaylist = isPlaylist && onPlaylistReordered != null &&
+        collection.playlistId != null && songs.size > 1 && songs.all { !it.setVideoId.isNullOrBlank() }
+    if (reorderOpen && canReorderPlaylist) {
+        DesktopPlaylistReorderDialog(
+            playlistId = collection.playlistId!!,
+            playlistTitle = collection.title,
+            songs = songs,
+            onSaved = { reordered ->
+                onPlaylistReordered?.invoke(reordered)
+                reorderOpen = false
+            },
+            onDismiss = { reorderOpen = false },
+        )
+    }
     val scope = rememberCoroutineScope()
     val pinnedIds by DesktopAppUiHost.pinnedPlaylists.collectAsState()
     val playableSongs = remember(songs) { songs.filter { it.unresolvedSpotifyTrack() == null } }
@@ -11753,6 +11976,30 @@ private fun DesktopCollectionPage(
                             .padding(top = 20.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        if (canReorderPlaylist) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(bottom = 10.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(collectionSubtleFill)
+                                    .clickable { reorderOpen = true }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    DesktopIcons.Actions.Reorder,
+                                    contentDescription = "Reorder playlist",
+                                    tint = collectionForeground,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "Reorder songs",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = collectionForeground,
+                                )
+                            }
+                        }
                         appleAlbumInfo?.releaseDate?.let { date ->
                             Text(
                                 text = date,
@@ -11773,6 +12020,17 @@ private fun DesktopCollectionPage(
                                 color = collectionSecondary,
                             )
                         }
+                    }
+                }
+                val suggestPlaylistId = collection.playlistId
+                if (isPlaylist && onAddSuggestion != null && suggestPlaylistId != null && songs.isNotEmpty()) {
+                    item(key = "collection-suggestions") {
+                        DesktopPlaylistSuggestionsSection(
+                            playlistId = suggestPlaylistId,
+                            songs = songs,
+                            onPlaySong = { song -> onPlaySongs(listOf(song), 0) },
+                            onAddSong = onAddSuggestion,
+                        )
                     }
                 }
             }

@@ -727,6 +727,8 @@ object InnertubeParser {
                 .o("watchEndpoint").s("videoId")
             ?: return null
 
+        if (renderer.isPrivateUpload()) UploadedTracks.mark(videoId)
+
         val columns = renderer.a("flexColumns").orEmpty()
         val title = columns.getOrNull(0)
             .o("musicResponsiveListItemFlexColumnRenderer").o("text").runs()
@@ -1721,6 +1723,23 @@ private fun JsonElement?.findString(key: String): String? = when (this) {
             ?: values.firstNotNullOfOrNull { it.findString(key) }
     }
     is JsonArray -> firstNotNullOfOrNull { it.findString(key) }
+    else -> null
+}
+
+private fun JsonObject.isPrivateUpload(): Boolean =
+    containsKeyDeep("musicDeletePrivatelyOwnedEntityCommand") ||
+        findStringDeep("musicVideoType")?.contains("PRIVATELY_OWNED", ignoreCase = true) == true
+
+private fun JsonElement.containsKeyDeep(target: String): Boolean = when (this) {
+    is JsonObject -> containsKey(target) || values.any { it.containsKeyDeep(target) }
+    is JsonArray -> any { it.containsKeyDeep(target) }
+    else -> false
+}
+
+private fun JsonElement.findStringDeep(target: String): String? = when (this) {
+    is JsonObject -> (this[target] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: values.firstNotNullOfOrNull { it.findStringDeep(target) }
+    is JsonArray -> firstNotNullOfOrNull { it.findStringDeep(target) }
     else -> null
 }
 

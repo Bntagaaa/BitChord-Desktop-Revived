@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,12 +49,14 @@ import kotlinx.coroutines.flow.StateFlow
 /** Tiles stacked in each column of the Speed Dial grid. */
 private const val SPEED_DIAL_ROWS = 3
 
-/** Columns shown on narrow widths (3 whole + sliver of 4th). */
+/** Columns shown on narrow viewports (3 whole + sliver of 4th). */
 private const val SPEED_DIAL_COLUMNS_IN_VIEW = 3.35f
 
-private val SPEED_DIAL_GAP = 8.dp
-private val SPEED_DIAL_TILE_SHAPE = RoundedCornerShape(10.dp)
-private val SPEED_DIAL_TILE_MAX = 132.dp
+private val SPEED_DIAL_GAP = 10.dp
+private val SPEED_DIAL_TILE_SHAPE = RoundedCornerShape(12.dp)
+private val SPEED_DIAL_TILE_MAX_COMPACT = 132.dp
+private val SPEED_DIAL_TILE_MIN_WIDE = 128.dp
+private val SPEED_DIAL_TILE_MAX_WIDE = 176.dp
 
 private val SPEED_DIAL_SOURCE_TITLES = listOf(
     "Speed dial",
@@ -75,14 +78,21 @@ fun isSpeedDialSource(title: String): Boolean {
     return SPEED_DIAL_SOURCE_TITLES.any { it.equals(trimmed, ignoreCase = true) }
 }
 
-private fun speedDialTileSize(available: Dp): Dp {
-    val inView = available - PAGE_GUTTER - SPEED_DIAL_GAP * SPEED_DIAL_COLUMNS_IN_VIEW
-    return minOf(inView / SPEED_DIAL_COLUMNS_IN_VIEW, SPEED_DIAL_TILE_MAX)
+private fun speedDialMetrics(maxWidth: Dp): Pair<Dp, Int> {
+    if (maxWidth >= 600.dp) {
+        val available = (maxWidth - PAGE_GUTTER * 2).coerceAtLeast(1.dp)
+        val colsInView = ((available + SPEED_DIAL_GAP) / 164.dp).toInt().coerceIn(4, 6)
+        val tile = ((available - SPEED_DIAL_GAP * (colsInView - 1)) / colsInView)
+            .coerceIn(SPEED_DIAL_TILE_MIN_WIDE, SPEED_DIAL_TILE_MAX_WIDE)
+        return tile to colsInView
+    }
+    val inView = maxWidth - PAGE_GUTTER - SPEED_DIAL_GAP * SPEED_DIAL_COLUMNS_IN_VIEW
+    return minOf(inView / SPEED_DIAL_COLUMNS_IN_VIEW, SPEED_DIAL_TILE_MAX_COMPACT) to 4
 }
 
 /**
- * Speed dial: YouTube's picks of what the account plays most, as a grid of
- * covers three high that scrolls sideways a column at a time.
+ * Speed dial: YouTube's picks of what the account plays most, as a balanced
+ * 3-row horizontal grid that fills desktop rows cleanly without a ragged tail.
  */
 @Composable
 internal fun SpeedDialShelf(
@@ -93,11 +103,18 @@ internal fun SpeedDialShelf(
     currentSong: Song?,
     isPlaying: Boolean,
 ) {
+    val balancedItems = remember(shelf.items) {
+        if (shelf.items.size >= SPEED_DIAL_ROWS * 2) {
+            shelf.items.take((shelf.items.size / SPEED_DIAL_ROWS) * SPEED_DIAL_ROWS)
+        } else {
+            shelf.items
+        }
+    }
+    val columns = remember(balancedItems) { balancedItems.chunked(SPEED_DIAL_ROWS) }
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(title)
-        val columns = remember(shelf.items) { shelf.items.chunked(SPEED_DIAL_ROWS) }
         BoxWithConstraints {
-            val tile = speedDialTileSize(maxWidth)
+            val (tile, _) = speedDialMetrics(maxWidth)
             ShelfRow(
                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                 horizontalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP),
@@ -125,13 +142,13 @@ fun LazyListScope.speedDialSkeleton() {
         Column(Modifier.padding(bottom = 26.dp)) {
             SectionHeaderSkeleton()
             BoxWithConstraints {
-                val tile = speedDialTileSize(maxWidth)
+                val (tile, cols) = speedDialMetrics(maxWidth)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                     horizontalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP),
                     userScrollEnabled = false,
                 ) {
-                    items(4) {
+                    items(cols) {
                         Column(verticalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP)) {
                             repeat(SPEED_DIAL_ROWS) {
                                 ShimmerBox(Modifier.size(tile), SPEED_DIAL_TILE_SHAPE)
@@ -170,15 +187,19 @@ private fun SpeedDialTile(
         )
         Text(
             text = item.title,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
-                .padding(start = 7.dp, end = 7.dp, top = 10.dp, bottom = 5.dp),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+                    ),
+                )
+                .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 7.dp),
         )
         if (showPlaying) TrackPlayingBars(Modifier.align(Alignment.Center))
     }

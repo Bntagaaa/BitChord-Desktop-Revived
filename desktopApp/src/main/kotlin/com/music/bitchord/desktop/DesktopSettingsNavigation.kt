@@ -111,7 +111,7 @@ private val bottomCategories = listOf(
     Category(DesktopSettingsPage.PERFORMANCE, DesktopIcons.Settings.Performance),
     Category(DesktopSettingsPage.LOCAL_MUSIC, DesktopIcons.Status.LibraryMusic),
     Category(DesktopSettingsPage.STORAGE, DesktopIcons.Settings.Storage),
-    Category(DesktopSettingsPage.NETWORK, DesktopIcons.Settings.Wifi, subtitle = "HTTP, HTTPS and SOCKS5 proxy"),
+    Category(DesktopSettingsPage.NETWORK, DesktopIcons.Settings.ServerRack, subtitle = "Proxy and network music servers"),
     Category(DesktopSettingsPage.BACKUP_RESTORE, DesktopIcons.Settings.Cached),
     Category(DesktopSettingsPage.MISCELLANEOUS, DesktopIcons.Settings.Miscellaneous),
     Category(DesktopSettingsPage.LANGUAGE, DesktopIcons.Settings.Language),

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.proxy.ProxyConfig
 import com.music.bitchord.data.proxy.ProxyProtocol
+import com.music.bitchord.desktop.icons.DesktopIcons
 import com.music.bitchord.ui.cursor.OutlinedButton
 import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.ui.screens.desktopTopScrollFade
@@ -166,6 +167,45 @@ internal fun DesktopProxySettingsPage(bottomScrollInset: androidx.compose.ui.uni
                             Text(DesktopStrings["proxy_save", "Save"])
                         }
                     }
+                }
+            }
+            item(key = "network:servers") {
+                var editingWebDav by remember { mutableStateOf(false) }
+                var editingSmb by remember { mutableStateOf(false) }
+                val webDavCfg by DesktopWebDavRepository.config.collectAsState()
+                val smbPath by DesktopSmbRepository.sharePath.collectAsState()
+                if (editingWebDav) {
+                    DesktopModalPortal {
+                        DesktopWebDavConfigDialog(onDismiss = { editingWebDav = false })
+                    }
+                }
+                if (editingSmb) {
+                    DesktopModalPortal {
+                        DesktopSmbShareDialog(onDismiss = { editingSmb = false })
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = "Network music servers",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = DesktopSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+                DesktopSettingsGroup {
+                    DesktopSettingsRow(
+                        title = "WebDAV music library",
+                        subtitle = if (webDavCfg.isConfigured) webDavCfg.url else "Stream and upload tracks via Nextcloud, ownCloud, or WebDAV",
+                        icon = DesktopIcons.Settings.Globe,
+                        value = if (webDavCfg.isConfigured) "Connected" else "Off",
+                        onClick = { editingWebDav = true },
+                    )
+                    DesktopSettingsRow(
+                        title = "SMB / NAS share",
+                        subtitle = smbPath.ifBlank { "Add a mounted network share or UNC path (e.g. \\\\server\\Music)" },
+                        icon = DesktopIcons.Settings.NetworkDrive,
+                        value = if (smbPath.isNotBlank()) "Connected" else "Off",
+                        onClick = { editingSmb = true },
+                    )
                 }
             }
         }

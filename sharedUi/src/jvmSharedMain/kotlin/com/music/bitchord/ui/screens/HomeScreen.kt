@@ -300,6 +300,7 @@ fun HomeScreen(
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val speedDialOn by SpeedDialSetting.enabled.collectAsStateWithLifecycle()
+    val chipFeed = selectedChip != null
     val compactHeadings = LocalDesktopCompactHeadings.current
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -352,7 +353,10 @@ fun HomeScreen(
                     )
                 }
             }
-            if (state !is UiState.Success && onTopPickClick != null && homeLayout.isVisible(HomeLayout.TOP_PICKS)) {
+            if (state is UiState.Loading && speedDialOn && !chipFeed) {
+                speedDialSkeleton()
+            }
+            if (state !is UiState.Success && onTopPickClick != null && !chipFeed && homeLayout.isVisible(HomeLayout.TOP_PICKS)) {
                 when {
                     !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
                         TopPicksShelf(
@@ -367,41 +371,45 @@ fun HomeScreen(
             }
             when (state) {
                 is UiState.Loading -> {
-                    if (recentlyPlayedLoading) {
+                    if (recentlyPlayedLoading && !chipFeed) {
                         recentlyPlayedSkeleton()
                         // Recents owns the leading layout while its request is
                         // pending, so the feed behind it starts with ordinary
                         // shelf placeholders rather than another hero card.
                         feedSkeleton(firstIsHero = false)
                     } else {
-                        feedSkeleton(firstIsHero = leadHero)
+                        feedSkeleton(firstIsHero = leadHero && !chipFeed)
                     }
                 }
                 is UiState.Error -> item {
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
-                    if (recentlyPlayedLoading) {
+                    if (recentlyPlayedLoading && !chipFeed) {
                         recentlyPlayedSkeleton()
                     }
-                    // The loading skeleton already owns the hero slot. Until
-                    // Recently Played lands, every real shelf must retain its
-                    // compact-card layout instead of briefly becoming a hero.
+                    if (chipFeed && state.data.isEmpty()) {
+                        item(key = "home-chip-empty") {
+                            MessageState(stringResource(Res.string.home_chip_empty))
+                        }
+                    }
+                    // A chip's feed is YouTube's category page: Top Picks, Moods,
+                    // Speed Dial and the listener's Home order step aside.
                     homeRows(
                         shelves = state.data,
-                        layout = homeLayout,
+                        layout = if (chipFeed) HomeLayout.Default else homeLayout,
                         topPicks = topPicks,
                         topPicksLoading = topPicksLoading,
                         listenerName = listenerName,
-                        onTopPickClick = onTopPickClick,
+                        onTopPickClick = onTopPickClick.takeUnless { chipFeed },
                         onTopPickLongPress = onTopPickLongPress,
-                        onMoodClick = onMoodClick,
+                        onMoodClick = onMoodClick.takeUnless { chipFeed },
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
-                        firstIsHero = leadHero && !recentlyPlayedLoading,
+                        firstIsHero = leadHero && !recentlyPlayedLoading && !chipFeed,
                         recentsViewType = recentsViewType,
                         onRecentsViewTypeToggle = {
                             AppUi.host.setHomeRecentsViewType(
@@ -413,7 +421,7 @@ fun HomeScreen(
                             )
                         },
                         onShelfOpen = onShelfOpen,
-                        speedDialGrid = speedDialOn,
+                        speedDialGrid = speedDialOn && !chipFeed,
                     )
                     if (loadingMore) feedMoreSkeleton()
                 }
@@ -494,7 +502,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
         .associate { (index, shelf) ->
             HomeLayout.keyForShelf(shelf.title, RECENTS_TITLE) to (index to shelf)
         }
-    layout.arrange(natural).forEach { section ->
+    layout.arrange(natural).withSpeedDialLeading(speedDialKey, layout).forEach { section ->
         when (section.key) {
             HomeLayout.TOP_PICKS -> when {
                 !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
@@ -565,6 +573,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
             }
         }
     }
+}
+
+private fun List<HomeSectionPref>.withSpeedDialLeading(key: String?, layout: HomeLayout): List<HomeSectionPref> {
+    if (key == null || layout.sections.any { it.key == key }) return this
+    val at = indexOfFirst { it.key == key }
+    if (at <= 0) return this
+    return toMutableList().also { it.add(0, it.removeAt(at)) }
 }
 
 @Composable

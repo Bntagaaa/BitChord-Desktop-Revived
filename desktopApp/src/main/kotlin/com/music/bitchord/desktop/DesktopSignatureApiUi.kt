@@ -18,44 +18,31 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.data.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
 
 /**
- * Checks `/v1/health` (or the configured URL itself) for an artist-signature service.
+ * Checks `/v1/health` (or the configured URL itself) for an artist-signature service
+ * through the shared OkHttp client (so Proxy settings apply).
  */
 internal object DesktopSignatureHealth {
-    private val client: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(6))
-        .followRedirects(HttpClient.Redirect.NORMAL)
-        .build()
-
     suspend fun check(rawUrl: String): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = signatureEndpoint(rawUrl)
             require(normalized.isNotBlank()) { "Enter a valid http:// or https:// URL" }
             val uri = URI.create(normalized)
             val base = "${uri.scheme}://${uri.authority}"
-            val probeUri = URI.create("$base/v1/health")
-            val req = HttpRequest.newBuilder(probeUri)
-                .timeout(Duration.ofSeconds(6))
-                .GET()
-                .build()
-            val status = client.send(req, HttpResponse.BodyHandlers.discarding()).statusCode()
+            val probeReq = Request.Builder().url("$base/v1/health").get().build()
+            val status = Http.client.newCall(probeReq).execute().use { it.code }
             if (status in 200..299) {
                 status
             } else {
-                val fallbackReq = HttpRequest.newBuilder(uri)
-                    .timeout(Duration.ofSeconds(6))
-                    .GET()
-                    .build()
-                client.send(fallbackReq, HttpResponse.BodyHandlers.discarding()).statusCode()
+                val fallbackReq = Request.Builder().url(normalized).get().build()
+                Http.client.newCall(fallbackReq).execute().use { it.code }
             }
         }
     }

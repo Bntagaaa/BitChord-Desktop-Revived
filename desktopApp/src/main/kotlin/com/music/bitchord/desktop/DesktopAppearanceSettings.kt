@@ -131,10 +131,8 @@ internal object DesktopAppearanceSettings {
     // Mica-style navigation is lightweight wallpaper tinting, independent of blur.
     private val _micaSidebar = flag(KEY_MICA_SIDEBAR, DesktopSidebarMica.isSupported)
     private val _hideVolumeBar = flag(KEY_HIDE_VOLUME_BAR, false)
-    private val _showQueueHistory = flag(KEY_SHOW_QUEUE_HISTORY, true)
+    private val _showQueueHistory = flag(KEY_SHOW_QUEUE_HISTORY, false)
     private val _disableArtistVideo = flag(KEY_DISABLE_ARTIST_VIDEO, false)
-    private val _fullBleedDetailArtwork = flag(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
-    private val _glassPerformance = flag(KEY_GLASS_PERFORMANCE, false)
     private val _hideLyricsPreview = flag(KEY_HIDE_LYRICS_PREVIEW, false)
     private val _showTotalDuration = flag(KEY_SHOW_TOTAL_DURATION, false)
     private val _disableSpotifyCanvas = flag(KEY_DISABLE_SPOTIFY_CANVAS, false)
@@ -199,8 +197,6 @@ internal object DesktopAppearanceSettings {
     val showQueueHistory: StateFlow<Boolean> = _showQueueHistory
 
     val disableArtistVideo: StateFlow<Boolean> = _disableArtistVideo
-    val fullBleedDetailArtwork: StateFlow<Boolean> = _fullBleedDetailArtwork
-    val glassPerformance: StateFlow<Boolean> = _glassPerformance
 
     /** Hides the lyrics preview strip on the main player screen. */
     val hideLyricsPreview: StateFlow<Boolean> = _hideLyricsPreview
@@ -252,8 +248,6 @@ internal object DesktopAppearanceSettings {
 
     fun setShowQueueHistory(value: Boolean) = write(KEY_SHOW_QUEUE_HISTORY, value, _showQueueHistory)
     fun setDisableArtistVideo(value: Boolean) = write(KEY_DISABLE_ARTIST_VIDEO, value, _disableArtistVideo)
-    fun setFullBleedDetailArtwork(value: Boolean) = write(KEY_FULL_BLEED_DETAIL_ARTWORK, value, _fullBleedDetailArtwork)
-    fun setGlassPerformance(value: Boolean) = write(KEY_GLASS_PERFORMANCE, value, _glassPerformance)
 
     fun setHideLyricsPreview(value: Boolean) = write(KEY_HIDE_LYRICS_PREVIEW, value, _hideLyricsPreview)
 
@@ -289,8 +283,6 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     internal const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
     internal const val KEY_DISABLE_ARTIST_VIDEO = "disable_artist_video"
-    internal const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
-    internal const val KEY_GLASS_PERFORMANCE = "glass_performance"
     internal const val KEY_HIDE_LYRICS_PREVIEW = "hide_lyrics_preview"
     internal const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     internal const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"

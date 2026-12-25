@@ -306,6 +306,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val hideSongStatus = MutableStateFlow(false)
     override val hideLyricsPreview = DesktopAppearanceSettings.hideLyricsPreview
     override val hideVolumeBar = DesktopAppearanceSettings.hideVolumeBar
+    override val showQueueHistory = DesktopAppearanceSettings.showQueueHistory
     override val lastPlayerScreen = MutableStateFlow(
         runCatching { LastPlayerScreen.valueOf(persistence.string(KEY_LAST_SCREEN, "MAIN")) }
             .getOrDefault(LastPlayerScreen.MAIN),

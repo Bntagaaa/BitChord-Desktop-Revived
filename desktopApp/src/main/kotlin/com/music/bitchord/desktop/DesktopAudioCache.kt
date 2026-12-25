@@ -59,6 +59,7 @@ internal class DesktopAudioCache(
     }
 
     private fun trim() {
+        if (DesktopDownloadExtras.unlimitedSongCache.value) return
         // Include orphaned atomic-write files after abrupt process exit. The entry cap also bounds
         // filesystem/index overhead for unusually short responses, not just media payload bytes.
         val files = Files.list(directory).use { entries -> entries.filter {

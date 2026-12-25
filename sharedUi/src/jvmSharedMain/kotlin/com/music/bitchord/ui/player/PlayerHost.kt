@@ -313,6 +313,7 @@ interface PlayerSettingsSource {
     /** Hides the lyrics preview strip on the main and mini player screens. */
     val hideLyricsPreview: StateFlow<Boolean> get() = DefaultHideLyricsPreview
     val hideVolumeBar: StateFlow<Boolean>
+    val showQueueHistory: StateFlow<Boolean> get() = DefaultShowQueueHistory
     val lastPlayerScreen: StateFlow<LastPlayerScreen>
     val legacyMeshGradient: StateFlow<Boolean>
     /** Desktop's three-way choice; Android's existing legacy switch remains compatible. */
@@ -534,6 +535,7 @@ private val NoAutomixDetail = MutableStateFlow<String?>(null)
 private val NoMixView = MutableStateFlow<MixTransitionView?>(null)
 private val NoMixProgress = MutableStateFlow(0f)
 
+private val DefaultShowQueueHistory = MutableStateFlow(false)
 private val DefaultMusicVideoEnabled = MutableStateFlow(true)
 private val DefaultKaraokeFalse = MutableStateFlow(false)
 private val DefaultKaraokeMix = MutableStateFlow(KaraokeMix())

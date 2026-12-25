@@ -148,8 +148,6 @@ internal fun DesktopSettingsScreen(
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
     var editingSignatureApi by remember { mutableStateOf(false) }
-    var editingWebDav by remember { mutableStateOf(false) }
-    var editingSmb by remember { mutableStateOf(false) }
     var pendingResetMode by remember { mutableStateOf<DesktopResetMode?>(null) }
     var confirmImportBackup by remember { mutableStateOf(false) }
     var backupStatusDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -235,6 +233,8 @@ internal fun DesktopSettingsScreen(
         }
         sections.section(NETWORK) {
             navigationRow("Proxy", "HTTP, HTTPS, SOCKS5 global proxy with encrypted auth and test connection") { onOpenPage(NETWORK) }
+            navigationRow("WebDAV music library", "Connect Nextcloud, ownCloud, or WebDAV server for streaming & uploads") { onOpenPage(NETWORK) }
+            navigationRow("SMB / NAS share", "Add a mounted network share or UNC path for local network music") { onOpenPage(NETWORK) }
         }
         sections.section(LISTEN_TOGETHER) {
             navigationRow(LISTEN_TOGETHER.title, "Create or join a room by code, nickname, party size, custom server, queue and host controls") { onOpenPage(LISTEN_TOGETHER) }
@@ -522,7 +522,7 @@ internal fun DesktopSettingsScreen(
             },
             loudnessNorm,
             DesktopAudioExtras::setLoudnessNormalization,
-            icon = DesktopIcons.Audio.GraphicEq,
+            icon = DesktopIcons.Audio.Waveform,
         )
         val sleepFade by DesktopAudioExtras.sleepTimerFadeOut.collectAsState()
         toggle(
@@ -531,14 +531,6 @@ internal fun DesktopSettingsScreen(
             sleepFade,
             DesktopAudioExtras::setSleepTimerFadeOut,
             icon = DesktopIcons.Player.SleepTimer,
-        )
-        val ytPremiumAudio by DesktopAudioExtras.youtubePremiumAudio.collectAsState()
-        toggle(
-            DesktopStrings["youtube_premium_audio", "YouTube Premium audio"],
-            DesktopStrings["youtube_premium_audio_subtitle", "Prefer higher-quality ~256 kbps Opus stream when available on your account"],
-            ytPremiumAudio,
-            DesktopAudioExtras::setYoutubePremiumAudio,
-            icon = DesktopIcons.Settings.Wifi,
         )
         val karaokeTwoStem by DesktopAudioExtras.karaokeTwoStemFallback.collectAsState()
         toggle(
@@ -659,32 +651,6 @@ internal fun DesktopSettingsScreen(
             icon = DesktopIcons.Settings.LiquidGlass,
             enabled = !effectiveReduceBlur,
         )
-        val glassPerformance by DesktopAppearanceSettings.glassPerformance.collectAsState()
-        if (liquidGlass && !effectiveReduceBlur) {
-            toggle(
-                DesktopStrings["glass_performance", "Better performance for Glass"],
-                "Disables heavy refraction shaders while keeping the frosted Liquid Glass look",
-                glassPerformance,
-                DesktopAppearanceSettings::setGlassPerformance,
-                icon = DesktopIcons.Settings.Performance,
-            )
-        }
-        val fullBleedDetail by DesktopAppearanceSettings.fullBleedDetailArtwork.collectAsState()
-        toggle(
-            DesktopStrings["full_screen_detail_cover", "Full-screen album/playlist cover"],
-            DesktopStrings["full_screen_detail_cover_subtitle", "Runs album and playlist covers to the edges of the page"],
-            fullBleedDetail,
-            DesktopAppearanceSettings::setFullBleedDetailArtwork,
-            icon = DesktopIcons.Window.Fullscreen,
-        )
-        val disableArtistVideo by DesktopAppearanceSettings.disableArtistVideo.collectAsState()
-        toggle(
-            DesktopStrings["disable_artist_video", "Disable artist's looping video"],
-            DesktopStrings["disable_artist_video_subtitle", "Shows a still photo instead of looping video on artist pages and Top Picks"],
-            disableArtistVideo,
-            DesktopAppearanceSettings::setDisableArtistVideo,
-            icon = DesktopIcons.Settings.VisibilityOff,
-        )
         toggle(
             "Sidebar glow",
             if (effectiveReduceBlur) {
@@ -763,6 +729,14 @@ internal fun DesktopSettingsScreen(
             onAnimatedCanvasChange,
             icon = DesktopIcons.Settings.Animation,
         )
+        val disableArtistVideo by DesktopAppearanceSettings.disableArtistVideo.collectAsState()
+        toggle(
+            DesktopStrings["disable_artist_video", "Disable artist's looping video"],
+            DesktopStrings["disable_artist_video_subtitle", "Shows a still photo instead of the looping video on artist pages and Home top picks"],
+            disableArtistVideo,
+            DesktopAppearanceSettings::setDisableArtistVideo,
+            icon = DesktopIcons.Player.VideoCamera,
+        )
         val disableSpotifyCanvas by DesktopAppearanceSettings.disableSpotifyCanvas.collectAsState()
         toggle(
             "Disable Spotify Canvas",
@@ -782,22 +756,30 @@ internal fun DesktopSettingsScreen(
                 onClick = { onOpenPage(SPOTIFY_CANVAS) },
             )
         }
+        val artistSignaturesEnabled by DesktopSignatureSettings.enabled.collectAsState()
         val signatureApiUrl by DesktopSignatureSettings.url.collectAsState()
-        row(
-            DesktopStrings["artist_signatures_url", "Signature API URL"],
-            signatureApiUrl.ifBlank { DesktopStrings["artist_signatures_unconfigured", "Not configured — click to set API URL"] },
-            "artist signature handwritten logo api health",
-            icon = true,
-        ) {
-            DesktopSettingsRow(
-                DesktopStrings["artist_signatures_url", "Signature API URL"],
-                subtitle = signatureApiUrl.ifBlank {
-                    DesktopStrings["artist_signatures_unconfigured", "Not configured — click to set API URL"]
-                },
-                icon = DesktopIcons.Settings.Appearance,
-                value = if (signatureApiUrl.isNotBlank()) "Configured" else "Off",
-                onClick = { editingSignatureApi = true },
-            )
+        toggle(
+            DesktopStrings["artist_signatures", "Artist signatures"],
+            DesktopStrings["artist_signatures_subtitle", "Shows a handwritten signature when Apple Music has no title logo"],
+            artistSignaturesEnabled,
+            DesktopSignatureSettings::setEnabled,
+            icon = DesktopIcons.Settings.SignatureNib,
+        )
+        if (artistSignaturesEnabled || searching) {
+            row(
+                signatureApiUrl.ifBlank { DesktopStrings["artist_signatures_url", "Signature API URL"] },
+                if (signatureApiUrl.isNotBlank()) "Tap to edit or test /v1/health" else "Not configured — click to set API URL",
+                "artist signature handwritten logo api health",
+                icon = true,
+            ) {
+                DesktopSettingsRow(
+                    signatureApiUrl.ifBlank { DesktopStrings["artist_signatures_url", "Set signature API URL"] },
+                    subtitle = if (signatureApiUrl.isNotBlank()) "Tap to edit or test /v1/health" else "Not configured",
+                    icon = DesktopIcons.Settings.Globe,
+                    value = if (signatureApiUrl.isNotBlank()) "On" else "Off",
+                    onClick = { editingSignatureApi = true },
+                )
+            }
         }
         toggle(
             DesktopStrings["synced_lyrics", "Synced lyrics"],
@@ -1052,47 +1034,9 @@ internal fun DesktopSettingsScreen(
             onFilterNonMusicAudioChange,
             icon = BitChordIcons.MusicNote,
         )
-        val webDavCfg by DesktopWebDavRepository.config.collectAsState()
-        row(
-            "WebDAV music library",
-            if (webDavCfg.isConfigured) webDavCfg.url else "Connect Nextcloud, ownCloud, or WebDAV server for streaming & uploads",
-            "webdav cloud nas upload stream",
-            icon = true,
-        ) {
-            DesktopSettingsRow(
-                "WebDAV music library",
-                subtitle = if (webDavCfg.isConfigured) webDavCfg.url else "Stream and upload local tracks to a WebDAV server",
-                icon = DesktopIcons.Settings.Folder,
-                value = if (webDavCfg.isConfigured) "Configured" else "Off",
-                onClick = { editingWebDav = true },
-            )
-        }
-        val smbPath by DesktopSmbRepository.sharePath.collectAsState()
-        row(
-            "SMB / NAS share",
-            smbPath.ifBlank { "Add a mounted network share or UNC path (e.g. \\\\server\\Music)" },
-            "smb nas network share cifs unc",
-            icon = true,
-        ) {
-            DesktopSettingsRow(
-                "SMB / NAS share",
-                subtitle = smbPath.ifBlank { "Add a mounted network share or UNC path" },
-                icon = DesktopIcons.Settings.Folder,
-                value = if (smbPath.isNotBlank()) "Configured" else "Off",
-                onClick = { editingSmb = true },
-            )
-        }
     }
 
     sections.section(STORAGE) {
-        val showCacheFolder by DesktopDownloadExtras.showCacheFolder.collectAsState()
-        toggle(
-            DesktopStrings["show_cache_folder", "Show cache folder"],
-            DesktopStrings["show_cache_folder_subtitle", "Show cached songs inside your Library view"],
-            showCacheFolder,
-            DesktopDownloadExtras::setShowCacheFolder,
-            icon = DesktopIcons.Settings.Cached,
-        )
         val unlimitedCache by DesktopDownloadExtras.unlimitedSongCache.collectAsState()
         toggle(
             DesktopStrings["song_cache_unlimited", "Unlimited song cache"],
@@ -1107,11 +1051,12 @@ internal fun DesktopSettingsScreen(
         row(DesktopStrings["song_cache_limit", "Song cache limit"], "Keep downloaded audio on disk, media cache space", icon = true) {
             DesktopSettingsControl(
                 title = DesktopStrings["song_cache_limit", "Song cache limit"],
-                subtitle = if (limitMb > DesktopMediaCache.WARNING_MB) {
-                    "Keeps up to ${formatCacheSize(limitMb)} of downloaded audio on disk. " +
-                        "This can take a noticeable share of your free space."
-                } else {
-                    "Keeps media on disk. Playback audio ranges use a separate cache capped at 256 MB."
+                subtitle = when {
+                    unlimitedCache -> "Unlimited — cache eviction is turned off"
+                    limitMb > DesktopMediaCache.WARNING_MB ->
+                        "Keeps up to ${formatCacheSize(limitMb)} of downloaded audio on disk. " +
+                            "This can take a noticeable share of your free space."
+                    else -> "Keeps media on disk. Playback audio ranges use a separate cache capped at 256 MB."
                 },
                 icon = DesktopIcons.Settings.Storage,
             ) {
@@ -1122,9 +1067,27 @@ internal fun DesktopSettingsScreen(
                     valueRange = DesktopMediaCache.MIN_LIMIT_MB.toFloat()..
                         DesktopMediaCache.MAX_LIMIT_MB.toFloat(),
                     steps = 18,
+                    enabled = !unlimitedCache,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(formatCacheSize(limitMb), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (unlimitedCache) "Unlimited" else formatCacheSize(limitMb),
+                    color = DesktopSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        iconRow(
+            DesktopIcons.Settings.Folder,
+            "Open cache folder",
+            DesktopMediaCache.directory.toString(),
+        ) {
+            runCatching {
+                val dir = DesktopMediaCache.directory.toFile()
+                if (!dir.exists()) dir.mkdirs()
+                if (java.awt.Desktop.isDesktopSupported()) {
+                    java.awt.Desktop.getDesktop().open(dir)
+                }
             }
         }
         iconRow(
@@ -1405,16 +1368,6 @@ internal fun DesktopSettingsScreen(
     if (editingSignatureApi) {
         DesktopModalPortal {
             DesktopSignatureApiDialog(onDismiss = { editingSignatureApi = false })
-        }
-    }
-    if (editingWebDav) {
-        DesktopModalPortal {
-            DesktopWebDavConfigDialog(onDismiss = { editingWebDav = false })
-        }
-    }
-    if (editingSmb) {
-        DesktopModalPortal {
-            DesktopSmbShareDialog(onDismiss = { editingSmb = false })
         }
     }
 

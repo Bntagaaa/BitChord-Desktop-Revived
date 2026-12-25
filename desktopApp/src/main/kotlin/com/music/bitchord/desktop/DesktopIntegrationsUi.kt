@@ -114,6 +114,104 @@ internal fun DesktopLastfmLoginDialog(onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * Self-hosted Resonance scrobbler configuration dialog (server URL + Bearer API key + test).
+ */
+@Composable
+internal fun DesktopResonanceDialog(onDismiss: () -> Unit) {
+    val stored = remember { DesktopResonanceManager.config.value }
+    var server by remember { mutableStateOf(stored.server) }
+    var username by remember { mutableStateOf(stored.username) }
+    var apiKey by remember { mutableStateOf(stored.apiKey) }
+    var status by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun save() {
+        DesktopResonanceManager.save(
+            DesktopResonanceManager.Config(
+                server = DesktopResonanceManager.normalizeServer(server),
+                username = username.trim(),
+                apiKey = apiKey.trim(),
+                thresholdPercent = stored.thresholdPercent,
+            ),
+        )
+        onDismiss()
+    }
+
+    DesktopDialogPanel(onDismiss = onDismiss, maxWidth = 392) {
+        DialogHeading(
+            title = "Resonance",
+            message = status?.first ?: "Connect your self-hosted Resonance scrobbler. Failed listens retry via the offline outbox.",
+            isError = status?.second == false,
+        )
+        DialogField(
+            value = server,
+            onValueChange = { server = it; status = null },
+            placeholder = "https://resonance.example.com",
+            enabled = !testing,
+            imeAction = ImeAction.Next,
+        )
+        Spacer(Modifier.height(8.dp))
+        DialogField(
+            value = username,
+            onValueChange = { username = it; status = null },
+            placeholder = "Username",
+            enabled = !testing,
+            imeAction = ImeAction.Next,
+        )
+        Spacer(Modifier.height(8.dp))
+        DialogField(
+            value = apiKey,
+            onValueChange = { apiKey = it; status = null },
+            placeholder = "Bearer API key",
+            enabled = !testing,
+            isPassword = true,
+            onSubmit = { if (server.isNotBlank() && username.isNotBlank() && apiKey.isNotBlank()) save() },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(
+                onClick = {
+                    val cfg = DesktopResonanceManager.Config(
+                        server = DesktopResonanceManager.normalizeServer(server),
+                        username = username.trim(),
+                        apiKey = apiKey.trim(),
+                        thresholdPercent = stored.thresholdPercent,
+                    )
+                    testing = true
+                    status = null
+                    scope.launch {
+                        val ok = DesktopResonanceManager.checkCredentials(cfg)
+                        testing = false
+                        status = (if (ok) "Connected to Resonance" else "Connection failed") to ok
+                    }
+                },
+                enabled = !testing && server.isNotBlank() && username.isNotBlank() && apiKey.isNotBlank(),
+            ) {
+                Text(if (testing) "Testing…" else "Test", color = DesktopAccent)
+            }
+            if (stored.server.isNotBlank()) {
+                TextButton(onClick = {
+                    DesktopResonanceManager.save(DesktopResonanceManager.Config())
+                    onDismiss()
+                }) {
+                    Text("Disconnect", color = DesktopDestructive)
+                }
+            }
+        }
+        DialogActions(
+            confirm = "Save",
+            confirmEnabled = !testing && server.isNotBlank() && username.isNotBlank() && apiKey.isNotBlank(),
+            busy = testing,
+            onConfirm = ::save,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
 @Composable
 internal fun DesktopSpotifyAccountPage(
     bottomScrollInset: Dp,

@@ -50,6 +50,7 @@ internal object DesktopMediaCache {
      * is just after something was added to it.
      */
     fun trim() {
+        if (DesktopDownloadExtras.unlimitedSongCache.value) return
         val limit = limitBytes()
         var total = sizeBytes()
         if (total <= limit) return

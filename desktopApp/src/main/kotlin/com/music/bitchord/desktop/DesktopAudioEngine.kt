@@ -1244,6 +1244,7 @@ class DesktopPlaybackEngine internal constructor(
      */
     private var equalizer = DesktopEqualizer()
     private var equalizerIncoming = DesktopEqualizer()
+    private val loudness = DesktopLoudnessProcessor()
     private var karaokeProcessor: DesktopKaraokeProcessor? = null
     private val karaokeMasks = DesktopKaraokeMasks(onStateChanged = { refreshKaraokeStatus() })
     @Volatile private var currentKaraokeMasks: com.music.bitchord.playback.karaoke.TrackMasks? = null
@@ -1615,7 +1616,13 @@ class DesktopPlaybackEngine internal constructor(
         // Widened first, whether or not a mix is running, then equalised.
         widen(spatial, track, block, count)
         equalise(equalizer, block, count)
-        if (fadeRemaining <= 0 || incoming == null) return block to count
+        if (fadeRemaining <= 0 || incoming == null) {
+            val ch = sink.format.channels.coerceAtLeast(1)
+            loudness.enabled = DesktopAudioExtras.loudnessNormalization.value
+            loudness.blendTrimTarget = 1f
+            if (loudness.enabled) loudness.process(block, count / ch, ch)
+            return block to count
+        }
 
         if (mixed.size < count) mixed = FloatArray(count)
         val other = readIncoming(incoming, count)
@@ -1692,6 +1699,16 @@ class DesktopPlaybackEngine internal constructor(
                 index++
             }
             fadeRemaining -= span
+        }
+        if (count > 0) {
+            loudness.enabled = DesktopAudioExtras.loudnessNormalization.value
+            val midOut = if (plan != null && plan.echoSeconds > 0.0) {
+                DesktopTransitionRide.echoLevel(plan, 0.5f)
+            } else {
+                0.707f
+            }
+            loudness.updateBlendHeadroom(midOut, 0.707f)
+            loudness.process(mixed, count / channels, channels)
         }
         return mixed to count
     }
@@ -2534,6 +2551,7 @@ class DesktopPlaybackEngine internal constructor(
             spatial = DesktopSpatialAudio(decoded.channels, decoded.sampleRate)
             spatialIncoming = DesktopSpatialAudio(decoded.channels, decoded.sampleRate)
             equalizer.configure(decoded.channels, decoded.sampleRate)
+            loudness.configure(decoded.sampleRate)
             equalizerIncoming.configure(decoded.channels, decoded.sampleRate)
             silence = DesktopSilenceSkipper(decoded.channels, decoded.sampleRate)
                 .apply { enabled = skipSilenceEnabled }
@@ -2639,6 +2657,7 @@ class DesktopPlaybackEngine internal constructor(
         spatial = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
         spatialIncoming = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
         equalizer.configure(sink.format.channels, sink.format.sampleRate)
+        loudness.configure(sink.format.sampleRate)
         equalizerIncoming.configure(sink.format.channels, sink.format.sampleRate)
         silence = DesktopSilenceSkipper(sink.format.channels, sink.format.sampleRate)
             .apply { enabled = skipSilenceEnabled }
@@ -2713,6 +2732,7 @@ class DesktopPlaybackEngine internal constructor(
         // with the audio from before it — a strong band otherwise rings that state out over the
         // first moments of the new position.
         equalizer.reset()
+        loudness.reset()
         equalizerIncoming.reset()
         silence?.reset()
         karaokeProcessor?.reset(millis * sink.format.sampleRate.coerceAtLeast(1) / 1_000L)
@@ -3287,6 +3307,7 @@ class DesktopPlaybackEngine internal constructor(
             duration = durationMs / 1_000.0,
             fadeSeconds = if (manualSeconds > 0) manualSeconds.toDouble() else AUTOMIX_FALLBACK_SECONDS.toDouble(),
             mode = if (smart) CrossfadeMode.SMART else CrossfadeMode.STANDARD,
+            albumSequential = !DesktopAudioExtras.automixSameAlbum.value,
             advanced = smart,
             phraseBars = if (smart) automixPhraseBars else 0,
         )
