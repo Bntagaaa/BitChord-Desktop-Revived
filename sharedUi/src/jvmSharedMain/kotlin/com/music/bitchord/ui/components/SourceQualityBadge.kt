@@ -16,6 +16,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.hi_res_lossless
 import com.music.bitchord.sharedui.resources.high_quality
+import com.music.bitchord.sharedui.resources.ic_dolby_atmos
+import com.music.bitchord.sharedui.resources.ic_lossless
 import com.music.bitchord.sharedui.resources.lossless
 import com.music.bitchord.ui.icons.SfStyleIcons
 import org.jetbrains.compose.resources.painterResource

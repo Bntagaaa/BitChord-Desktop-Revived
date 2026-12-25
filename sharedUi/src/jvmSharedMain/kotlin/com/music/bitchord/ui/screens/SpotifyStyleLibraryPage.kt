@@ -358,7 +358,6 @@ internal fun SpotifyLibraryRow(
             .longPressMenuClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
-                liftPadding = PaddingValues(horizontal = PAGE_GUTTER),
             )
             .contextClick(onLongPress)
             .padding(horizontal = PAGE_GUTTER, vertical = 6.dp),

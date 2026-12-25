@@ -35,10 +35,10 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.PAGE_GUTTER
-import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.SectionHeaderSkeleton
 import com.music.bitchord.ui.components.ShelfRow
 import com.music.bitchord.ui.components.ShimmerBox
+import com.music.bitchord.ui.components.TrackPlayingBars
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.components.thumbnailBorder
@@ -94,8 +94,7 @@ internal fun SpeedDialShelf(
     isPlaying: Boolean,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(title, large = true)
-        val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
+        SectionHeader(title)
         val columns = remember(shelf.items) { shelf.items.chunked(SPEED_DIAL_ROWS) }
         BoxWithConstraints {
             val tile = speedDialTileSize(maxWidth)
@@ -111,7 +110,7 @@ internal fun SpeedDialShelf(
                                 size = tile,
                                 onClick = { onItemClick(item) },
                                 onLongPress = onItemLongPress?.let { { it(item) } },
-                                showPlaying = isCurrentItem(item) && isPlaying,
+                                showPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
                             )
                         }
                     }
@@ -181,7 +180,7 @@ private fun SpeedDialTile(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
                 .padding(start = 7.dp, end = 7.dp, top = 10.dp, bottom = 5.dp),
         )
-        if (showPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+        if (showPlaying) TrackPlayingBars(Modifier.align(Alignment.Center))
     }
 }
 
