@@ -1380,6 +1380,7 @@ internal fun BitChordDesktopApp(
         }
     }
     startSong = ::playSong
+    var enqueueDownload: ((Song) -> Unit)? = null
 
     /** Applies a rating locally and carries it to the account. */
     fun rate(song: Song, status: LikeStatus) {
@@ -1394,7 +1395,7 @@ internal fun BitChordDesktopApp(
         persistence.saveLikedIds(likedIds)
         persistence.saveDislikedIds(dislikedIds)
         if (status == LikeStatus.LIKE && DesktopDownloadExtras.downloadLikedSongs.value) {
-            downloadSong(song)
+            enqueueDownload?.invoke(song)
         }
         scope.launch {
             DesktopSearchClient.rate(song.videoId, status)
@@ -1706,6 +1707,7 @@ internal fun BitChordDesktopApp(
         if (song.videoId in downloads.map(Song::videoId) || song.localPath != null) return
         DesktopDownloadQueue.enqueue(song)
     }
+    enqueueDownload = ::downloadSong
 
     /** Deletes the file a download saved and forgets the record. */
     fun removeDownload(song: Song) {
@@ -2481,31 +2483,6 @@ internal fun BitChordDesktopApp(
     }
 
     LaunchedEffect(playbackSpeed) { playbackEngine.setPlaybackSpeed(playbackSpeed) }
-    LaunchedEffect(playback.song?.videoId) {
-        if (playback.song != null) DesktopScrobbling.drainOutbox()
-    }
-    val downloadLikedEnabled by DesktopDownloadExtras.downloadLikedSongs.collectAsState()
-    LaunchedEffect(downloadLikedEnabled, youtubeSignedIn) {
-        if (!downloadLikedEnabled || !youtubeSignedIn) return@LaunchedEffect
-        startup.awaitInteractive()
-        val liked = withContext(Dispatchers.IO) { YtMusicRepository.playlist("VLLM").getOrNull() } ?: return@LaunchedEffect
-        val have = downloads.mapTo(HashSet(), Song::videoId)
-        liked.songs.filter { it.videoId !in have && it.videoId !in downloadInProgress }.forEach(::downloadSong)
-    }
-    val syncPlaylistsEnabled by DesktopDownloadExtras.syncDownloadedPlaylists.collectAsState()
-    LaunchedEffect(syncPlaylistsEnabled, youtubeSignedIn) {
-        if (!syncPlaylistsEnabled || !youtubeSignedIn) return@LaunchedEffect
-        startup.awaitInteractive()
-        while (true) {
-            val records = DesktopPlaylistDownloads.records.value.filter { it.id.startsWith("VL") }
-            val have = downloads.mapTo(HashSet(), Song::videoId)
-            for (record in records) {
-                val live = withContext(Dispatchers.IO) { YtMusicRepository.playlist(record.id).getOrNull() } ?: continue
-                live.songs.filter { it.videoId !in have && it.videoId !in downloadInProgress }.forEach(::downloadSong)
-            }
-            delay(30L * 60_000L)
-        }
-    }
     LaunchedEffect(volume) { playbackEngine.setVolume(volume) }
     LaunchedEffect(audioQuality) { playbackEngine.setAudioQuality(audioQuality.name) }
     LaunchedEffect(automixPerformance) {
@@ -2665,6 +2642,32 @@ internal fun BitChordDesktopApp(
         localPlayback
     }
     val playbackBuffering = playback.isLoading || (playback.isPlaying && playback.awaitingAudio)
+
+    LaunchedEffect(playback.song?.videoId) {
+        if (playback.song != null) DesktopScrobbling.drainOutbox()
+    }
+    val downloadLikedEnabled by DesktopDownloadExtras.downloadLikedSongs.collectAsState()
+    LaunchedEffect(downloadLikedEnabled, youtubeSignedIn) {
+        if (!downloadLikedEnabled || !youtubeSignedIn) return@LaunchedEffect
+        startup.awaitInteractive()
+        val liked = withContext(Dispatchers.IO) { YtMusicRepository.allSongs("VLLM").getOrNull() } ?: return@LaunchedEffect
+        val have = downloads.mapTo(HashSet(), Song::videoId)
+        liked.filter { it.videoId !in have && it.videoId !in downloadInProgress }.forEach(::downloadSong)
+    }
+    val syncPlaylistsEnabled by DesktopDownloadExtras.syncDownloadedPlaylists.collectAsState()
+    LaunchedEffect(syncPlaylistsEnabled, youtubeSignedIn) {
+        if (!syncPlaylistsEnabled || !youtubeSignedIn) return@LaunchedEffect
+        startup.awaitInteractive()
+        while (true) {
+            val records = DesktopPlaylistDownloads.records.value.filter { it.id.startsWith("VL") }
+            val have = downloads.mapTo(HashSet(), Song::videoId)
+            for (record in records) {
+                val live = withContext(Dispatchers.IO) { YtMusicRepository.allSongs(record.id).getOrNull() } ?: continue
+                live.filter { it.videoId !in have && it.videoId !in downloadInProgress }.forEach(::downloadSong)
+            }
+            delay(30L * 60_000L)
+        }
+    }
 
     // The shared player reads the playhead off this one object, and only where it
     // draws it — see PlaybackPosition — so a tick never recomposes the player.
@@ -6664,7 +6667,7 @@ internal fun BitChordDesktopApp(
                                     val pid = target?.playlistId
                                     if (target != null && pid != null) {
                                         scope.launch {
-                                            YtMusicRepository.addToPlaylist(pid, suggested.videoId)
+                                            YtMusicRepository.addToPlaylist(pid, listOf(suggested.videoId))
                                                 .onSuccess {
                                                     openedCollection = target.copy(songs = target.songs + suggested)
                                                     DesktopPlayerHost.showMessage("Added ${suggested.title}")
@@ -7820,7 +7823,7 @@ private fun DesktopSidebar(
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
     onOpenSpotifyPlaylist: (SpotifyPlaylist) -> Unit,
     onConnectSpotify: () -> Unit,
-    onConnectServer: () -> Unit = onOpenSettings,
+    onConnectServer: () -> Unit = { onDestinationSelected(DesktopDestination.SETTINGS) },
     onReloadPlaylists: () -> Unit,
     onReloadSpotifyPlaylists: () -> Unit,
 ) {
@@ -13419,6 +13422,7 @@ internal fun DesktopBareSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
@@ -13431,6 +13435,7 @@ internal fun DesktopBareSlider(
     Slider(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         valueRange = valueRange,
         steps = steps,

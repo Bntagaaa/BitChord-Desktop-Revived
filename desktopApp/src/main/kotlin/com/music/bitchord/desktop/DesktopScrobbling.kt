@@ -163,7 +163,14 @@ object DesktopScrobbling {
                         ScrobbleProvider.LISTENBRAINZ -> {
                             val token = listenBrainzToken()?.takeIf { DesktopScrobbleSettings.listenBrainzEnabled.value }
                                 ?: return@drain ScrobbleDelivery.Permanent("not configured")
-                            val song = Song(videoId = "", title = event.track, artist = event.artist, albumName = event.album)
+                            val song = Song(
+                                videoId = "",
+                                title = event.track,
+                                artist = event.artist,
+                                thumbnailUrl = null,
+                                albumName = event.album,
+                                fromAutoplay = false,
+                            )
                             runCatching {
                                 postListen(LISTENBRAINZ_ENDPOINT, token, listenBrainzPayload(
                                     song, "single", event.startMs,
@@ -176,11 +183,14 @@ object DesktopScrobbling {
                             )
                         }
                         ScrobbleProvider.RESONANCE -> {
-                            val song = Song(videoId = "", title = event.track, artist = event.artist, albumName = event.album)
-                            val ok = DesktopResonanceManager.submitListen(
-                                song, durationMs, event.endMs - event.startMs, event.listenedAtSeconds,
+                            val code = DesktopResonanceManager.submitListen(
+                                artist = event.artist,
+                                track = event.track,
+                                album = event.album,
+                                durationMs = durationMs,
+                                listenedAtSeconds = event.listenedAtSeconds,
                             )
-                            if (ok) ScrobbleDelivery.Sent else ScrobbleDelivery.Transient("resonance unreachable")
+                            if (code in 200..299) ScrobbleDelivery.Sent else ScrobbleDelivery.Transient("resonance status $code")
                         }
                         else -> ScrobbleDelivery.Permanent("unsupported provider")
                     }
@@ -492,8 +502,14 @@ object DesktopScrobbling {
             {
                 if (listenType == "single" && DesktopResonanceManager.config.value.isConfigured) {
                     val ts = (startMs / 1_000L).coerceAtLeast(MIN_LISTEN_TIMESTAMP)
-                    val ok = DesktopResonanceManager.submitListen(song, durationMs, (endMs - startMs).coerceAtLeast(0L), ts)
-                    if (!ok) {
+                    val code = DesktopResonanceManager.submitListen(
+                        artist = song.artist,
+                        track = song.title,
+                        album = song.albumName,
+                        durationMs = durationMs,
+                        listenedAtSeconds = ts,
+                    )
+                    if (code !in 200..299) {
                         outbox.enqueue(
                             PendingScrobble(
                                 provider = ScrobbleProvider.RESONANCE,
