@@ -1644,11 +1644,36 @@ object InnertubeParser {
     fun parseUserPlaylists(root: JsonElement): List<UserPlaylist> =
         parseUserPlaylists(parseLibraryItems(root))
 
-    fun parseUserPlaylists(items: List<ShelfItem>): List<UserPlaylist> =
-        items.mapNotNull { item ->
+    fun parseUserPlaylists(items: List<ShelfItem>, ownerNames: Set<String> = emptySet()): List<UserPlaylist> {
+        val normalizedOwners = ownerNames
+            .mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }
+            .toSet()
+        return items.mapNotNull { item ->
             val browseId = item.browseId ?: return@mapNotNull null
             if (!browseId.startsWith("VL")) return@mapNotNull null
             if (NOT_EDITABLE.any { browseId.startsWith("VL$it") }) return@mapNotNull null
+            val subtitleParts = item.subtitle
+                .split('•', '·')
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+            if (subtitleParts.any {
+                    it.equals("Auto playlist", ignoreCase = true) ||
+                        it.startsWith("Auto playlist", ignoreCase = true)
+                }
+            ) {
+                return@mapNotNull null
+            }
+            if (normalizedOwners.isNotEmpty()) {
+                val ownerCandidates = subtitleParts.filterNot { part ->
+                    part.equals("Playlist", ignoreCase = true) ||
+                        PLAYLIST_COUNT_PART.matches(part)
+                }
+                if (ownerCandidates.isNotEmpty() &&
+                    ownerCandidates.none { it.lowercase() in normalizedOwners }
+                ) {
+                    return@mapNotNull null
+                }
+            }
             UserPlaylist(
                 playlistId = browseId.removePrefix("VL"),
                 title = item.title,
@@ -1656,6 +1681,7 @@ object InnertubeParser {
                 thumbnailUrl = item.thumbnailUrl,
             )
         }
+    }
 
     private fun parseTwoRowItem(renderer: JsonObject?, allowVideos: Boolean = false, videoShelf: Boolean = false): ShelfItem? {
         if (renderer == null) return null
@@ -1728,7 +1754,9 @@ object InnertubeParser {
      * song joins it by being liked), `SE` is Episodes for Later, `RD` is a
      * generated radio mix, and `OLAK`/`MPRE` are albums wearing a playlist id.
      */
-    private val NOT_EDITABLE = listOf("LM", "SE", "RD", "OLAK", "MPRE")
+    private val NOT_EDITABLE = listOf("LM", "SE", "SS", "RD", "OLAK", "MPRE")
+    private val PLAYLIST_COUNT_PART =
+        Regex("""^\d[\d,.\s]*\s*(tracks?|songs?|videos?|episodes?|views?)$""", RegexOption.IGNORE_CASE)
 
     /** YouTube nests this badge differently across search, album and queue renderers. */
     private fun JsonElement?.hasExplicitBadge(): Boolean? =
