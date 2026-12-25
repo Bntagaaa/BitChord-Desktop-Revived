@@ -75,6 +75,8 @@ fun main() {
     LyricsTranslation.cacheDir = DesktopMediaCache.directory.toFile()
     // Apply any persisted global HTTP/HTTPS/SOCKS5 proxy immediately.
     DesktopProxySettings.config.value
+    // Publish saved WebDAV credentials into Http's auth interceptor.
+    DesktopWebDavRepository.config.value
     // Spotify's account library shares the web-player token implementation used by Canvas.
     SpotifyLibrary.auth = SpotifyLibrary.Auth {
         DesktopSpotifyLibraryAuth.tokens()

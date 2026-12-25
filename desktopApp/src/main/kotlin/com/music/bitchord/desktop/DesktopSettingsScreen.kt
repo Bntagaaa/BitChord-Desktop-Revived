@@ -148,6 +148,8 @@ internal fun DesktopSettingsScreen(
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
     var editingSignatureApi by remember { mutableStateOf(false) }
+    var editingWebDav by remember { mutableStateOf(false) }
+    var editingSmb by remember { mutableStateOf(false) }
     var pendingResetMode by remember { mutableStateOf<DesktopResetMode?>(null) }
     var confirmImportBackup by remember { mutableStateOf(false) }
     var backupStatusDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -331,6 +333,22 @@ internal fun DesktopSettingsScreen(
             downloadAnimatedSongArt,
             onDownloadAnimatedSongArtChange,
             icon = DesktopIcons.Status.Sparkles,
+        )
+        val syncPlaylists by DesktopDownloadExtras.syncDownloadedPlaylists.collectAsState()
+        toggle(
+            DesktopStrings["sync_downloaded_playlists", "Keep playlists updated"],
+            DesktopStrings["sync_downloaded_playlists_subtitle", "Checks periodically and downloads songs newly added to your downloaded playlists"],
+            syncPlaylists,
+            DesktopDownloadExtras::setSyncDownloadedPlaylists,
+            icon = BitChordIcons.Download,
+        )
+        val downloadLiked by DesktopDownloadExtras.downloadLikedSongs.collectAsState()
+        toggle(
+            DesktopStrings["download_liked_songs", "Download liked songs"],
+            DesktopStrings["download_liked_songs_subtitle", "Automatically downloads your Liked Music and songs you like from now on"],
+            downloadLiked,
+            DesktopDownloadExtras::setDownloadLikedSongs,
+            icon = BitChordIcons.Heart,
         )
     }
 
@@ -1050,9 +1068,55 @@ internal fun DesktopSettingsScreen(
             onFilterNonMusicAudioChange,
             icon = BitChordIcons.MusicNote,
         )
+        val webDavCfg by DesktopWebDavRepository.config.collectAsState()
+        row(
+            "WebDAV music library",
+            if (webDavCfg.isConfigured) webDavCfg.url else "Connect Nextcloud, ownCloud, or WebDAV server for streaming & uploads",
+            "webdav cloud nas upload stream",
+            icon = true,
+        ) {
+            DesktopSettingsRow(
+                "WebDAV music library",
+                subtitle = if (webDavCfg.isConfigured) webDavCfg.url else "Stream and upload local tracks to a WebDAV server",
+                icon = DesktopIcons.Settings.Folder,
+                value = if (webDavCfg.isConfigured) "Configured" else "Off",
+                onClick = { editingWebDav = true },
+            )
+        }
+        val smbPath by DesktopSmbRepository.sharePath.collectAsState()
+        row(
+            "SMB / NAS share",
+            smbPath.ifBlank { "Add a mounted network share or UNC path (e.g. \\\\server\\Music)" },
+            "smb nas network share cifs unc",
+            icon = true,
+        ) {
+            DesktopSettingsRow(
+                "SMB / NAS share",
+                subtitle = smbPath.ifBlank { "Add a mounted network share or UNC path" },
+                icon = DesktopIcons.Settings.Folder,
+                value = if (smbPath.isNotBlank()) "Configured" else "Off",
+                onClick = { editingSmb = true },
+            )
+        }
     }
 
     sections.section(STORAGE) {
+        val showCacheFolder by DesktopDownloadExtras.showCacheFolder.collectAsState()
+        toggle(
+            DesktopStrings["show_cache_folder", "Show cache folder"],
+            DesktopStrings["show_cache_folder_subtitle", "Show cached songs inside your Library view"],
+            showCacheFolder,
+            DesktopDownloadExtras::setShowCacheFolder,
+            icon = DesktopIcons.Settings.Cached,
+        )
+        val unlimitedCache by DesktopDownloadExtras.unlimitedSongCache.collectAsState()
+        toggle(
+            DesktopStrings["song_cache_unlimited", "Unlimited song cache"],
+            "Keep cached audio on disk without enforcing a maximum size limit",
+            unlimitedCache,
+            DesktopDownloadExtras::setUnlimitedSongCache,
+            icon = DesktopIcons.Settings.Storage,
+        )
         var limitMb by remember { mutableStateOf(DesktopMediaCache.limitMb()) }
         var cleared by remember { mutableStateOf<String?>(null) }
         val cacheScope = rememberCoroutineScope()
@@ -1357,6 +1421,16 @@ internal fun DesktopSettingsScreen(
     if (editingSignatureApi) {
         DesktopModalPortal {
             DesktopSignatureApiDialog(onDismiss = { editingSignatureApi = false })
+        }
+    }
+    if (editingWebDav) {
+        DesktopModalPortal {
+            DesktopWebDavConfigDialog(onDismiss = { editingWebDav = false })
+        }
+    }
+    if (editingSmb) {
+        DesktopModalPortal {
+            DesktopSmbShareDialog(onDismiss = { editingSmb = false })
         }
     }
 
