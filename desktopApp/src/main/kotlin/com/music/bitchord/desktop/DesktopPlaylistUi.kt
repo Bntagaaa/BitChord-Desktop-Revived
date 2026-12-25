@@ -519,7 +519,7 @@ private fun PrivacyPill(icon: ImageVector, label: String, selected: Boolean, onC
     }
 }
 
-private val PlaylistPrivacy.icon: ImageVector
+internal val PlaylistPrivacy.icon: ImageVector
     get() = when (this) {
         PlaylistPrivacy.PRIVATE -> DesktopIcons.Settings.Lock
         PlaylistPrivacy.UNLISTED -> DesktopIcons.Actions.Link

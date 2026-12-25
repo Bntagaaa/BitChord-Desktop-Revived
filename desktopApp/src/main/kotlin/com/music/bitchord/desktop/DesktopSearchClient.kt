@@ -139,8 +139,11 @@ object DesktopSearchClient {
     suspend fun accountsList(): Result<JsonObject> = runCatching { Innertube.accountsList() }
 
     /** The account's own playlists among a library shelf's items — the ones an edit can target. */
-    internal fun userPlaylists(items: List<com.music.bitchord.data.model.ShelfItem>) =
-        com.music.bitchord.data.innertube.InnertubeParser.parseUserPlaylists(items)
+    internal fun userPlaylists(
+        items: List<com.music.bitchord.data.model.ShelfItem>,
+        ownerNames: Set<String> = emptySet(),
+    ) =
+        com.music.bitchord.data.innertube.InnertubeParser.parseUserPlaylists(items, ownerNames)
 
     internal fun isVideoId(id: String): Boolean = VIDEO_ID.matches(id)
 
