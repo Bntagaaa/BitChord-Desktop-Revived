@@ -55,10 +55,35 @@ Java_com_music_bitchord_desktop_DesktopWindowsWindowIcon_nativeSetWindowIcon(
     const std::wstring path = to_wstring(env, icoPath);
     if (path.empty()) return JNI_FALSE;
 
-    const int big_w = GetSystemMetrics(SM_CXICON);
-    const int big_h = GetSystemMetrics(SM_CYICON);
-    const int small_w = GetSystemMetrics(SM_CXSMICON);
-    const int small_h = GetSystemMetrics(SM_CYSMICON);
+    using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+    using GetSystemMetricsForDpiFn = int(WINAPI*)(int, UINT);
+
+    int big_w = 0;
+    int big_h = 0;
+    int small_w = 0;
+    int small_h = 0;
+
+    if (HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
+        auto get_dpi_for_window = reinterpret_cast<GetDpiForWindowFn>(
+            GetProcAddress(user32, "GetDpiForWindow")
+        );
+        auto get_metrics_for_dpi = reinterpret_cast<GetSystemMetricsForDpiFn>(
+            GetProcAddress(user32, "GetSystemMetricsForDpi")
+        );
+        if (get_dpi_for_window != nullptr && get_metrics_for_dpi != nullptr) {
+            const UINT dpi = get_dpi_for_window(hwnd);
+            if (dpi > 0) {
+                big_w = get_metrics_for_dpi(SM_CXICON, dpi);
+                big_h = get_metrics_for_dpi(SM_CYICON, dpi);
+                small_w = get_metrics_for_dpi(SM_CXSMICON, dpi);
+                small_h = get_metrics_for_dpi(SM_CYSMICON, dpi);
+            }
+        }
+    }
+    if (big_w <= 0) big_w = GetSystemMetrics(SM_CXICON);
+    if (big_h <= 0) big_h = GetSystemMetrics(SM_CYICON);
+    if (small_w <= 0) small_w = GetSystemMetrics(SM_CXSMICON);
+    if (small_h <= 0) small_h = GetSystemMetrics(SM_CYSMICON);
 
     HICON big_icon = static_cast<HICON>(LoadImageW(
         nullptr,

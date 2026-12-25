@@ -8,11 +8,14 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.AccessDeniedException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import javax.imageio.ImageIO
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -50,6 +53,12 @@ internal object DesktopWindowIcon {
     suspend fun applyAndSync(window: Window, icon: DesktopAppIcon, syncSystemLauncher: Boolean = true) {
         val images = renderAll(icon)
         if (images.isEmpty()) return
+        var attempts = 0
+        while (!window.isDisplayable && attempts < 80) {
+            delay(25)
+            attempts++
+        }
+        if (!window.isDisplayable) return
         applyAwt(window, images)
         withContext(Dispatchers.IO) {
             if (DesktopPlatform.isWindows) {
@@ -78,13 +87,23 @@ internal object DesktopWindowIcon {
         directory: File = defaultIconStorageDir(),
     ): File? = runCatching {
         directory.mkdirs()
-        val target = File(directory, "bitchord-${icon.name.lowercase()}.ico")
+        val target = File(directory, "bitchord-${icon.slug}.ico")
         val bytes = encodeMultiSizeIco(images)
         if (bytes.isEmpty()) return@runCatching null
         if (!target.isFile || target.length() != bytes.size.toLong() || !target.readBytes().contentEquals(bytes)) {
             val tmp = File(directory, "${target.name}.tmp")
-            tmp.writeBytes(bytes)
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            try {
+                tmp.writeBytes(bytes)
+                try {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: AccessDeniedException) {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
         }
         target
     }.getOrNull()

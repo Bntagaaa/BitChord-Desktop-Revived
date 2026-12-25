@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import java.awt.image.BufferedImage
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
@@ -29,7 +30,7 @@ internal object DesktopLinuxIconSync {
         xdgDataHome: File = defaultXdgDataHome(),
         refreshCaches: Boolean = true,
     ): Boolean {
-        val iconName = "bitchord-${icon.name.lowercase()}"
+        val iconName = "bitchord-${icon.slug}"
         val key = "${xdgDataHome.absolutePath}:$iconName"
         if (lastSyncedIconName == key) return false
 
@@ -128,11 +129,15 @@ internal object DesktopLinuxIconSync {
             val target = File(dir, "$iconName.png")
             val tmp = File(dir, "$iconName.png.tmp")
             val written = runCatching {
-                ImageIO.write(image, "png", tmp) &&
-                    run {
-                        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                        true
-                    }
+                try {
+                    ImageIO.write(image, "png", tmp) &&
+                        run {
+                            moveReplacing(tmp, target)
+                            true
+                        }
+                } finally {
+                    if (tmp.exists()) tmp.delete()
+                }
             }.getOrDefault(false)
             if (written) anyWritten = true
         }
@@ -141,8 +146,20 @@ internal object DesktopLinuxIconSync {
 
     private fun writeAtomically(target: File, content: String) {
         val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeText(content)
-        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        try {
+            tmp.writeText(content)
+            moveReplacing(tmp, target)
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    private fun moveReplacing(source: File, target: File) {
+        try {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun runBestEffort(vararg command: String) {

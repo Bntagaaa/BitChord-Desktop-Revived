@@ -4,6 +4,8 @@ import com.sun.jna.Native
 import com.sun.jna.Pointer
 import java.awt.Window
 import java.io.File
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -15,6 +17,9 @@ import java.util.concurrent.TimeUnit
  */
 internal object DesktopWindowsWindowIcon {
     private const val LIBRARY = "bitchord_window"
+
+    private val windowHandles: MutableMap<Window, Long> =
+        Collections.synchronizedMap(IdentityHashMap())
 
     private val available: Boolean by lazy {
         DesktopPlatform.isWindows &&
@@ -28,16 +33,21 @@ internal object DesktopWindowsWindowIcon {
         val pointer = runCatching { Native.getWindowPointer(window) }.getOrNull()
             ?.let { Pointer.nativeValue(it) }
             ?.takeIf { it != 0L } ?: return false
-        return runCatching { nativeSetWindowIcon(pointer, icoFile.absolutePath) }
+        val applied = runCatching { nativeSetWindowIcon(pointer, icoFile.absolutePath) }
             .onFailure { DesktopTrackLog.log("Windows WM_SETICON failed: ${it.message}") }
             .getOrDefault(false)
+        if (applied) {
+            windowHandles[window] = pointer
+        }
+        return applied
     }
 
     fun release(window: Window) {
+        val cached = windowHandles.remove(window)
         if (!available) return
-        val pointer = runCatching { Native.getWindowPointer(window) }.getOrNull()
-            ?.let { Pointer.nativeValue(it) }
-            ?.takeIf { it != 0L } ?: return
+        val pointer = cached ?: runCatching {
+            if (window.isDisplayable) Native.getWindowPointer(window) else null
+        }.getOrNull()?.let { Pointer.nativeValue(it) }?.takeIf { it != 0L } ?: return
         runCatching { nativeReleaseWindowIcon(pointer) }
     }
 

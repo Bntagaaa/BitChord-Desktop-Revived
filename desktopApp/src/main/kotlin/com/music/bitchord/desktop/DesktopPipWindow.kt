@@ -22,7 +22,6 @@ import java.awt.event.WindowEvent
 import java.beans.PropertyChangeListener
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
-import org.jetbrains.compose.resources.painterResource
 
 internal enum class DesktopPipDrawer { NONE, LYRICS, QUEUE }
 
@@ -124,7 +123,7 @@ internal fun DesktopPipWindow(
             onCloseRequest = { controller.close(raise) },
             state = state,
             title = "BitChord · Picture in picture",
-            icon = painterResource(appIcon.resource),
+            icon = null,
             undecorated = true,
             transparent = translucentSupported,
             resizable = true,
