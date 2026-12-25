@@ -164,7 +164,9 @@ internal suspend fun loadSpotifyPlaylist(
         launch {
             gate.withPermit {
                 if (!isOpen()) return@withPermit
-                val match = runCatching { SpotifyImporter.matchTrack(track) }.getOrNull()
+                val match = runCatching {
+                    SpotifyImporter.matchTrack(track, DesktopSpotifyImportPrefs.languagePreference)
+                }.getOrNull()
                 val row = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
                     ?: track.asPendingSong().copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
                 update { page ->
@@ -477,6 +479,39 @@ internal fun DesktopSpotifyImportDialog(
             )
         }
         Spacer(Modifier.height(12.dp))
+        var langPref by remember { mutableStateOf(DesktopSpotifyImportPrefs.languagePreference) }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (DesktopTheme.isDark) Color.Black.copy(alpha = 0.34f)
+                    else DesktopForeground.copy(alpha = 0.08f),
+                )
+                .border(0.5.dp, DesktopForeground.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (langPref.isEmpty()) {
+                Text(
+                    DesktopStrings["spotify_import_language_hint", "Language preference (optional, e.g. Korean, Indonesian)"],
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DesktopForeground.copy(alpha = 0.62f),
+                )
+            }
+            BasicTextField(
+                value = langPref,
+                onValueChange = {
+                    langPref = it
+                    DesktopSpotifyImportPrefs.languagePreference = it
+                },
+                enabled = !importBusy,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
+                cursorBrush = SolidColor(DesktopAccent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth().padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -535,4 +570,13 @@ internal fun DesktopSpotifyImportDialog(
             onDismiss = requestDismiss,
         )
     }
+}
+
+internal object DesktopSpotifyImportPrefs {
+    private const val KEY = "spotify_import_language_pref"
+    private val persistence = DesktopPersistence()
+
+    var languagePreference: String
+        get() = persistence.string(KEY, "")
+        set(value) { persistence.saveString(KEY, value.trim()) }
 }

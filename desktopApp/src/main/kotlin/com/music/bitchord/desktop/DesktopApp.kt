@@ -4528,11 +4528,19 @@ internal fun BitChordDesktopApp(
     // The queue's edits, for the player's queue and the queue column alike.
     fun removeFromQueue(at: Int) {
         if (DesktopListenTogether.state.value.controlsLocked) return
-        val edited = liveQueue.removeAt(at)
-        if (edited !== liveQueue) {
+        val previous = liveQueue
+        val removedSong = previous.songs.getOrNull(at)
+        val edited = previous.removeAt(at)
+        if (edited !== previous) {
             liveQueue = edited
             saveQueue()
             partySyncHolder[0]?.onLocalIntent()
+            val label = removedSong?.title?.let { "Removed $it" } ?: "Removed from queue"
+            DesktopQueueUndo.record(label, previous) { restored ->
+                liveQueue = restored
+                saveQueue()
+                partySyncHolder[0]?.onLocalIntent()
+            }
         }
     }
 
@@ -4551,11 +4559,17 @@ internal fun BitChordDesktopApp(
     fun clearQueue() {
         if (playbackService.deferUntilRestored { clearQueue() }) return
         if (DesktopListenTogether.state.value.controlsLocked) return
-        val edited = liveQueue.withoutUserQueue()
-        if (edited === liveQueue) return
+        val previous = liveQueue
+        val edited = previous.withoutUserQueue()
+        if (edited === previous) return
         liveQueue = edited
         saveQueue()
         partySyncHolder[0]?.onLocalIntent()
+        DesktopQueueUndo.record(DesktopStrings["queue_cleared", "Queue cleared"], previous) { restored ->
+            liveQueue = restored
+            saveQueue()
+            partySyncHolder[0]?.onLocalIntent()
+        }
     }
 
     fun seekPlayer(target: Long) {

@@ -1108,6 +1108,14 @@ internal fun DesktopSettingsScreen(
             DesktopAppearanceSettings::setHideVolumeBar,
             icon = DesktopIcons.Audio.VolumeOff,
         )
+        val showQueueHistory by DesktopAppearanceSettings.showQueueHistory.collectAsState()
+        toggle(
+            DesktopStrings["show_queue_history", "Show queue history"],
+            DesktopStrings["show_queue_history_subtitle", "Show up to 25 previously played songs above Now playing in the queue"],
+            showQueueHistory,
+            DesktopAppearanceSettings::setShowQueueHistory,
+            icon = DesktopIcons.Settings.History,
+        )
         toggle(
             DesktopStrings["show_nerd_stats", "Show stats for nerds"],
             DesktopStrings["show_nerd_stats_subtitle", "Codec, bitrate and sample rate on the player"],

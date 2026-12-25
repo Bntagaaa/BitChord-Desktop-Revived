@@ -8,11 +8,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import com.music.bitchord.ui.cursor.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,15 +39,20 @@ import kotlinx.coroutines.flow.asStateFlow
  * Lightweight app-wide pill toast for brief confirmations such as copying a link.
  */
 object DesktopToast {
-    data class Message(val id: Long, val text: String)
+    data class Message(
+        val id: Long,
+        val text: String,
+        val actionLabel: String? = null,
+        val onAction: (() -> Unit)? = null,
+    )
 
     private val _current = MutableStateFlow<Message?>(null)
     val current: StateFlow<Message?> = _current.asStateFlow()
 
     private var nextId = 0L
 
-    fun show(text: String) {
-        _current.value = Message(++nextId, text)
+    fun show(text: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+        _current.value = Message(++nextId, text, actionLabel, onAction)
     }
 
     fun dismiss(id: Long) {
@@ -64,14 +72,14 @@ fun DesktopToastHost(
     modifier: Modifier = Modifier,
 ) {
     val active by DesktopToast.current.collectAsState()
-    var lastText by remember { mutableStateOf("") }
+    var lastMessage by remember { mutableStateOf<DesktopToast.Message?>(null) }
     if (active != null) {
-        lastText = active!!.text
+        lastMessage = active
     }
 
     LaunchedEffect(active?.id) {
         val current = active ?: return@LaunchedEffect
-        delay(TOAST_DURATION_MS)
+        delay(if (current.actionLabel != null) 4500L else TOAST_DURATION_MS)
         DesktopToast.dismiss(current.id)
     }
 
@@ -86,21 +94,37 @@ fun DesktopToastHost(
             enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .shadow(elevation = 12.dp, shape = ToastShape, clip = false)
                     .background(ToastBackground, ToastShape)
                     .border(0.5.dp, ToastBorder, ToastShape)
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = lastText,
+                    text = lastMessage?.text.orEmpty(),
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                 )
+                val label = lastMessage?.actionLabel
+                val action = lastMessage?.onAction
+                if (label != null && action != null) {
+                    Text(
+                        text = label,
+                        color = DesktopAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            val id = lastMessage?.id
+                            action()
+                            if (id != null) DesktopToast.dismiss(id)
+                        },
+                    )
+                }
             }
         }
     }
