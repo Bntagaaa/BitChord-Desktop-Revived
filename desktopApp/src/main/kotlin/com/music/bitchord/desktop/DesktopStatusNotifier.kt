@@ -1,10 +1,13 @@
 package com.music.bitchord.desktop
 
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.svg.SVGDOM
+import org.jetbrains.skia.svg.SVGLengthUnit
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.Struct
 import org.freedesktop.dbus.annotations.DBusInterfaceName
@@ -274,7 +277,7 @@ internal class DesktopStatusNotifierController(
 private const val AWT_ICON_SIZE = 32
 
 /** The same pixels AWT wants, which counts them the other way round. */
-private fun TrayPixmap.toImage(): java.awt.image.BufferedImage {
+internal fun TrayPixmap.toImage(): java.awt.image.BufferedImage {
     val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
     for (y in 0 until height) {
         for (x in 0 until width) {
@@ -294,12 +297,16 @@ internal fun renderTraySvg(svg: ByteArray, size: Int): TrayPixmap? = runCatching
         SVGDOM(data).use { dom ->
             dom.setContainerSize(size.toFloat(), size.toFloat())
             Surface.makeRasterN32Premul(size, size).use { surface ->
-                // The container size alone does not resize an SVG with absolute dimensions.
-                val intrinsic = dom.root?.width?.value?.takeIf { it > 0f } ?: size.toFloat()
-                surface.canvas.scale(size / intrinsic, size / intrinsic)
+                // The container size alone does not resize an SVG with absolute dimensions;
+                // ignore percentage lengths (e.g. default 100%) so viewBox scaling is preserved.
+                val rootWidth = dom.root?.width
+                if (rootWidth != null && rootWidth.unit != SVGLengthUnit.PERCENTAGE && rootWidth.value > 0f) {
+                    val scale = size / rootWidth.value
+                    surface.canvas.scale(scale, scale)
+                }
                 dom.render(surface.canvas)
                 Bitmap().use { bitmap ->
-                    bitmap.allocPixels(ImageInfo.makeN32Premul(size, size))
+                    bitmap.allocPixels(ImageInfo(size, size, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL))
                     if (!surface.readPixels(bitmap, 0, 0)) return@runCatching null
                     val bytes = bitmap.readPixels() ?: return@runCatching null
 
@@ -325,5 +332,5 @@ internal fun renderTraySvg(svg: ByteArray, size: Int): TrayPixmap? = runCatching
 /** A host picks whichever of these suits its bar; offering one forces a rescale. */
 private val ICON_SIZES = listOf(22, 32, 48)
 
-private fun isLinuxSession(): Boolean =
+internal fun isLinuxSession(): Boolean =
     DesktopPlatform.isLinux
