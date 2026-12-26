@@ -46,6 +46,230 @@ class DesktopLandscapePlayerTest {
     @Test fun bestPartSeeksOnceAndDoesNotCarryTheOldTargetToTheNextSong() =
         verify(1360, 800, verifyBestPart = true)
 
+    @Test fun classicFullBleedUsesLiquidGlassChromeCenteredTransportAndWideLyrics() =
+        verifyFullBleed(layout = PlayerLayout.CLASSIC, expectFullBleed = true)
+
+    @Test fun centeredLayoutIgnoresClassicFullBleedArtwork() =
+        verifyFullBleed(layout = PlayerLayout.CENTERED, expectFullBleed = false)
+
+    @Test fun classicFullBleedVideoUsesCenteredMusicVideoLayout() =
+        kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
+            val width = 1600
+            val height = 900
+            val uiTest = createDesktopComposeUiTest(width = width, height = height)
+            uiTest.runTest {
+                with(uiTest) {
+                    mainClock.autoAdvance = false
+                    val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
+                    val host = object : PlayerHost by DesktopPlayerHost {
+                        override val musicVideoEnabled = MutableStateFlow(true)
+                        override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
+                            override val lastPlayerScreen = lastScreen
+                            override val playerLayout = MutableStateFlow(PlayerLayout.CLASSIC)
+                            override val fullBleedArtwork = MutableStateFlow(true)
+                            override val reduceAnimation = MutableStateFlow(false)
+                            override val reduceDynamicBlur = MutableStateFlow(true)
+                            override val animatedCanvas = MutableStateFlow(false)
+                            override val hideSongStatus = MutableStateFlow(false)
+                            override val hideVolumeBar = MutableStateFlow(false)
+                            override val syncedLyrics = MutableStateFlow(true)
+                            override fun setLastPlayerScreen(value: LastPlayerScreen) { lastScreen.value = value }
+                        }
+                        override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
+                        @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = null
+                        @Composable override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) {
+                            LaunchedEffect(videoId) { onRenderedChanged(true) }
+                            Box(modifier)
+                        }
+                    }
+                    PlayerPlatform.install(host)
+                    DesktopWindowMode.exit()
+                    val mounted = mutableStateOf(true)
+                    val song = Song("video-a", "Classic Full Bleed Video", "Test Artist", null, isVideo = true)
+                    val playhead = PlaybackPosition().apply { report(28_000) }
+                    try {
+                        setContent {
+                            if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
+                                DesktopPlayerSheet(true, onDismiss = {}, dragToDismiss = false) { windowWidth, windowHeight ->
+                                    NowPlayingScreen(song = song, isPlaying = false, isLoading = false,
+                                        position = playhead, durationMs = 400_000,
+                                        audioVersionSwitching = false, qualityUpgraded = false,
+                                        queue = listOf(song), queueIndex = 0, hasPrevious = true, hasNext = true,
+                                        repeatMode = 0, shuffleEnabled = false, autoplayEnabled = false,
+                                        signedIn = true, accountName = null, likeStatus = LikeStatus.INDIFFERENT,
+                                        onToggleLike = {}, onPlayPause = {}, onNext = {}, onPrevious = {},
+                                        onBlockedControl = {}, onSeek = {}, onSeekFraction = {}, onToggleShuffle = {},
+                                        onCycleRepeat = {}, onToggleAutoplay = {}, onJumpTo = {}, onRemoveFromQueue = {},
+                                        onMoveInQueue = { _, _ -> }, onClearQueue = {}, onOpenMenu = {}, onOpenAlbum = {},
+                                        onOpenArtist = { _, _ -> }, onOpenPlaybackSource = {}, onListenTogether = {},
+                                        lyrics = listOf(LyricLine(0, "First lyric"), LyricLine(20_000, "Current lyric")),
+                                        lyricsSource = LyricsSource.KUGOU, lyricsProviderStates = emptyMap(),
+                                        onSelectLyricsProvider = {}, lyricsUnavailable = false, lyricsOffsetOpen = false,
+                                        onDismissLyricsOffset = {}, windowWidth = windowWidth, windowHeight = windowHeight)
+                                }
+                            }
+                        }
+                        mainClock.advanceTimeBy(2500)
+                        waitForIdle()
+                        onNodeWithTag("desktop-video-sidebar").assertDoesNotExist()
+                        onNodeWithTag("centered-video-quality").assertIsDisplayed()
+                        onNodeWithTag("centered-apple-top-right-pill").assertIsDisplayed()
+                        onNodeWithTag("centered-apple-bottom-right-pill").assertIsDisplayed()
+
+                        onNodeWithContentDescription("Lyrics").performClick()
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        onNodeWithTag("centered-video-lyrics-pane").assertIsDisplayed()
+
+                        onNodeWithContentDescription("Up next").performClick()
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        onNodeWithTag("centered-video-queue-pane").assertIsDisplayed()
+                    } finally {
+                        runOnIdle { mounted.value = false; DesktopWindowMode.exit() }
+                        waitForIdle()
+                        PlayerPlatform.install(DesktopPlayerHost)
+                    }
+                }
+            }
+        }
+
+    private fun verifyFullBleed(layout: PlayerLayout, expectFullBleed: Boolean) =
+        kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
+            val width = 1600
+            val height = 900
+            val uiTest = createDesktopComposeUiTest(width = width, height = height)
+            uiTest.runTest {
+                with(uiTest) {
+                    mainClock.autoAdvance = false
+                    val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
+                    val host = object : PlayerHost by DesktopPlayerHost {
+                        override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
+                            override val lastPlayerScreen = lastScreen
+                            override val playerLayout = MutableStateFlow(layout)
+                            override val fullBleedArtwork = MutableStateFlow(true)
+                            override val reduceAnimation = MutableStateFlow(false)
+                            override val reduceDynamicBlur = MutableStateFlow(true)
+                            override val animatedCanvas = MutableStateFlow(false)
+                            override val hideSongStatus = MutableStateFlow(false)
+                            override val hideVolumeBar = MutableStateFlow(false)
+                            override val syncedLyrics = MutableStateFlow(true)
+                            override fun setLastPlayerScreen(value: LastPlayerScreen) { lastScreen.value = value }
+                        }
+                        override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
+                        @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = song?.thumbnailUrl
+                    }
+                    PlayerPlatform.install(host)
+                    DesktopWindowMode.exit()
+                    val mounted = mutableStateOf(true)
+                    val previewArtwork = DesktopPipUiTest.fixtureArtwork()
+                    val song = Song("fullbleed-a", "Full Bleed Track", "Test Artist", previewArtwork.toURI().toString())
+                    val playhead = PlaybackPosition().apply { report(28_000) }
+                    try {
+                        setContent {
+                            if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
+                                DesktopPlayerSheet(true, onDismiss = {}, dragToDismiss = false) { windowWidth, windowHeight ->
+                                    NowPlayingScreen(song = song, isPlaying = false, isLoading = false,
+                                        position = playhead, durationMs = 400_000,
+                                        audioVersionSwitching = false, qualityUpgraded = false,
+                                        queue = listOf(song), queueIndex = 0, hasPrevious = true, hasNext = true,
+                                        repeatMode = 0, shuffleEnabled = false, autoplayEnabled = false,
+                                        signedIn = true, accountName = null, likeStatus = LikeStatus.INDIFFERENT,
+                                        onToggleLike = {}, onPlayPause = {}, onNext = {}, onPrevious = {},
+                                        onBlockedControl = {}, onSeek = {}, onSeekFraction = {}, onToggleShuffle = {},
+                                        onCycleRepeat = {}, onToggleAutoplay = {}, onJumpTo = {}, onRemoveFromQueue = {},
+                                        onMoveInQueue = { _, _ -> }, onClearQueue = {}, onOpenMenu = {}, onOpenAlbum = {},
+                                        onOpenArtist = { _, _ -> }, onOpenPlaybackSource = {}, onListenTogether = {},
+                                        lyrics = listOf(LyricLine(0, "First lyric"), LyricLine(20_000, "Current lyric")),
+                                        lyricsSource = LyricsSource.KUGOU, lyricsProviderStates = emptyMap(),
+                                        onSelectLyricsProvider = {}, lyricsUnavailable = false, lyricsOffsetOpen = false,
+                                        onDismissLyricsOffset = {}, windowWidth = windowWidth, windowHeight = windowHeight)
+                                }
+                            }
+                        }
+                        mainClock.advanceTimeBy(2500)
+                        waitForIdle()
+                        if (!expectFullBleed) {
+                            onNodeWithTag("landscape-fullbleed-artwork").assertDoesNotExist()
+                            return@runTest
+                        }
+                        val bleed = onNodeWithTag("landscape-fullbleed-artwork").getUnclippedBoundsInRoot()
+                        val expectedWidth = classicFullBleedWidth(
+                            androidx.compose.ui.unit.Dp(width.toFloat()),
+                            androidx.compose.ui.unit.Dp(height.toFloat()),
+                        )
+                        assertEquals(0f, bleed.left.value, 1f)
+                        assertEquals(0f, bleed.top.value, 1f)
+                        assertEquals(height.toFloat(), bleed.bottom.value, 1f)
+                        assertEquals(expectedWidth.value, bleed.right.value, 1f)
+                        onNodeWithTag("landscape-artwork").assertDoesNotExist()
+                        onNodeWithTag("landscape-output-controls").assertDoesNotExist()
+
+                        val topRightPill = onNodeWithTag("centered-apple-top-right-pill").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(topRightPill.right.value > width - 100f && topRightPill.top.value < 100f)
+                        val bottomRightPill = onNodeWithTag("centered-apple-bottom-right-pill").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(bottomRightPill.right.value > width - 100f && bottomRightPill.bottom.value > height - 100f)
+                        onNodeWithContentDescription("Shuffle off").assertIsDisplayed()
+                        onNodeWithContentDescription("Repeat off").assertIsDisplayed()
+                        val mainControls = onNodeWithTag("landscape-main-controls").getUnclippedBoundsInRoot()
+                        assertTrue(mainControls.left.value > width / 2f,
+                            "Main controls should start centered in the right pane: $mainControls")
+                        assertTrue((mainControls.right - mainControls.left).value <= 465f,
+                            "Main controls should stay compact instead of stretching across the wide pane: $mainControls")
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertDoesNotExist()
+
+                        onNodeWithContentDescription("Lyrics").performClick()
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        assertEquals(bleed, onNodeWithTag("landscape-fullbleed-artwork").getUnclippedBoundsInRoot())
+                        val lyricsBody = onNodeWithTag("landscape-lyrics-body").getUnclippedBoundsInRoot()
+                        assertTrue(lyricsBody.right.value > 1400f, "Wide lyrics should extend beyond old 1100dp cap: $lyricsBody")
+                        assertTrue((lyricsBody.right - lyricsBody.left).value > 600f, "Wide lyrics should fill the right pane: $lyricsBody")
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertIsDisplayed()
+                        val dockedLyricsControls = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        val dockedLyricsHeader = onNodeWithTag("landscape-track-header").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(dockedLyricsControls.left.value < 100f && dockedLyricsControls.bottom.value > height - 100f,
+                            "Controls should dock to bottom-left in Lyrics: $dockedLyricsControls")
+                        assertTrue(dockedLyricsHeader.left.value < 100f,
+                            "Track header should dock to bottom-left in Lyrics: $dockedLyricsHeader")
+                        assertTrue((dockedLyricsControls.right - dockedLyricsControls.left).value <= 415f,
+                            "Docked controls should stay compact: $dockedLyricsControls")
+                        onNodeWithContentDescription("Shuffle off").assertIsDisplayed()
+                        onNodeWithContentDescription("Repeat off").assertIsDisplayed()
+                        onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 250f)) }
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        val restoredFromLyrics = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(restoredFromLyrics.left.value > width / 2f,
+                            "Controls should return to right pane after closing Lyrics: $restoredFromLyrics")
+
+                        onNodeWithContentDescription("Up next").performClick()
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        assertEquals(bleed, onNodeWithTag("landscape-fullbleed-artwork").getUnclippedBoundsInRoot())
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertIsDisplayed()
+                        val dockedQueueControls = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        val dockedQueueHeader = onNodeWithTag("landscape-track-header").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(dockedQueueControls.left.value < 100f && dockedQueueControls.bottom.value > height - 100f,
+                            "Controls should dock to bottom-left in Queue: $dockedQueueControls")
+                        assertTrue(dockedQueueHeader.left.value < 100f,
+                            "Track header should dock to bottom-left in Queue: $dockedQueueHeader")
+                        onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 250f)) }
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        val restoredFromQueue = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(restoredFromQueue.left.value > width / 2f,
+                            "Controls should return to right pane after closing Queue: $restoredFromQueue")
+                    } finally {
+                        runOnIdle { mounted.value = false; DesktopWindowMode.exit() }
+                        waitForIdle()
+                        PlayerPlatform.install(DesktopPlayerHost)
+                        previewArtwork.delete()
+                    }
+                }
+            }
+        }
+
     private fun verify(width: Int, height: Int, density: Float = 1f, reduceBlur: Boolean = true,
         verifyTrackChange: Boolean = false, verifyScroll: Boolean = true, verifyOutputMenu: Boolean = false,
         verifyBestPart: Boolean = false) = kotlinx.coroutines.test.runTest(timeout = 3.minutes) {

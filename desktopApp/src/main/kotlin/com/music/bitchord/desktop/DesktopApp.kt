@@ -5668,7 +5668,8 @@ internal fun BitChordDesktopApp(
                     val activeOverlayBackdrop = if (capturePlayerBackdrop) playerBackdrop else LocalDesktopBackdrop.current
                     val isCenteredVideo = videoBetaEnabled &&
                         selectedSong?.isVideo == true &&
-                        selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CENTERED
+                        (selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CENTERED ||
+                            (selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CLASSIC && fullBleedArtwork))
                     DesktopPlayerSheet(
                         modifier = if (capturePlayerBackdrop) {
                             Modifier.hazeSource(playerHaze).layerBackdrop(playerBackdrop)
@@ -5851,7 +5852,7 @@ internal fun BitChordDesktopApp(
                             val columnEdge = if (
                                 videoBetaEnabled &&
                                 current.isVideo &&
-                                selectedPlayerLayout != com.music.bitchord.data.settings.PlayerLayout.CENTERED &&
+                                !isCenteredVideo &&
                                 windowWidth >= 560.dp &&
                                 windowHeight >= 420.dp
                             ) {
