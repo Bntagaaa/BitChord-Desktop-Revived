@@ -6,6 +6,10 @@ import com.music.bitchord.ui.components.ExplicitBadge
 
 import com.music.bitchord.sharedui.resources.*
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -117,6 +121,7 @@ fun classicFullBleedWidth(windowWidth: Dp, windowHeight: Dp): Dp =
 
 internal val CLASSIC_FULL_BLEED_MAX_RIGHT_WIDTH = 960.dp
 internal val CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH = 460.dp
+internal val CLASSIC_FULL_BLEED_DOCKED_MAX_WIDTH = 410.dp
 
 internal fun horizontalFullBleedFadeBrush(
     width: Float,
@@ -157,12 +162,19 @@ internal fun LandscapePlayerShell(
     modifier: Modifier = Modifier,
     showDragHandle: Boolean = true,
     fullBleedArtwork: (@Composable (Modifier) -> Unit)? = null,
+    fullBleedBottomScrim: Boolean = false,
     content: @Composable (compact: Boolean, gutter: Dp, reduceMotion: Boolean, containerModifier: Modifier) -> Unit,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         background(Modifier.fillMaxSize())
 
         if (fullBleedArtwork != null) {
+            val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+            val scrimAlpha by animateFloatAsState(
+                targetValue = if (fullBleedBottomScrim) 1f else 0f,
+                animationSpec = if (reduceMotion) snap() else tween(380, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                label = "landscapeFullBleedBottomScrim",
+            )
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val bleedWidth = classicFullBleedWidth(maxWidth, maxHeight)
                 Box(
@@ -173,6 +185,36 @@ internal fun LandscapePlayerShell(
                         .testTag("landscape-fullbleed-artwork"),
                 ) {
                     fullBleedArtwork(Modifier.fillMaxSize())
+                    if (scrimAlpha > 0.005f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.54f)
+                                .testTag("landscape-fullbleed-bottom-scrim")
+                                .graphicsLayer {
+                                    alpha = scrimAlpha
+                                    compositingStrategy = CompositingStrategy.Offscreen
+                                }
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.24f to Color.Black.copy(alpha = 0.16f),
+                                        0.55f to Color.Black.copy(alpha = 0.52f),
+                                        1f to Color.Black.copy(alpha = 0.82f),
+                                    ),
+                                )
+                                .drawWithContent {
+                                    drawContent()
+                                    if (size.width > 0f) {
+                                        drawRect(
+                                            brush = horizontalFullBleedFadeBrush(size.width),
+                                            blendMode = BlendMode.DstIn,
+                                        )
+                                    }
+                                },
+                        )
+                    }
                 }
             }
         }
@@ -268,6 +310,7 @@ internal fun LandscapePlayerLayout(
                     background = background,
                     showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
                     fullBleedArtwork = artwork,
+                    fullBleedBottomScrim = pane != PlayerPane.Main,
                     modifier = Modifier.fillMaxSize().then(captureModifier),
                 ) { shellCompact, gutter, reduceMotion, _ ->
                     LandscapePlayerColumns(
@@ -287,9 +330,11 @@ internal fun LandscapePlayerLayout(
                         showBottomActions = false,
                         fullBleedWideRightPane = true,
                         fullBleedArtworkWidth = bleedWidth,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = topClearance, bottom = bottomClearance),
+                        dockControlsWhenPaneOpen = true,
+                        rightPaneTopInset = topClearance,
+                        rightPaneBottomInset = bottomClearance,
+                        dockBottomInset = if (shellCompact) 16.dp else 24.dp,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 

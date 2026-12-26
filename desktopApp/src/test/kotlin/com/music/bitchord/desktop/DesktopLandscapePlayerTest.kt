@@ -130,8 +130,11 @@ class DesktopLandscapePlayerTest {
                         onNodeWithContentDescription("Shuffle off").assertIsDisplayed()
                         onNodeWithContentDescription("Repeat off").assertIsDisplayed()
                         val mainControls = onNodeWithTag("landscape-main-controls").getUnclippedBoundsInRoot()
+                        assertTrue(mainControls.left.value > width / 2f,
+                            "Main controls should start centered in the right pane: $mainControls")
                         assertTrue((mainControls.right - mainControls.left).value <= 465f,
                             "Main controls should stay compact instead of stretching across the wide pane: $mainControls")
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertDoesNotExist()
 
                         onNodeWithContentDescription("Lyrics").performClick()
                         mainClock.advanceTimeBy(600)
@@ -140,19 +143,41 @@ class DesktopLandscapePlayerTest {
                         val lyricsBody = onNodeWithTag("landscape-lyrics-body").getUnclippedBoundsInRoot()
                         assertTrue(lyricsBody.right.value > 1400f, "Wide lyrics should extend beyond old 1100dp cap: $lyricsBody")
                         assertTrue((lyricsBody.right - lyricsBody.left).value > 600f, "Wide lyrics should fill the right pane: $lyricsBody")
-                        onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 300f)) }
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertIsDisplayed()
+                        val dockedLyricsControls = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        val dockedLyricsHeader = onNodeWithTag("landscape-track-header").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(dockedLyricsControls.left.value < 100f && dockedLyricsControls.bottom.value > height - 100f,
+                            "Controls should dock to bottom-left in Lyrics: $dockedLyricsControls")
+                        assertTrue(dockedLyricsHeader.left.value < 100f,
+                            "Track header should dock to bottom-left in Lyrics: $dockedLyricsHeader")
+                        assertTrue((dockedLyricsControls.right - dockedLyricsControls.left).value <= 415f,
+                            "Docked controls should stay compact: $dockedLyricsControls")
+                        onNodeWithContentDescription("Shuffle off").assertIsDisplayed()
+                        onNodeWithContentDescription("Repeat off").assertIsDisplayed()
+                        onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 250f)) }
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
-                        onNodeWithTag("landscape-main-controls").assertIsDisplayed()
+                        val restoredFromLyrics = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(restoredFromLyrics.left.value > width / 2f,
+                            "Controls should return to right pane after closing Lyrics: $restoredFromLyrics")
 
                         onNodeWithContentDescription("Up next").performClick()
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
                         assertEquals(bleed, onNodeWithTag("landscape-fullbleed-artwork").getUnclippedBoundsInRoot())
-                        onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 300f)) }
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertIsDisplayed()
+                        val dockedQueueControls = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        val dockedQueueHeader = onNodeWithTag("landscape-track-header").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(dockedQueueControls.left.value < 100f && dockedQueueControls.bottom.value > height - 100f,
+                            "Controls should dock to bottom-left in Queue: $dockedQueueControls")
+                        assertTrue(dockedQueueHeader.left.value < 100f,
+                            "Track header should dock to bottom-left in Queue: $dockedQueueHeader")
+                        onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 250f)) }
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
-                        onNodeWithTag("landscape-main-controls").assertIsDisplayed()
+                        val restoredFromQueue = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(restoredFromQueue.left.value > width / 2f,
+                            "Controls should return to right pane after closing Queue: $restoredFromQueue")
                     } finally {
                         runOnIdle { mounted.value = false; DesktopWindowMode.exit() }
                         waitForIdle()

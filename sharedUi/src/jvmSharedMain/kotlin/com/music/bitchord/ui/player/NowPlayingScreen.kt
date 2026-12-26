@@ -2322,17 +2322,33 @@ fun NowPlayingScreen(
                 }
 
                 when (selectedPlayerLayout) {
-                    PlayerLayout.CLASSIC -> LandscapePlayerLayout(
+                    PlayerLayout.CLASSIC -> {
+                        val classicFullBleedDocked = classicFullBleedGlass && activePane != PlayerPane.Main
+                        LandscapePlayerLayout(
                         trackKey = song.videoId,
                         pane = activePane,
                         background = landscapeBackground,
                         artwork = landscapeArtworkSlot,
                         actions = playerActions,
-                        header = landscapeTrackHeader,
+                        header = { compact, active ->
+                            LandscapeTrackHeader(
+                                compact = compact || classicFullBleedDocked,
+                                song = song,
+                                caption = if (hideSongStatus || classicFullBleedDocked) null else playbackOriginText(song, playedBy),
+                                onOpenCaption = openPlaybackOrigin,
+                                onOpenAlbum = onOpenAlbum,
+                                onOpenArtist = onOpenArtist,
+                                active = active,
+                                reduceMotion = reducePlayerMotion,
+                                actions = {
+                                    LandscapeTrackActions(song, signedIn, likeStatus, showRevertCue, onToggleLike, onOpenMenu)
+                                },
+                            )
+                        },
                         mainPane = { compact ->
                             LandscapeMainPane(
-                                compact = compact,
-                                lyricStrip = landscapeLyricStrip,
+                                compact = compact || classicFullBleedDocked,
+                                lyricStrip = if (classicFullBleedDocked) null else landscapeLyricStrip,
                                 scrubber = landscapeScrubber,
                                 transport = {
                                     if (classicFullBleed) {
@@ -2349,7 +2365,7 @@ fun NowPlayingScreen(
                                             onNext = onNext,
                                             onToggleShuffle = onToggleShuffle,
                                             onCycleRepeat = onCycleRepeat,
-                                            compact = compact,
+                                            compact = compact || classicFullBleedDocked,
                                         )
                                     } else {
                                         TransportRow(
@@ -2366,7 +2382,11 @@ fun NowPlayingScreen(
                                     }
                                 },
                                 volume = if (classicFullBleedGlass) null else landscapeVolume,
-                                maxWidth = if (classicFullBleed) CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH else PLAYER_MAX_WIDTH,
+                                maxWidth = when {
+                                    classicFullBleedDocked -> CLASSIC_FULL_BLEED_DOCKED_MAX_WIDTH
+                                    classicFullBleed -> CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH
+                                    else -> PLAYER_MAX_WIDTH
+                                },
                             )
                         },
                         lyricsPane = landscapeLyricsPane,
@@ -2383,6 +2403,7 @@ fun NowPlayingScreen(
                         onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
                         onVolumeChangeFinished = onVolumeChangeFinished,
                     )
+                    }
 
                     PlayerLayout.CENTERED -> if (desktopVideoFullscreen != null && windowWidth >= 560.dp && windowHeight >= 420.dp) {
                         CenteredMusicVideoLayout(

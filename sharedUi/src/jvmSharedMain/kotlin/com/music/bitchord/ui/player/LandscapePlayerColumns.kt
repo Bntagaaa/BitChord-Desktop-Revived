@@ -6,11 +6,13 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -72,6 +74,10 @@ internal fun LandscapePlayerColumns(
     showBottomActions: Boolean = true,
     fullBleedWideRightPane: Boolean = false,
     fullBleedArtworkWidth: Dp = 0.dp,
+    dockControlsWhenPaneOpen: Boolean = false,
+    rightPaneTopInset: Dp = 0.dp,
+    rightPaneBottomInset: Dp = 0.dp,
+    dockBottomInset: Dp = 24.dp,
     trackKey: String? = null,
 ) {
     val chrome = remember { LandscapeLyricsChrome() }
@@ -80,15 +86,21 @@ internal fun LandscapePlayerColumns(
     SideEffect { chrome.headerHovered = headerHovered && pane == PlayerPane.Lyrics }
     var introductoryHeader by remember(pane, boundLyricsToArtwork, trackKey) { mutableStateOf(true) }
     LaunchedEffect(pane, boundLyricsToArtwork, trackKey) {
-        if (pane == PlayerPane.Lyrics && boundLyricsToArtwork) {
+        if (pane == PlayerPane.Lyrics && boundLyricsToArtwork && !dockControlsWhenPaneOpen) {
             delay(2000)
             introductoryHeader = false
         }
     }
-    val showHeader = pane != PlayerPane.Lyrics || !boundLyricsToArtwork ||
+    val isDocked = dockControlsWhenPaneOpen && pane != PlayerPane.Main
+    val dockFraction by animateFloatAsState(
+        targetValue = if (isDocked) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(440, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+        label = "landscapeControlsDock",
+    )
+    val showHeader = dockControlsWhenPaneOpen || pane != PlayerPane.Lyrics || !boundLyricsToArtwork ||
         introductoryHeader || chrome.bodyActive || headerHovered
     val headerReveal by animateFloatAsState(if (showHeader) 1f else 0f,
-        if (reduceMotion) snap() else tween(LANDSCAPE_CHROME_MOTION_MS), label = "landscapeHeaderReveal")
+        if (reduceMotion || dockControlsWhenPaneOpen) snap() else tween(LANDSCAPE_CHROME_MOTION_MS), label = "landscapeHeaderReveal")
     // This moves the one persistent header between its two real layouts. Song
     // changes only move the text inside it, never the controls or lyric list.
     val panelTransition = updateTransition(pane, label = "landscapeHeaderPosition")
@@ -97,8 +109,8 @@ internal fun LandscapePlayerColumns(
         else tween(360)
     }, label = "lyricsPosition") { if (it == PlayerPane.Lyrics) 1f else 0f }
     val mainAlpha by animateFloatAsState(
-        if (pane == PlayerPane.Main) 1f else 0f,
-        if (reduceMotion) snap() else tween(120, delayMillis = if (pane == PlayerPane.Main) 240 else 0),
+        if (dockControlsWhenPaneOpen || pane == PlayerPane.Main) 1f else 0f,
+        if (reduceMotion || dockControlsWhenPaneOpen) snap() else tween(120, delayMillis = if (pane == PlayerPane.Main) 240 else 0),
         label = "landscapeMainControls",
     )
     SubcomposeLayout(modifier.testTag("landscape-columns")) { constraints ->
@@ -159,10 +171,34 @@ internal fun LandscapePlayerColumns(
                 Box(Modifier.testTag("landscape-artwork")) { artwork(Modifier.fillMaxSize()) }
             }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
         } else null
-        val headerWidth = if (fullBleedWideRightPane && pane == PlayerPane.Main) mainWidthLimit else rightContentWidth
+        val rightTopPx = rightPaneTopInset.roundToPx()
+        val rightBottomPx = rightPaneBottomInset.roundToPx()
+        val dockBottomPx = dockBottomInset.roundToPx()
+        val dockStartInset = (if (compact) 16.dp else 28.dp).roundToPx()
+        val dockMaxWidth = (leftWidth - dockStartInset - inset).coerceAtLeast(minOf(leftWidth, 240.dp.roundToPx()))
+        val dockWidthLimit = minOf(dockMaxWidth, CLASSIC_FULL_BLEED_DOCKED_MAX_WIDTH.roundToPx())
+        val controlsWidth = if (dockControlsWhenPaneOpen) {
+            (mainWidthLimit + (dockWidthLimit - mainWidthLimit) * dockFraction).roundToInt().coerceAtLeast(0)
+        } else {
+            mainWidthLimit
+        }
+        val headerWidth = if (dockControlsWhenPaneOpen) {
+            controlsWidth
+        } else if (fullBleedWideRightPane && pane == PlayerPane.Main) {
+            mainWidthLimit
+        } else {
+            rightContentWidth
+        }
         val metadata = subcompose(LandscapeSlot.Header) {
+            val absorbClicks = if (isDocked) {
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {}
+            } else Modifier
             Box(Modifier.testTag("landscape-track-header").clipToBounds()
-                .hoverable(headerInteraction, enabled = boundLyricsToArtwork && pane == PlayerPane.Lyrics)) {
+                .then(absorbClicks)
+                .hoverable(headerInteraction, enabled = !dockControlsWhenPaneOpen && boundLyricsToArtwork && pane == PlayerPane.Lyrics)) {
                 Box(Modifier
                     .then(if (showHeader) Modifier else Modifier.clearAndSetSemantics {})
                     .layout { measurable, bounds ->
@@ -173,38 +209,60 @@ internal fun LandscapePlayerColumns(
                                 alpha = headerReveal
                             }
                         }
-                    }) { header(pane != PlayerPane.Queue) }
+                    }) { header(if (dockControlsWhenPaneOpen) true else pane != PlayerPane.Queue) }
             }
         }.single().measure(Constraints(
             minWidth = headerWidth,
             maxWidth = headerWidth,
             maxHeight = height,
         ))
-        val headerGap = (if (compact) 4.dp else 12.dp).roundToPx()
+        val headerGap = if (dockControlsWhenPaneOpen) {
+            (if (compact || isDocked) 6.dp else 12.dp).roundToPx()
+        } else {
+            (if (compact) 4.dp else 12.dp).roundToPx()
+        }
         val main = subcompose(LandscapeSlot.Main) {
+            val absorbClicks = if (isDocked) {
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {}
+            } else Modifier
             Box(Modifier
                 .testTag("landscape-main-controls")
-                .then(if (pane == PlayerPane.Main) Modifier else Modifier.clearAndSetSemantics {})
+                .then(absorbClicks)
+                .then(if (pane == PlayerPane.Main || dockControlsWhenPaneOpen) Modifier else Modifier.clearAndSetSemantics {})
                 .graphicsLayer { alpha = mainAlpha }) { mainPane() }
         }.single().measure(Constraints(
-            maxWidth = mainWidthLimit,
+            maxWidth = controlsWidth,
             maxHeight = (mainMaxBottom - metadata.height - headerGap).coerceAtLeast(0),
         ))
         val mainStackHeight = metadata.height + headerGap + main.height
-        val mainHeaderTop = ((height - mainStackHeight) / 2).coerceIn(0,
-            (mainMaxBottom - mainStackHeight).coerceAtLeast(0))
+        val mainHeaderTop = if (dockControlsWhenPaneOpen) {
+            val rightStageHeight = (height - rightTopPx - rightBottomPx).coerceAtLeast(0)
+            rightTopPx + ((rightStageHeight - mainStackHeight) / 2).coerceAtLeast(0)
+        } else {
+            ((height - mainStackHeight) / 2).coerceIn(0,
+                (mainMaxBottom - mainStackHeight).coerceAtLeast(0))
+        }
+        val dockHeaderTop = (height - dockBottomPx - mainStackHeight).coerceAtLeast(rightTopPx)
         val mainX = if (fullBleedWideRightPane) {
             leftWidth + rightStartInset + (rightContentWidth - mainWidthLimit) / 2
         } else {
             leftWidth + (rightWidth - main.width) / 2
         }
+        val currentControlsLeft = (mainX + (dockStartInset - mainX) * dockFraction).roundToInt()
+        val currentHeaderTop = (mainHeaderTop + (dockHeaderTop - mainHeaderTop) * dockFraction).roundToInt()
         fun headerProgress(): Float =
             if (panelTransition.currentState == PlayerPane.Queue || pane == PlayerPane.Queue) {
                 if (pane == PlayerPane.Lyrics) 1f else 0f
             } else lyricsFraction
         fun headerTop(): Int =
-            (mainHeaderTop + (headerTopAtLyrics - mainHeaderTop) * headerProgress()).roundToInt()
-        fun headerLeft(): Int = if (fullBleedWideRightPane) {
+            if (dockControlsWhenPaneOpen) currentHeaderTop
+            else (mainHeaderTop + (headerTopAtLyrics - mainHeaderTop) * headerProgress()).roundToInt()
+        fun headerLeft(): Int = if (dockControlsWhenPaneOpen) {
+            currentControlsLeft
+        } else if (fullBleedWideRightPane) {
             (mainX + ((leftWidth + rightStartInset) - mainX) * headerProgress()).roundToInt()
         } else {
             leftWidth + rightStartInset
@@ -230,18 +288,31 @@ internal fun LandscapePlayerColumns(
             ) { shown ->
                 // The transition container always occupies the complete column. Each pane
                 // gets its own inset, so switching Queue never translates an exiting panel.
+                val paneTop = when {
+                    dockControlsWhenPaneOpen -> rightPaneTopInset
+                    shown == PlayerPane.Queue || (shown == PlayerPane.Lyrics && boundLyricsToArtwork) ->
+                        if (boundLyricsToArtwork) lyricsTopPx.toDp() else 0.dp
+                    else -> topInset
+                }
+                val paneBottom = when {
+                    dockControlsWhenPaneOpen -> rightPaneBottomInset
+                    shown != PlayerPane.Main -> lyricsBottomInset
+                    else -> 0.dp
+                }
                 Box(Modifier.fillMaxSize().padding(
                     start = rightStartInset.toDp(), end = rightEndInset.toDp(),
-                    top = if (shown == PlayerPane.Queue || (shown == PlayerPane.Lyrics && boundLyricsToArtwork)) {
-                        if (boundLyricsToArtwork) lyricsTopPx.toDp() else 0.dp
-                    } else topInset,
-                    bottom = if (shown != PlayerPane.Main) lyricsBottomInset else 0.dp,
+                    top = paneTop,
+                    bottom = paneBottom,
                 ).testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane").then(
                     if (shown == PlayerPane.Lyrics && boundLyricsToArtwork) Modifier.landscapeLyricEdges(
-                        top = { (headerTop() + metadata.height - lyricsTopPx).coerceAtLeast(0) * headerReveal },
-                        fadeBottom = false,
+                        top = {
+                            if (dockControlsWhenPaneOpen) 0f
+                            else (headerTop() + metadata.height - lyricsTopPx).coerceAtLeast(0) * headerReveal
+                        },
+                        fadeTop = true,
+                        fadeBottom = dockControlsWhenPaneOpen,
                     ) else Modifier.drawWithContent {
-                        val clipTop = if (shown == PlayerPane.Lyrics)
+                        val clipTop = if (!dockControlsWhenPaneOpen && shown == PlayerPane.Lyrics)
                             (headerTop() + metadata.height + headerGap - bodyTop).coerceAtLeast(0).toFloat()
                         else 0f
                         clipRect(top = clipTop.coerceAtMost(size.height)) { this@drawWithContent.drawContent() }
@@ -263,11 +334,17 @@ internal fun LandscapePlayerColumns(
                     else inset + (contentWidth - it.width) / 2
                 it.placeRelative(actionLeft, actionTop)
             }
-            if (mainAlpha > 0f) {
-                main.placeRelative(mainX, mainHeaderTop + metadata.height + headerGap)
+            if (dockControlsWhenPaneOpen) {
+                body.placeRelative(leftWidth, 0)
+                metadata.placeRelative(currentControlsLeft, currentHeaderTop)
+                main.placeRelative(currentControlsLeft, currentHeaderTop + metadata.height + headerGap)
+            } else {
+                if (mainAlpha > 0f) {
+                    main.placeRelative(mainX, mainHeaderTop + metadata.height + headerGap)
+                }
+                body.placeRelative(leftWidth, 0)
+                if (pane != PlayerPane.Queue) metadata.placeRelative(headerLeft(), headerTop())
             }
-            body.placeRelative(leftWidth, 0)
-            if (pane != PlayerPane.Queue) metadata.placeRelative(headerLeft(), headerTop())
         }
     }
 }
