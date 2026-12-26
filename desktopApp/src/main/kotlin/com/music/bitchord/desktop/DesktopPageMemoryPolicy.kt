@@ -48,6 +48,19 @@ internal object DesktopPageMemoryPolicy {
     fun trimNativeHeapOnly(rssBytes: Long = 0L) {
         DesktopPoTokenWebView.trimIfIdle(IDLE_POTOKEN_TRIM_MS)
         DesktopTrackAnalyzer.trimIdleSessions(IDLE_ONNX_TRIM_MS)
+        DesktopModuleSource.trimIdle()
+        trimNativeMemory(trimWorkingSet = shouldTrimWindowsWorkingSet(windowHidden = false))
+    }
+
+    /**
+     * Releases idle PoToken, ONNX, and GraalJS runtimes periodically even below
+     * [TRIM_THRESHOLD_BYTES], without evicting artwork caches or trimming the visible
+     * Windows Working Set.
+     */
+    fun trimIdleRuntimes() {
+        DesktopPoTokenWebView.trimIfIdle(IDLE_POTOKEN_TRIM_MS)
+        DesktopTrackAnalyzer.trimIdleSessions(IDLE_ONNX_TRIM_MS)
+        DesktopModuleSource.trimIdle()
         trimNativeMemory(trimWorkingSet = shouldTrimWindowsWorkingSet(windowHidden = false))
     }
 

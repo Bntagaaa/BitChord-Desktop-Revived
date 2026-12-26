@@ -825,6 +825,7 @@ internal fun BitChordDesktopApp(
         val recordsFlow = localLibrary.await() ?: return@LaunchedEffect
         // Warm persistent offline cover art for already-downloaded songs & playlists.
         scope.launch(Dispatchers.IO) {
+            delay(2_500L)
             val urls = buildList {
                 for (record in recordsFlow.value) {
                     add(record.thumbnailUrl)
@@ -846,7 +847,6 @@ internal fun BitChordDesktopApp(
         return true
     }
 
-    var statsRevision by remember { mutableStateOf(0L) }
     var replayPeriod by remember { mutableStateOf(DesktopReplayPeriod.ALL_TIME) }
     var replaySummary by remember { mutableStateOf(DesktopReplaySummary()) }
     var statsCountedSongs by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -942,6 +942,9 @@ internal fun BitChordDesktopApp(
         if (spotifyLoadedCookie != requestedCookie) spotifyPlaylists = emptyList()
         spotifyLoading = true
         spotifyError = null
+        if (destination != DesktopDestination.SPOTIFY && spotifyReloads == 0) {
+            delay(3_000L)
+        }
         runCatching { SpotifyLibrary.playlists() }.fold(
             onSuccess = { loaded ->
                 if (spotifyCanvasCookie == requestedCookie) {
@@ -993,7 +996,12 @@ internal fun BitChordDesktopApp(
     var signInBusy by remember { mutableStateOf<String?>(null) }
     var signInError by remember { mutableStateOf<String?>(null) }
     var browserSignInJob by remember { mutableStateOf<Job?>(null) }
-    val interactiveSignInBrowser = remember { DesktopBrowserSignIn.preferred() }
+    var interactiveSignInBrowser by remember { mutableStateOf<DesktopBrowserSignIn.Browser?>(null) }
+    LaunchedEffect(overlays.signIn, showFirstLaunchWelcome) {
+        if ((overlays.signIn || showFirstLaunchWelcome) && interactiveSignInBrowser == null) {
+            interactiveSignInBrowser = withContext(Dispatchers.IO) { DesktopBrowserSignIn.preferred() }
+        }
+    }
     val activeAccount = accounts.firstOrNull { it.accountId == activeAccountId } ?: accounts.firstOrNull()
     // The account's own library, fetched once a session is in force.
     var libraryState by remember { mutableStateOf<UiState<LibraryPage>>(UiState.Loading) }
@@ -1100,12 +1108,17 @@ internal fun BitChordDesktopApp(
         restoreAccount.start()
     }
     var audioQuality by remember { mutableStateOf(persistence.audioQuality()) }
-    var sourceConfigs by remember { mutableStateOf(persistence.sourceConfigs()) }
+    var sourceConfigs by remember {
+        mutableStateOf(listOf(DesktopSourceConfig("youtube", DesktopSourceKind.YOUTUBE)))
+    }
     LaunchedEffect(Unit) {
         startup.awaitInteractive()
         playbackService.awaitRestored()
         restoreAccount.await()
-        if (sourceConfigs.any { it.enabled && it.kind == DesktopSourceKind.YOUTUBE }) {
+        val loadedSources = withContext(Dispatchers.IO) { persistence.sourceConfigs() }
+        sourceConfigs = loadedSources
+        if (loadedSources.any { it.enabled && it.kind == DesktopSourceKind.YOUTUBE }) {
+            delay(1_500L)
             withContext(Dispatchers.IO) {
                 runCatching { DesktopYouTubePlayback.configure() }
                     .onFailure { DesktopTrackLog.log("YouTube playback preparation failed: ${it.javaClass.simpleName}") }
@@ -1119,8 +1132,8 @@ internal fun BitChordDesktopApp(
     val sleepTimerMinutes by DesktopSleepTimer.minutes.collectAsState()
     val sleepAfterTrack by DesktopSleepTimer.afterTrack.collectAsState()
     var sleepTimerTick by remember { mutableStateOf(0L) }
-    LaunchedEffect(sleepTimerMinutes) {
-        while (sleepTimerMinutes != null && currentCoroutineContext().isActive) {
+    LaunchedEffect(sleepTimerMinutes, overlays.settingsPage) {
+        while (sleepTimerMinutes != null && overlays.settingsPage != null && currentCoroutineContext().isActive) {
             delay(1_000L)
             sleepTimerTick++
         }
@@ -1129,6 +1142,7 @@ internal fun BitChordDesktopApp(
         DesktopSleepTimer.remainingMs()
     }
     LaunchedEffect(Unit) {
+        startup.awaitInteractive()
         DesktopPowerSaving.pollLoop()
     }
     var openedCollection by remember { mutableStateOf<DesktopCollection?>(null) }
@@ -2918,17 +2932,25 @@ internal fun BitChordDesktopApp(
                     countedAsPlay = true
                     statsCountedSongs = statsCountedSongs + songId
                 }
-                statsRevision++
             }
             previousPosition = position
         }
     }
     LaunchedEffect(Unit) {
-        DesktopDriveBackup.init()
+        startup.awaitInteractive()
+        delay(4_000L)
+        withContext(Dispatchers.IO) { DesktopDriveBackup.init() }
     }
-    val listeningStatsRevision by DesktopListeningStats.revision.collectAsState()
-    LaunchedEffect(statsRevision, listeningStatsRevision, replayPeriod, activeAccountId) {
+    LaunchedEffect(replayPeriod, activeAccountId) {
+        startup.awaitInteractive()
+        delay(1_500L)
         replaySummary = withContext(Dispatchers.IO) { DesktopListeningStats.summary(replayPeriod) }
+    }
+    LaunchedEffect(overlays.replay, destination, replayPeriod, activeAccountId) {
+        if (!overlays.replay && destination != DesktopDestination.LIBRARY) return@LaunchedEffect
+        DesktopListeningStats.revision.collect {
+            replaySummary = withContext(Dispatchers.IO) { DesktopListeningStats.summary(replayPeriod) }
+        }
     }
     DisposableEffect(playbackEngine) {
         // Drop screen callbacks eagerly. Global platform hosts must not hold this composition.
@@ -3570,14 +3592,17 @@ internal fun BitChordDesktopApp(
                 DesktopTopPicksCache(DesktopMediaCache.directory.resolve("top-picks-v1.json"))
             }
             val memory = withContext(Dispatchers.IO) { topPicksCache.readMemory(identity) }
+            val topPicksSummary = withContext(Dispatchers.IO) {
+                DesktopListeningStats.summary(DesktopReplayPeriod.ALL_TIME)
+            }
             val localTaste = TopPicks.LocalTaste(
-                artists = replaySummary.artists.mapNotNull { entry ->
+                artists = topPicksSummary.artists.mapNotNull { entry ->
                     val id = entry.browseId?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
                     ArtistRef(name = entry.title, browseId = id)
                 },
-                songs = replaySummary.songs.map { it.song }.ifEmpty { history },
-                genres = replaySummary.genres.map { it.title },
-                artistPlays = replaySummary.artists.mapNotNull { entry ->
+                songs = topPicksSummary.songs.map { it.song }.ifEmpty { history },
+                genres = topPicksSummary.genres.map { it.title },
+                artistPlays = topPicksSummary.artists.mapNotNull { entry ->
                     val id = entry.browseId?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
                     id to entry.plays
                 }.toMap(),
@@ -3781,6 +3806,7 @@ internal fun BitChordDesktopApp(
         if (localLibrary.await() == null) return@LaunchedEffect
         val beforeVerification = downloads
         if (beforeVerification.isNotEmpty()) {
+            delay(3_000L)
             val started = System.nanoTime()
             val onDisk = withContext(Dispatchers.IO) { DesktopDownloadManager.verified(beforeVerification) }
             val validIds = onDisk.mapTo(HashSet(), Song::videoId)
@@ -3949,16 +3975,24 @@ internal fun BitChordDesktopApp(
     // Home itself is discarded separately on every departure, regardless of RSS.
     LaunchedEffect(Unit) {
         var lastActiveTrimNanos = System.nanoTime()
+        var lastIdleRuntimeTrimNanos = System.nanoTime()
         while (isActive) {
             delay(5_000L)
+            val now = System.nanoTime()
             val rss = withContext(Dispatchers.IO) { DesktopPageMemoryPolicy.processResidentBytes() }
-            if (rss == null || rss < DesktopPageMemoryPolicy.TRIM_THRESHOLD_BYTES) continue
+            if (rss == null || rss < DesktopPageMemoryPolicy.TRIM_THRESHOLD_BYTES) {
+                if (now - lastIdleRuntimeTrimNanos >= 60L * 1_000_000_000L) {
+                    withContext(Dispatchers.IO) { DesktopPageMemoryPolicy.trimIdleRuntimes() }
+                    lastIdleRuntimeTrimNanos = now
+                }
+                continue
+            }
             val evict = DesktopPageMemoryPolicy.oldestEvictable(recentPageUsage, destination)
             if (evict == null) {
-                val now = System.nanoTime()
                 if (DesktopPageMemoryPolicy.shouldTrimActivePage(rss, now - lastActiveTrimNanos)) {
                     withContext(Dispatchers.IO) { DesktopPageMemoryPolicy.trimNativeHeapOnly(rss) }
-                    lastActiveTrimNanos = System.nanoTime()
+                    lastActiveTrimNanos = now
+                    lastIdleRuntimeTrimNanos = now
                     DesktopTrackLog.log("memory: trimmed native heap on the active page at ${rss / 1_048_576L} MiB RSS")
                 }
                 continue
@@ -4117,10 +4151,12 @@ internal fun BitChordDesktopApp(
     }
 
     /**
-     * Fetch the signed-in account's library as soon as its session is restored. The sidebar needs
-     * the Playlists shelf on Home and every other destination, not just after visiting Library.
-     * Account switches, playlist-picker refreshes and explicit retries still reload it.
+     * Startup loads only the Playlists shelf so the sidebar populates quickly without firing all
+     * 7 paginated library feeds + unbounded liked sync while Home is rendering. The full library
+     * loads immediately when Library or the playlist picker opens, or after an idle delay.
      */
+    var fullLibraryLoadedKey by remember { mutableStateOf<String?>(null) }
+    var fullLibrarySessionRevision by remember { mutableStateOf(-1) }
     LaunchedEffect(activeAccountId, activeProfileId, sessionRevision, destination.isLibrarySectionDestination(), overlays.playlistDialog) {
         startup.awaitInteractive()
         restoreAccount.await()
@@ -4129,25 +4165,54 @@ internal fun BitChordDesktopApp(
             libraryState = UiState.Success(LibraryPage(emptyList(), emptyList(), emptyList()))
             loadedAccountId = null
             loadedProfileId = null
+            fullLibraryLoadedKey = null
             return@LaunchedEffect
         }
+        val accountKey = "$activeAccountId/$activeProfileId"
         val accountChanged = loadedAccountId != activeAccountId || loadedProfileId != activeProfileId
-        if (!DesktopLibraryLoadPolicy.shouldFetch(
-                accountChanged = accountChanged,
-                hasLoadedLibrary = libraryState is UiState.Success,
-                playlistDialogOpen = overlays.playlistDialog,
-                libraryVisible = destination.isLibrarySectionDestination(),
-            )
-        ) {
-            return@LaunchedEffect
+        val fullLibraryLoaded = fullLibraryLoadedKey == accountKey && fullLibrarySessionRevision == sessionRevision
+        val libraryVisible = destination.isLibrarySectionDestination()
+        val needsShelf = DesktopLibraryLoadPolicy.shouldFetch(
+            accountChanged = accountChanged,
+            hasLoadedLibrary = libraryState is UiState.Success,
+            playlistDialogOpen = overlays.playlistDialog,
+            libraryVisible = libraryVisible,
+        )
+        val needsFullNow = DesktopLibraryLoadPolicy.shouldFetchFullLibrary(
+            accountChanged = accountChanged || !fullLibraryLoaded,
+            hasLoadedFullLibrary = fullLibraryLoaded,
+            playlistDialogOpen = overlays.playlistDialog,
+            libraryVisible = libraryVisible,
+        )
+        if (!needsShelf && !needsFullNow && fullLibraryLoaded) return@LaunchedEffect
+
+        if (!needsFullNow) {
+            if (needsShelf) {
+                DesktopSearchClient.playlistsShelf().onSuccess { items ->
+                    if (fullLibraryLoadedKey != accountKey || fullLibrarySessionRevision != sessionRevision) {
+                        val shelves = if (items.isNotEmpty()) listOf(HomeShelf(PLAYLISTS_SHELF, items)) else emptyList()
+                        libraryState = UiState.Success(LibraryPage(emptyList(), emptyList(), shelves))
+                        loadedAccountId = activeAccountId
+                        loadedProfileId = activeProfileId
+                        DesktopStartupDiagnostics.record(DesktopStartupDiagnostics.Milestone.LIBRARY_LOADED)
+                    } else {
+                        editPlaylistShelf { items }
+                    }
+                }
+            }
+            if (fullLibraryLoaded) return@LaunchedEffect
+            delay(15_000L)
+        } else if (accountChanged || (libraryVisible && !fullLibraryLoaded) || libraryState !is UiState.Success) {
+            libraryState = UiState.Loading
         }
-        libraryState = UiState.Loading
         DesktopSearchClient.library().fold(
             onSuccess = { page ->
                 // The continuation is a job to run, not page state — it is consumed below.
                 libraryState = UiState.Success(page.copy(likedContinuation = null))
                 loadedAccountId = activeAccountId
                 loadedProfileId = activeProfileId
+                fullLibraryLoadedKey = accountKey
+                fullLibrarySessionRevision = sessionRevision
                 DesktopStartupDiagnostics.record(DesktopStartupDiagnostics.Milestone.LIBRARY_LOADED)
                 DesktopTrackLog.log(
                     "library: ${page.likedSongs.size} liked, ${page.librarySongs.size} added, " +
@@ -4180,7 +4245,11 @@ internal fun BitChordDesktopApp(
                     }
                 }
             },
-            onFailure = { libraryState = UiState.Error(it.message ?: "Could not load your library") },
+            onFailure = {
+                if (libraryState !is UiState.Success) {
+                    libraryState = UiState.Error(it.message ?: "Could not load your library")
+                }
+            },
         )
         // A session refused mid-flight is dropped by the request itself, so the answer to "are we
         // signed in" is only settled once the call is over.
@@ -4938,6 +5007,54 @@ internal fun BitChordDesktopApp(
     }
 
     val reduceTrackMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
+    val queueAutoplaySwitch = remember<@Composable (Boolean, Boolean, Boolean) -> Unit> {
+        { checked, enabled, translucent ->
+            DesktopSettingsSwitch(
+                checked = checked,
+                onCheckedChange = ::setAutoplay,
+                enabled = enabled,
+                label = DesktopStrings["autoplay", "AutoPlay"],
+                trackOpacity = if (translucent) 0.78f else 1f,
+                thumbOpacity = if (translucent) 0.92f else 1f,
+            )
+        }
+    }
+    val effAutoplay = if (phoneRemote.active) (phoneRemote.autoplay ?: autoplay) else DesktopAutoplay.enabled(partyState, autoplay)
+    val effAutomix = if (phoneRemote.active) (phoneRemote.automix?.enabled ?: false) else automix
+    val effShuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle
+    val effRepeat = if (phoneRemote.active) {
+        when (phoneRemote.repeatMode.uppercase()) {
+            ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
+            ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
+            else -> DesktopRepeatMode.OFF
+        }
+    } else {
+        repeatMode
+    }
+    val queueControls = remember(effAutoplay, effAutomix, effShuffle, effRepeat, partyState.controlsLocked) {
+        DesktopQueueControls(
+            autoplayEnabled = effAutoplay,
+            onToggleAutoplay = { setAutoplay(!effAutoplay) },
+            automixEnabled = effAutomix,
+            onToggleAutomix = { setAutomix(!effAutomix) },
+            shuffleEnabled = effShuffle,
+            onToggleShuffle = { setShuffle(!effShuffle) },
+            repeatMode = when (effRepeat) {
+                DesktopRepeatMode.OFF -> RepeatModes.OFF
+                DesktopRepeatMode.ONE -> RepeatModes.ONE
+                DesktopRepeatMode.ALL -> RepeatModes.ALL
+            },
+            onCycleRepeat = {
+                val next = when (effRepeat) {
+                    DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
+                    DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
+                    DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
+                }
+                setRepeatMode(next)
+            },
+            controlsLocked = partyState.controlsLocked,
+        )
+    }
     MaterialTheme(
         colorScheme = desktopColorScheme(),
         typography = desktopTypography(DesktopFontSettings.mode),
@@ -4947,52 +5064,8 @@ internal fun BitChordDesktopApp(
             LocalNowPlaying provides selectedSong,
             LocalPlayingTrack provides playback.song.takeIf { playback.isPlaying },
             LocalReduceTrackMotion provides reduceTrackMotion,
-            LocalDesktopQueueAutoplaySwitch provides { checked, enabled, translucent ->
-                DesktopSettingsSwitch(
-                    checked = checked,
-                    onCheckedChange = ::setAutoplay,
-                    enabled = enabled,
-                    label = DesktopStrings["autoplay", "AutoPlay"],
-                    trackOpacity = if (translucent) 0.78f else 1f,
-                    thumbOpacity = if (translucent) 0.92f else 1f,
-                )
-            },
-            LocalDesktopQueueControls provides run {
-                val effAutoplay = if (phoneRemote.active) (phoneRemote.autoplay ?: autoplay) else DesktopAutoplay.enabled(partyState, autoplay)
-                val effAutomix = if (phoneRemote.active) (phoneRemote.automix?.enabled ?: false) else automix
-                val effShuffle = if (phoneRemote.active) phoneRemote.shuffle else shuffle
-                val effRepeat = if (phoneRemote.active) {
-                    when (phoneRemote.repeatMode.uppercase()) {
-                        ConnectProtocol.REPEAT_ONE -> DesktopRepeatMode.ONE
-                        ConnectProtocol.REPEAT_ALL -> DesktopRepeatMode.ALL
-                        else -> DesktopRepeatMode.OFF
-                    }
-                } else {
-                    repeatMode
-                }
-                DesktopQueueControls(
-                    autoplayEnabled = effAutoplay,
-                    onToggleAutoplay = { setAutoplay(!effAutoplay) },
-                    automixEnabled = effAutomix,
-                    onToggleAutomix = { setAutomix(!effAutomix) },
-                    shuffleEnabled = effShuffle,
-                    onToggleShuffle = { setShuffle(!effShuffle) },
-                    repeatMode = when (effRepeat) {
-                        DesktopRepeatMode.OFF -> RepeatModes.OFF
-                        DesktopRepeatMode.ONE -> RepeatModes.ONE
-                        DesktopRepeatMode.ALL -> RepeatModes.ALL
-                    },
-                    onCycleRepeat = {
-                        val next = when (effRepeat) {
-                            DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
-                            DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
-                            DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
-                        }
-                        setRepeatMode(next)
-                    },
-                    controlsLocked = partyState.controlsLocked,
-                )
-            },
+            LocalDesktopQueueAutoplaySwitch provides queueAutoplaySwitch,
+            LocalDesktopQueueControls provides queueControls,
             LocalDesktopModalPortal provides remember { DesktopModalPortalState() },
             LocalDesktopCompactHeadings provides true,
             LocalShelfCollectionPlayback provides ::playShelfCollection,
@@ -5664,14 +5737,25 @@ internal fun BitChordDesktopApp(
                         overlays.playlistDialog ||
                         playlistTarget != null
                     )
-                    val activeOverlayHaze = if (capturePlayerBackdrop) playerHaze else LocalDesktopHaze.current
-                    val activeOverlayBackdrop = if (capturePlayerBackdrop) playerBackdrop else LocalDesktopBackdrop.current
+                    val playerLiquidGlass by DesktopAppearanceSettings.liquidGlass.collectAsState()
+                    val capturePlayerUseBackdrop = capturePlayerBackdrop && playerLiquidGlass && isRuntimeShaderSupported()
+                    val activeOverlayHaze = if (capturePlayerBackdrop) {
+                        playerHaze.takeIf { !capturePlayerUseBackdrop }
+                    } else {
+                        LocalDesktopHaze.current
+                    }
+                    val activeOverlayBackdrop = if (capturePlayerBackdrop) {
+                        playerBackdrop.takeIf { capturePlayerUseBackdrop }
+                    } else {
+                        LocalDesktopBackdrop.current
+                    }
                     val isCenteredVideo = videoBetaEnabled &&
                         selectedSong?.isVideo == true &&
                         selectedPlayerLayout == com.music.bitchord.data.settings.PlayerLayout.CENTERED
                     DesktopPlayerSheet(
                         modifier = if (capturePlayerBackdrop) {
-                            Modifier.hazeSource(playerHaze).layerBackdrop(playerBackdrop)
+                            if (capturePlayerUseBackdrop) Modifier.layerBackdrop(playerBackdrop)
+                            else Modifier.hazeSource(playerHaze)
                         } else {
                             Modifier
                         },
@@ -6830,6 +6914,21 @@ internal fun BitChordDesktopApp(
                             if (linuxHeaderActive) {
                                 DesktopImmersivePageHeader(title = "Home")
                             }
+                            val hideRecents = DesktopContentPreferences.hideRecents
+                            val hideHomeVideos = DesktopContentPreferences.hideHomeVideos
+                            val homeFeedState = remember(homeIdentity, selectedHomeIdentity, homeState, hideRecents, hideHomeVideos) {
+                                if (homeIdentity != selectedHomeIdentity) UiState.Loading
+                                else (homeState as? UiState.Success<List<HomeShelf>>)?.let { loaded ->
+                                    val trimmed = loaded.data.mapNotNull { shelf ->
+                                        if (hideRecents && (shelf.title.equals("Recents", ignoreCase = true) || shelf.title.equals("Recently played", ignoreCase = true))) return@mapNotNull null
+                                        if (!hideHomeVideos) return@mapNotNull shelf
+                                        if (shelf.layout == com.music.bitchord.data.model.ShelfLayout.VIDEO) return@mapNotNull null
+                                        val kept = shelf.items.filterNot { it.isVideo }
+                                        if (kept.isEmpty()) null else shelf.copy(items = kept)
+                                    }
+                                    UiState.Success(trimmed)
+                                } ?: homeState
+                            }
                             HomeScreen(
                             topPicks = topPicks.takeIf {
                                 !DesktopContentPreferences.hideTopPicks && homeIdentity == selectedHomeIdentity
@@ -6843,18 +6942,7 @@ internal fun BitChordDesktopApp(
                             // flip the underlying artwork mode when it opens or closes: doing so
                             // can recreate visible artwork and look like the feed refreshed.
                             artworkMotion = !shortcutBlockedByModal && overlays.settingsPage == null && shortcutWindowInfo.isWindowFocused && !DesktopAppearanceSettings.reduceAnimation.value,
-                            state = if (homeIdentity != selectedHomeIdentity) UiState.Loading
-                            else (homeState as? UiState.Success<List<HomeShelf>>)?.let { loaded ->
-                                val prefs = DesktopContentPreferences
-                                val trimmed = loaded.data.mapNotNull { shelf ->
-                                    if (prefs.hideRecents && (shelf.title.equals("Recents", ignoreCase = true) || shelf.title.equals("Recently played", ignoreCase = true))) return@mapNotNull null
-                                    if (!prefs.hideHomeVideos) return@mapNotNull shelf
-                                    if (shelf.layout == com.music.bitchord.data.model.ShelfLayout.VIDEO) return@mapNotNull null
-                                    val kept = shelf.items.filterNot { it.isVideo }
-                                    if (kept.isEmpty()) null else shelf.copy(items = kept)
-                                }
-                                UiState.Success(trimmed)
-                            } ?: homeState,
+                            state = homeFeedState,
                             listState = homeListState,
                             modifier = Modifier.weight(1f),
                             onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
@@ -9209,8 +9297,15 @@ internal fun DesktopFrame(
             DesktopWindowsNativeCaption.setTitleBarHeight(heightPx)
         }
     }
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
     val menuOpen = menuPortal.entry.value != null
     val reduceBlur = DesktopAppearanceSettings.isBlurReduced()
+    val useBackdropForFrame = !reduceBlur && isRuntimeShaderSupported() &&
+        (liquidGlassEnabled || sidebarGlowEnabled || sidebarDrawerOpen)
+    val needAppBackdrop = useBackdropForFrame
+    val needAppHaze = !reduceBlur && !needAppBackdrop
+    val menuUseBackdrop = liquidGlassEnabled && isRuntimeShaderSupported()
     val overlayFlyoutOpen = isDesktopFlyoutOpen()
     val captureOverlayBackdrop = !reduceBlur && !nowPlayingOverlayOpen && overlayFlyoutOpen
     hitTestRegistry.overlayBlocked = menuOpen
@@ -9285,8 +9380,8 @@ internal fun DesktopFrame(
     }
     val pageTitleTopPadding = if (hasIntegratedTitleBarSpacer) 0.dp else 8.dp
     CompositionLocalProvider(
-        LocalDesktopHaze provides haze,
-        LocalDesktopBackdrop provides appBackdrop,
+        LocalDesktopHaze provides haze.takeIf { needAppHaze },
+        LocalDesktopBackdrop provides appBackdrop.takeIf { needAppBackdrop },
         LocalDesktopMenuPortal provides menuPortal,
         LocalDesktopPlaylistMenuActions provides playlistMenuActions,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
@@ -9306,17 +9401,23 @@ internal fun DesktopFrame(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .then(if (menuOpen) Modifier.hazeSource(menuHaze).layerBackdrop(menuBackdrop) else Modifier),
+                    .then(
+                        when {
+                            !menuOpen || reduceBlur -> Modifier
+                            menuUseBackdrop -> Modifier.layerBackdrop(menuBackdrop)
+                            else -> Modifier.hazeSource(menuHaze)
+                        },
+                    ),
             ) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
                             .then(
-                                if (captureOverlayBackdrop) {
-                                    Modifier.hazeSource(overlayHaze).layerBackdrop(overlayBackdrop)
-                                } else {
-                                    Modifier
+                                when {
+                                    !captureOverlayBackdrop -> Modifier
+                                    needAppBackdrop -> Modifier.layerBackdrop(overlayBackdrop)
+                                    else -> Modifier.hazeSource(overlayHaze)
                                 },
                             ),
                     ) {
@@ -9358,8 +9459,16 @@ internal fun DesktopFrame(
                             LocalDesktopShelfEndInset provides shelfEndInset,
                             LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
                         ) {
-                            // Layer 1 (recorded into appBackdrop + haze): full-bleed backdrop + scrolling pages.
-                            Box(Modifier.fillMaxSize().then(if (!reduceBlur) Modifier.layerBackdrop(appBackdrop) else Modifier)) {
+                            // Layer 1 (recorded into either appBackdrop or haze, never both): full-bleed backdrop + scrolling pages.
+                            Box(
+                                Modifier.fillMaxSize().then(
+                                    when {
+                                        needAppBackdrop -> Modifier.layerBackdrop(appBackdrop)
+                                        needAppHaze -> Modifier.hazeSource(haze)
+                                        else -> Modifier
+                                    },
+                                ),
+                            ) {
                                 Box(
                                     Modifier
                                         .fillMaxSize()
@@ -9371,8 +9480,7 @@ internal fun DesktopFrame(
                                             } else {
                                                 Modifier
                                             },
-                                        )
-                                        .then(if (!reduceBlur) Modifier.hazeSource(haze) else Modifier),
+                                        ),
                                 ) { backdrop(false) }
                                 Column(
                                     Modifier
@@ -9388,7 +9496,7 @@ internal fun DesktopFrame(
                                                 .height(integratedTitleBarSpacerHeight),
                                         )
                                     }
-                                    Box(Modifier.fillMaxWidth().weight(1f).then(if (!reduceBlur) Modifier.hazeSource(haze) else Modifier)) {
+                                    Box(Modifier.fillMaxWidth().weight(1f)) {
                                         content(
                                             PaddingValues(
                                                 start = 0.dp,
@@ -9485,8 +9593,8 @@ internal fun DesktopFrame(
                         }
                     }
                     CompositionLocalProvider(
-                        LocalDesktopHaze provides if (captureOverlayBackdrop) overlayHaze else haze,
-                        LocalDesktopBackdrop provides if (captureOverlayBackdrop) overlayBackdrop else appBackdrop,
+                        LocalDesktopHaze provides if (captureOverlayBackdrop) overlayHaze.takeIf { !needAppBackdrop } else haze.takeIf { needAppHaze },
+                        LocalDesktopBackdrop provides if (captureOverlayBackdrop) overlayBackdrop.takeIf { needAppBackdrop } else appBackdrop.takeIf { needAppBackdrop },
                     ) {
                         overlay()
                     }
@@ -9541,8 +9649,8 @@ internal fun DesktopFrame(
             )
             // Menus overlay the entire client area. They must never take space in the Column.
             CompositionLocalProvider(
-                LocalDesktopHaze provides menuHaze,
-                LocalDesktopBackdrop provides menuBackdrop,
+                LocalDesktopHaze provides menuHaze.takeIf { menuOpen && !reduceBlur && !menuUseBackdrop },
+                LocalDesktopBackdrop provides menuBackdrop.takeIf { menuOpen && !reduceBlur && menuUseBackdrop },
             ) {
                 DesktopMenuPortal(menuPortal)
             }
@@ -13018,9 +13126,9 @@ internal fun Modifier.desktopBarGlass(
     area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
 ): Modifier {
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
-    if (shape is CornerBasedShape &&
-        liquidGlassEnabled &&
-        DesktopAppearanceSettings.blurEnabled(area) &&
+    val blurAllowed = DesktopAppearanceSettings.blurEnabled(area)
+    if (liquidGlassEnabled &&
+        blurAllowed &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
     ) {
@@ -13033,10 +13141,26 @@ internal fun Modifier.desktopBarGlass(
             fallbackColor = DesktopBarGlass,
         )
     }
+    if (!liquidGlassEnabled &&
+        blurAllowed &&
+        LocalDesktopHaze.current == null &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return desktopLiquidGlass(
+            shape = shape,
+            area = area,
+            fallbackColor = DesktopBarGlass,
+            frostedFallbackAlpha = 0.55f,
+            frostedBackdropBlur = true,
+            highlight = null,
+            shadow = null,
+        ).border(0.5.dp, DesktopBarEdge, shape)
+    }
     return desktopFrosted(
         DesktopBarGlass,
         tintAlpha = 0.55f,
-        allowBlur = DesktopAppearanceSettings.blurEnabled(area),
+        allowBlur = blurAllowed,
     ).border(0.5.dp, DesktopBarEdge, shape)
 }
 
@@ -13052,10 +13176,10 @@ internal fun Modifier.desktopDialogGlass(
     area: DesktopBlurArea = DesktopBlurArea.APP_CHROME,
 ): Modifier {
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val blurAllowed = DesktopAppearanceSettings.blurEnabled(area)
     val isDark = DesktopTheme.isDark
-    if (shape is CornerBasedShape &&
-        liquidGlassEnabled &&
-        DesktopAppearanceSettings.blurEnabled(area) &&
+    if (liquidGlassEnabled &&
+        blurAllowed &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
     ) {
@@ -13071,13 +13195,34 @@ internal fun Modifier.desktopDialogGlass(
                 backdropScrim = scrim,
             )
     }
+    if (!liquidGlassEnabled &&
+        blurAllowed &&
+        LocalDesktopHaze.current == null &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return this
+            .clip(shape)
+            .background(DesktopBackground, shape)
+            .desktopLiquidGlass(
+                shape = shape,
+                area = area,
+                fallbackColor = DesktopBarGlass,
+                frostedFallbackAlpha = 0.55f,
+                frostedBackdropBlur = true,
+                backdropScrim = scrim,
+                highlight = null,
+                shadow = null,
+            )
+            .border(0.5.dp, DesktopBarEdge, shape)
+    }
     return this
         .clip(shape)
         .background(DesktopBackground, shape)
         .desktopFrosted(
             DesktopBarGlass,
             tintAlpha = 0.55f,
-            allowBlur = DesktopAppearanceSettings.blurEnabled(area),
+            allowBlur = blurAllowed,
             scrim = scrim,
         )
         .border(0.5.dp, DesktopBarEdge, shape)
@@ -13090,9 +13235,9 @@ internal fun Modifier.desktopDialogGlass(
 @Composable
 internal fun Modifier.desktopMenuGlass(shape: Shape): Modifier {
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
-    if (shape is CornerBasedShape &&
-        liquidGlassEnabled &&
-        DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.MENUS_POPUPS) &&
+    val blurAllowed = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.MENUS_POPUPS)
+    if (liquidGlassEnabled &&
+        blurAllowed &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
     ) {
@@ -13113,19 +13258,39 @@ internal fun Modifier.desktopMenuGlass(shape: Shape): Modifier {
         0.35f to if (isDark) Color.White.copy(alpha = 0.10f) else Color(0x221D2636),
         1.0f to if (isDark) Color.White.copy(alpha = 0.045f) else Color(0x2E1D2636),
     )
-    return this
-        .shadow(
-            elevation = 20.dp,
-            shape = shape,
-            clip = false,
-            ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
-            spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.22f),
-        )
+    val baseShadow = this.shadow(
+        elevation = 20.dp,
+        shape = shape,
+        clip = false,
+        ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
+        spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.22f),
+    )
+    if (!liquidGlassEnabled &&
+        blurAllowed &&
+        LocalDesktopHaze.current == null &&
+        LocalDesktopBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    ) {
+        return baseShadow
+            .clip(shape)
+            .desktopLiquidGlass(
+                shape = shape,
+                area = DesktopBlurArea.MENUS_POPUPS,
+                fallbackColor = DesktopBarGlass,
+                frostedFallbackAlpha = DesktopMenuGlassStyle.TINT_ALPHA,
+                frostedBlurRadiusDp = DesktopMenuGlassStyle.BLUR_RADIUS_DP.toFloat(),
+                frostedBackdropBlur = true,
+                highlight = null,
+                shadow = null,
+            )
+            .border(0.75.dp, rimBrush, shape)
+    }
+    return baseShadow
         .clip(shape)
         .desktopFrosted(
             DesktopBarGlass,
             tintAlpha = DesktopMenuGlassStyle.TINT_ALPHA,
-            allowBlur = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.MENUS_POPUPS),
+            allowBlur = blurAllowed,
             blurRadius = DesktopMenuGlassStyle.BLUR_RADIUS_DP.dp,
         )
         .border(0.75.dp, rimBrush, shape)

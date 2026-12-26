@@ -422,6 +422,11 @@ private object WindowsCaptionIconFont {
     }
 }
 
+/** Preloads the Windows caption glyph font off the UI thread during startup. */
+internal fun preloadCaptionIconFont() {
+    WindowsCaptionIconFont.family
+}
+
 /** Default Windows 10/11 caption buttons (Minimize, Maximize/Restore, Close). */
 @Composable
 internal fun DesktopWindowsCaptionButtons(

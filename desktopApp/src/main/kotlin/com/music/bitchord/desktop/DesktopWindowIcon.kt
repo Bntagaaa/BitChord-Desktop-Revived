@@ -30,10 +30,15 @@ internal object DesktopWindowIcon {
 
     suspend fun renderAll(icon: DesktopAppIcon): List<BufferedImage> =
         renderedCache[icon] ?: withContext(Dispatchers.IO) {
-            renderedCache.getOrPut(icon) {
-                val svg = runCatching { Res.readBytes(icon.svgPath) }.getOrNull() ?: return@getOrPut emptyList()
-                WINDOW_SIZES.mapNotNull { size -> renderTraySvg(svg, size)?.toImage() }
+            renderedCache[icon]?.let { return@withContext it }
+            val svg = runCatching { Res.readBytes(icon.svgPath) }.getOrNull() ?: return@withContext emptyList()
+            val images = WINDOW_SIZES.mapNotNull { size -> renderTraySvg(svg, size)?.toImage() }
+            if (images.isNotEmpty()) {
+                // Keep at most one rendered icon ladder in memory.
+                if (renderedCache.size >= 1) renderedCache.clear()
+                renderedCache[icon] = images
             }
+            images
         }
 
     fun applyAwt(window: Window, images: List<BufferedImage>) {

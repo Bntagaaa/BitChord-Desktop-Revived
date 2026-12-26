@@ -59,7 +59,7 @@ private class OfflineArtworkFetcher(
  * that re-visiting screens does not require network re-fetches.
  */
 internal object DesktopImageLoader {
-    const val MAX_MEMORY_CACHE_BYTES = 24L * 1024 * 1024 // 24 MiB
+    const val MAX_MEMORY_CACHE_BYTES = 16L * 1024 * 1024 // 16 MiB
     const val MAX_DISK_CACHE_BYTES = 64L * 1024 * 1024    // 64 MiB
 
     fun install() {
