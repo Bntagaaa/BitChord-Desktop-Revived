@@ -116,7 +116,7 @@ fun classicFullBleedWidth(windowWidth: Dp, windowHeight: Dp): Dp =
     minOf(windowWidth * 0.56f, windowHeight * 1.15f)
 
 internal val CLASSIC_FULL_BLEED_MAX_RIGHT_WIDTH = 960.dp
-internal val CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH = 600.dp
+internal val CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH = 460.dp
 
 internal fun horizontalFullBleedFadeBrush(
     width: Float,

@@ -129,6 +129,9 @@ class DesktopLandscapePlayerTest {
                         assertTrue(bottomRightPill.right.value > width - 100f && bottomRightPill.bottom.value > height - 100f)
                         onNodeWithContentDescription("Shuffle off").assertIsDisplayed()
                         onNodeWithContentDescription("Repeat off").assertIsDisplayed()
+                        val mainControls = onNodeWithTag("landscape-main-controls").getUnclippedBoundsInRoot()
+                        assertTrue((mainControls.right - mainControls.left).value <= 465f,
+                            "Main controls should stay compact instead of stretching across the wide pane: $mainControls")
 
                         onNodeWithContentDescription("Lyrics").performClick()
                         mainClock.advanceTimeBy(600)

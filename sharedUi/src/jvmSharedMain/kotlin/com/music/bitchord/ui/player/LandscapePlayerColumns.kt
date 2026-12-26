@@ -193,11 +193,21 @@ internal fun LandscapePlayerColumns(
         val mainStackHeight = metadata.height + headerGap + main.height
         val mainHeaderTop = ((height - mainStackHeight) / 2).coerceIn(0,
             (mainMaxBottom - mainStackHeight).coerceAtLeast(0))
-        fun headerTop(): Int {
-            val position = if (panelTransition.currentState == PlayerPane.Queue || pane == PlayerPane.Queue)
+        val mainX = if (fullBleedWideRightPane) {
+            leftWidth + rightStartInset + (rightContentWidth - mainWidthLimit) / 2
+        } else {
+            leftWidth + (rightWidth - main.width) / 2
+        }
+        fun headerProgress(): Float =
+            if (panelTransition.currentState == PlayerPane.Queue || pane == PlayerPane.Queue) {
                 if (pane == PlayerPane.Lyrics) 1f else 0f
-            else lyricsFraction
-            return (mainHeaderTop + (headerTopAtLyrics - mainHeaderTop) * position).roundToInt()
+            } else lyricsFraction
+        fun headerTop(): Int =
+            (mainHeaderTop + (headerTopAtLyrics - mainHeaderTop) * headerProgress()).roundToInt()
+        fun headerLeft(): Int = if (fullBleedWideRightPane) {
+            (mainX + ((leftWidth + rightStartInset) - mainX) * headerProgress()).roundToInt()
+        } else {
+            leftWidth + rightStartInset
         }
         val bodyTop = (headerTopAtLyrics + metadata.height + headerGap)
             .coerceAtMost(height)
@@ -254,12 +264,10 @@ internal fun LandscapePlayerColumns(
                 it.placeRelative(actionLeft, actionTop)
             }
             if (mainAlpha > 0f) {
-                val mainX = if (fullBleedWideRightPane) leftWidth + rightStartInset
-                    else leftWidth + (rightWidth - main.width) / 2
                 main.placeRelative(mainX, mainHeaderTop + metadata.height + headerGap)
             }
             body.placeRelative(leftWidth, 0)
-            if (pane != PlayerPane.Queue) metadata.placeRelative(leftWidth + rightStartInset, headerTop())
+            if (pane != PlayerPane.Queue) metadata.placeRelative(headerLeft(), headerTop())
         }
     }
 }
