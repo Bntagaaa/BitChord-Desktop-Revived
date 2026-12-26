@@ -76,11 +76,13 @@ internal fun DesktopAudioOutputButton(
     iconSize: Dp = 18.dp,
     tint: Color = DesktopSecondary,
     interactive: Boolean = true,
+    active: Boolean = false,
 ) {
     val output = rememberAudioOutputGlyph(DesktopPlayerHost)
     val glyph: @Composable () -> Unit = {
+        val icon = if (active && output.icon == BitChordIcons.AirPlay) DesktopIcons.Audio.AirPlayFilled else output.icon
         Icon(
-            output.icon,
+            icon,
             if (interactive) DesktopStrings["audio_output", "Audio output"] else null,
             tint = tint,
             modifier = Modifier.size(output.sizeForAirPlay(iconSize).coerceAtMost(DesktopAudioOutputButtonSize)),
