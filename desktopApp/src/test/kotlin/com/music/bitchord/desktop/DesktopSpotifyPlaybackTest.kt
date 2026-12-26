@@ -5,7 +5,9 @@ import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
 import com.music.bitchord.data.model.Song
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Spotify metadata must never be mistaken for a playable YouTube video id. */
 class DesktopSpotifyPlaybackTest {
@@ -57,5 +59,20 @@ class DesktopSpotifyPlaybackTest {
             durationText = "unknown",
         )
         assertEquals(0, song.unresolvedSpotifyTrack()?.durationMs)
+    }
+
+    @Test
+    fun spotifySearchProgressMessagesAreRecognizedForClearing() {
+        assertTrue(isSpotifySearchProgressMessage(SPOTIFY_SEARCHING_MESSAGE))
+        assertTrue(isSpotifySearchProgressMessage(spotifyFindingMessage("Melatonin")))
+        assertFalse(isSpotifySearchProgressMessage(null))
+        assertFalse(isSpotifySearchProgressMessage("Added 3 songs to Playlist"))
+        assertFalse(isSpotifySearchProgressMessage("Could not find Melatonin on YouTube Music"))
+    }
+
+    @Test
+    fun resolvedSpotifyPlaybackRespectsNewerPlaybackIntent() {
+        assertTrue(shouldStartResolvedSpotifyPlayback(requestGenerationAtTap = 3L, currentPlaybackGeneration = 3L))
+        assertFalse(shouldStartResolvedSpotifyPlayback(requestGenerationAtTap = 3L, currentPlaybackGeneration = 4L))
     }
 }

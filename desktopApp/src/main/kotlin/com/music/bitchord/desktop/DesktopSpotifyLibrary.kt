@@ -78,6 +78,19 @@ internal const val SPOTIFY_SHELF = "Spotify"
 /** Matches looked up at once; the phone's figure, gentle enough on YouTube Music's search. */
 private const val MATCH_PARALLELISM = 4
 
+internal const val SPOTIFY_SEARCHING_MESSAGE = "Searching YouTube Music for this track…"
+
+internal fun spotifyFindingMessage(title: String): String = "Finding $title on YouTube Music…"
+
+internal fun isSpotifySearchProgressMessage(message: String?): Boolean =
+    message == SPOTIFY_SEARCHING_MESSAGE ||
+        (message?.startsWith("Finding ") == true && message.endsWith(" on YouTube Music…"))
+
+internal fun shouldStartResolvedSpotifyPlayback(
+    requestGenerationAtTap: Long,
+    currentPlaybackGeneration: Long,
+): Boolean = requestGenerationAtTap == currentPlaybackGeneration
+
 /** A card on the Spotify grid, opening a [DesktopCollection] of its tracks. */
 internal fun SpotifyPlaylist.toShelfItem() = ShelfItem(
     title = name,
