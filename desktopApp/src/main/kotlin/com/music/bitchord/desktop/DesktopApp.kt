@@ -7777,7 +7777,7 @@ internal fun DesktopTopBar(
                 ) {
                     if (fullControls) {
                     Icon(
-                        DesktopIcons.Audio.VolumeUp,
+                        DesktopIcons.Audio.volumeFor(volume),
                         DesktopStrings["d_volume", "Volume"],
                         tint = DesktopForeground,
                         modifier = Modifier.size(19.dp),

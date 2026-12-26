@@ -807,10 +807,14 @@ private fun DesktopMiniPlayerTools(
             DesktopPipLauncher(actions.onOpenPip, enabled = song != null,
                 tint = miniPlayerActionTint(pipOpen).let { if (song == null) it.copy(alpha = 0.4f) else it },
                 iconSize = 19.dp)
+            val detailsOpen = actions.sidePanel == DesktopSidePanel.DETAILS
             DesktopToolbarButton(onClick = actions.onOpenDetails, size = 32.dp) {
-                Icon(DesktopIcons.Player.NowPlayingDetails, "Now playing details",
-                    tint = miniPlayerActionTint(actions.sidePanel == DesktopSidePanel.DETAILS),
-                    modifier = Modifier.size(19.dp))
+                Icon(
+                    if (detailsOpen) DesktopIcons.Player.NowPlayingDetailsFilled else DesktopIcons.Player.NowPlayingDetails,
+                    "Now playing details",
+                    tint = miniPlayerActionTint(detailsOpen),
+                    modifier = Modifier.size(19.dp),
+                )
             }
         }
 
@@ -861,13 +865,34 @@ private fun DesktopMiniPlayerTools(
                         )
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            DesktopAudioOutputButton(onOpenAudioOutput, iconSize = 19.dp,
-                                tint = miniPlayerActionTint(audioOutputOpen), interactive = !showVolume)
+                            DesktopAudioOutputButton(
+                                onOpenAudioOutput,
+                                iconSize = 19.dp,
+                                tint = miniPlayerActionTint(audioOutputOpen),
+                                interactive = !showVolume,
+                                active = audioOutputOpen,
+                            )
                             if (!actions.panelsInMenu) {
-                                MiniPlayerPanelButton(BitChordIcons.LyricsQuote, "Lyrics", DesktopSidePanel.LYRICS,
-                                    actions.sidePanel, buttonSize, !showVolume, actions.onOpenLyrics)
-                                MiniPlayerPanelButton(DesktopIcons.Player.Queue, "Queue", DesktopSidePanel.QUEUE,
-                                    actions.sidePanel, buttonSize, !showVolume, actions.onOpenQueue)
+                                MiniPlayerPanelButton(
+                                    BitChordIcons.LyricsQuote,
+                                    "Lyrics",
+                                    DesktopSidePanel.LYRICS,
+                                    actions.sidePanel,
+                                    buttonSize,
+                                    !showVolume,
+                                    actions.onOpenLyrics,
+                                    activeIcon = DesktopIcons.Player.LyricsFilled,
+                                )
+                                MiniPlayerPanelButton(
+                                    DesktopIcons.Player.Queue,
+                                    "Queue",
+                                    DesktopSidePanel.QUEUE,
+                                    actions.sidePanel,
+                                    buttonSize,
+                                    !showVolume,
+                                    actions.onOpenQueue,
+                                    activeIcon = DesktopIcons.Player.QueueFilled,
+                                )
                             }
                         }
                     }
@@ -896,13 +921,12 @@ private fun DesktopMiniPlayerTools(
                         .onKeyEvent { !muted && adjustMiniPlayerVolume(it, volume, onVolumeChange) }
                         .testTag("mini-player-volume-button"),
                 ) {
-                    if (muted) {
-                        Icon(painterResource(Res.drawable.bin_volume_off), volumeAction,
-                            tint = DesktopForeground, modifier = Modifier.size(19.dp))
-                    } else {
-                        Icon(DesktopIcons.Audio.VolumeUp, volumeAction,
-                            tint = DesktopForeground, modifier = Modifier.size(19.dp))
-                    }
+                    Icon(
+                        DesktopIcons.Audio.volumeFor(volume, muted),
+                        volumeAction,
+                        tint = DesktopForeground,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
             }
         }
@@ -918,9 +942,11 @@ private fun MiniPlayerPanelButton(
     size: Dp,
     interactive: Boolean,
     onClick: () -> Unit,
+    activeIcon: ImageVector = icon,
 ) {
+    val active = activePanel == panel
     val glyph: @Composable () -> Unit = {
-        Icon(icon, label.takeIf { interactive }, tint = miniPlayerActionTint(activePanel == panel),
+        Icon(if (active) activeIcon else icon, label.takeIf { interactive }, tint = miniPlayerActionTint(active),
             modifier = Modifier.size(19.dp))
     }
     if (interactive) {

@@ -29,7 +29,14 @@ import com.music.bitchord.ui.icons.SfStyleIcons
 object DesktopIcons {
 
     /** Preserve the supplied SVG viewBox and path geometry for tintable desktop icons. */
-    private fun suppliedSvgGlyph(name: String, width: Float, height: Float, data: String): ImageVector =
+    private fun suppliedSvgGlyph(
+        name: String,
+        width: Float,
+        height: Float,
+        data: String,
+        offsetX: Float = 0f,
+        offsetY: Float = 0f,
+    ): ImageVector =
         ImageVector.Builder(
             name = name,
             defaultWidth = 24.dp,
@@ -37,10 +44,19 @@ object DesktopIcons {
             viewportWidth = width,
             viewportHeight = height,
         ).apply {
-            addPath(
-                pathData = PathParser().parsePathString(data).toNodes(),
-                fill = SolidColor(Color.Black),
-            )
+            if (offsetX != 0f || offsetY != 0f) {
+                addGroup(translationX = offsetX, translationY = offsetY)
+                addPath(
+                    pathData = PathParser().parsePathString(data).toNodes(),
+                    fill = SolidColor(Color.Black),
+                )
+                clearGroup()
+            } else {
+                addPath(
+                    pathData = PathParser().parsePathString(data).toNodes(),
+                    fill = SolidColor(Color.Black),
+                )
+            }
         }.build()
 
     /** Optical size tokens matching the desktop visual hierarchy. */
@@ -113,12 +129,39 @@ object DesktopIcons {
             )
         }
         val Queue: ImageVector get() = BitChordIcons.Queue
+        /** list.bullet.fill.svg — active state for Queue in the floating player. */
+        val QueueFilled: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "list_bullet_fill",
+                2015f,
+                1569f,
+                "M670 655H1885C1956.8 655 2015 713.2 2015 785C2015 856.8 1956.8 915 1885 915H670C598.2 915 540 856.8 540 785C540 713.2 598.2 655 670 655ZM670 50H1885C1956.8 50 2015 108.2 2015 180C2015 251.8 1956.8 310 1885 310H670C598.2 310 540 251.8 540 180C540 108.2 598.2 50 670 50ZM670 1259H1885C1956.8 1259 2015 1317.2 2015 1389C2015 1460.8 1956.8 1519 1885 1519H670C598.2 1519 540 1460.8 540 1389C540 1317.2 598.2 1259 670 1259ZM180 605C279.4 605 360 685.6 360 785C360 884.4 279.4 965 180 965C80.6 965 0 884.4 0 785C0 685.6 80.6 605 180 605ZM180 0C279.4 0 360 80.6 360 180C360 279.4 279.4 360 180 360C80.6 360 0 279.4 0 180C0 80.6 80.6 0 180 0ZM180 1209C279.4 1209 360 1289.6 360 1389C360 1488.4 279.4 1569 180 1569C80.6 1569 0 1488.4 0 1389C0 1289.6 80.6 1209 180 1209Z",
+            )
+        }
         /** sidebar.squares.trailing.svg — opens the Now Playing details panel. */
         val NowPlayingDetails: ImageVector by lazy {
             suppliedSvgGlyph("sidebar_squares_trailing", 2358f, 1841f, "M1442 1712H1599V132H1442ZM422 1841H1961C2213 1841 2358 1689 2358 1419V423C2358 153 2213 0 1961 0H422C153 0 0 153 0 423V1419C0 1689 153 1841 422 1841ZM423 1680C257 1680 161 1585 161 1419V423C161 257 257 161 423 161H1935C2101 161 2197 257 2197 423V1419C2197 1585 2101 1680 1935 1680ZM1993 640C2020 640 2039 622 2039 595V408C2039 380 2021 362 1993 362H1804C1778 362 1759 380 1759 408V595C1759 622 1779 640 1804 640ZM1993 1060C2020 1060 2039 1040 2039 1015V826C2039 800 2021 780 1993 780H1804C1778 780 1759 800 1759 826V1015C1759 1040 1779 1060 1804 1060ZM1993 1478C2020 1478 2039 1460 2039 1433V1246C2039 1219 2021 1200 1993 1200H1804C1778 1200 1759 1219 1759 1246V1433C1759 1460 1779 1478 1804 1478Z")
         }
+        /** sidebar.squares.right.fill.svg — active state for Now Playing details in the floating player. */
+        val NowPlayingDetailsFilled: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "sidebar_squares_right_fill",
+                2358f,
+                1841f,
+                "M422 1841C153 1841 0 1689 0 1419V423C0 153 153 0 422 0H1961C2213 0 2358 153 2358 423V1419C2358 1689 2213 1841 1961 1841ZM423 1680H1442V161H423C257 161 161 257 161 423V1419C161 1585 257 1680 423 1680ZM1993 1060C2020 1060 2039 1040 2039 1015V826C2039 800 2021 780 1993 780H1804C1778 780 1759 800 1759 826V1015C1759 1040 1779 1060 1804 1060ZM1993 640C2020 640 2039 622 2039 595V408C2039 380 2021 362 1993 362H1804C1778 362 1759 380 1759 408V595C1759 622 1779 640 1804 640ZM1993 1478C2020 1478 2039 1460 2039 1433V1246C2039 1219 2021 1200 1993 1200H1804C1778 1200 1759 1219 1759 1246V1433C1759 1460 1779 1478 1804 1478Z",
+            )
+        }
         val QueueMusic: ImageVector get() = SfStyleIcons.QueueMusic
         val Lyrics: ImageVector get() = SfStyleIcons.Notes
+        /** quote.bubble.fill.svg — active state for Lyrics in the floating player. */
+        val LyricsFilled: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "quote_bubble_fill",
+                2204f,
+                2069f,
+                "M615 2069C545 2069 506 2019 506 1942V1682H458C160 1682 0 1518 0 1224V458C0 164 160 0 458 0H1746C2044 0 2204 165 2204 458V1224C2204 1517 2044 1682 1746 1682H1104L759 1989C698 2043 664 2069 615 2069ZM619 734C619 848 690 936 803 936C845 936 887 929 913 896H921C884 979 807 1032 742 1049C705 1059 694 1075 694 1099C694 1124 715 1145 743 1145C844 1145 1047 1025 1047 771C1047 635 959 532 829 532C709 532 619 615 619 734ZM1159 734C1159 848 1230 936 1343 936C1385 936 1427 929 1453 896H1461C1424 979 1347 1032 1282 1049C1246 1059 1234 1075 1234 1099C1234 1124 1255 1145 1283 1145C1384 1145 1587 1025 1587 771C1587 635 1499 532 1369 532C1249 532 1159 615 1159 734Z",
+            )
+        }
         val LyricsOutline: ImageVector get() = BitChordIcons.Lyrics
         val Favorite: ImageVector get() = BitChordIcons.Heart
         val FavoriteFilled: ImageVector get() = BitChordIcons.HeartFilled
@@ -192,15 +235,72 @@ object DesktopIcons {
 
     object Audio {
         val AirPlay: ImageVector get() = BitChordIcons.AirPlay
+        /** airplay.audio.fill.svg — active state for AirPlay / Audio output in the floating player. */
+        val AirPlayFilled: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "airplay_audio_fill",
+                2104f,
+                2042f,
+                "M-28 1024Q-28 811.6 54.8 616.4Q134.7 427.8 280.3 281.9Q426.1 135.7 614.7 55.3Q810.3 -28 1024 -28Q1237.7 -28 1433.3 55.3Q1621.9 135.7 1767.7 281.9Q1913.3 427.8 1993.2 616.4Q2076 811.6 2076 1024Q2076 1242.6 1988.4 1442.3Q1904 1634.6 1751.5 1780.1Q1734.1 1797.3 1713.1 1796.9Q1691.2 1796.4 1675 1777.5L1628.2 1725.8Q1627.6 1725.1 1627 1724.3Q1612.2 1705.5 1613.4 1685.6Q1614.6 1665.8 1631.5 1648.9Q1756.4 1527.7 1825.8 1368.7Q1898 1203.4 1898 1024Q1898 848.6 1828.8 686.7Q1761.9 530.3 1640.5 408.8Q1518.9 287.2 1362.3 220.3Q1200.1 151 1024 151Q847.9 151 685.7 220.3Q529.1 287.2 407.5 408.8Q286.1 530.3 219.2 686.7Q150 848.6 150 1024Q150 1203.7 221.7 1368.7Q290.8 1528 415.8 1649.2Q432.4 1665.8 433.6 1685.4Q434.8 1705.8 419.4 1724.1Q419.1 1724.4 418.8 1724.8L372 1776.5Q355.8 1795.4 333.4 1795.9Q311.7 1796.3 294.6 1779.2Q142.8 1633.7 59 1441.7Q-28 1242.6 -28 1024ZM263 1024Q263 870.2 322.9 728.9Q380.8 592.5 486.2 487Q591.6 381.3 728.1 323.2Q869.6 263 1024 263Q1178.4 263 1319.9 323.2Q1456.4 381.3 1561.8 487Q1667.2 592.5 1725.1 728.9Q1785 870.2 1785 1024Q1785 1178.4 1724.5 1319.4Q1666.3 1454.9 1560.1 1560.5Q1542.9 1578.8 1520.6 1578.4Q1498.9 1577.9 1482.2 1559.8L1435.6 1508.2Q1417.9 1490.1 1419.2 1467.9Q1420.3 1448.5 1436.4 1431Q1436.8 1430.5 1437.3 1430.1Q1516.7 1351.5 1560.6 1247.8Q1606 1140.7 1606 1024Q1606 906.7 1560 798.8Q1515.6 694.4 1434.8 613.5Q1354 532.6 1249.7 488.1Q1141.6 442 1024 442Q906.4 442 798.3 488.1Q694 532.6 613.2 613.5Q532.4 694.4 488 798.8Q442 906.7 442 1024Q442 1140.8 486.9 1247.5Q530.5 1350.9 609.8 1430.2Q610.2 1430.6 610.6 1431Q626.7 1448.5 627.8 1467.9Q629.1 1490.1 611.4 1508.2L565.6 1558.9Q549.1 1577 526.9 1577.4Q504.1 1577.8 486.8 1559.4Q381.2 1453.7 323.4 1318.9Q263 1178.1 263 1024ZM412 2014C365 2014 347 1966 377 1932L980 1249C1003 1223 1043 1223 1066 1249L1670 1932C1699 1965 1681 2014 1634 2014ZM1024 582C1268.1 582 1466 779.9 1466 1024C1466 1154.9 1409.1 1272.6 1318.6 1353.5L1155.9 1169.5Q1130.1 1140.3 1094.7 1124.6Q1060.4 1109.5 1023 1109.5Q985.6 1109.5 951.3 1124.6Q915.9 1140.3 890.1 1169.5L728.4 1352.6C638.5 1271.7 582 1154.5 582 1024C582 779.9 779.9 582 1024 582Z",
+                offsetX = 28f,
+                offsetY = 28f,
+            )
+        }
         val Headphones: ImageVector get() = SfStyleIcons.Headphones
         val Speaker: ImageVector get() = SfStyleIcons.Speaker
         val Cast: ImageVector get() = SfStyleIcons.Cast
         val CastConnected: ImageVector get() = SfStyleIcons.CastConnected
         val Bluetooth: ImageVector get() = SfStyleIcons.Bluetooth
         val Usb: ImageVector get() = SfStyleIcons.Usb
-        val VolumeUp: ImageVector get() = SfStyleIcons.VolumeUp
-        val VolumeDown: ImageVector get() = SfStyleIcons.VolumeDown
-        val VolumeOff: ImageVector get() = SfStyleIcons.VolumeOff
+        /** speaker.wave.1.fill.svg — low volume (1 of 3 waves), aligned to VolumeWave3 viewport. */
+        val VolumeWave1: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "speaker_wave_1_fill",
+                2684f,
+                1932f,
+                "M1078 1764C1144 1764 1191 1717 1191 1652V118C1191 53 1144 0 1076 0C1029 0 997 20 947 69L520 469C514 475 505 478 495 478H209C73 478 0 553 0 697V1069C0 1214 73 1288 209 1288H495C505 1288 514 1291 520 1297L947 1701C992 1745 1031 1764 1078 1764ZM1548 1307C1581 1330 1628 1323 1655 1284C1732 1183 1778 1034 1778 881C1778 728 1732 580 1655 478C1628 439 1581 431 1548 455C1507 483 1501 533 1532 574C1590 654 1623 765 1623 881C1623 997 1589 1107 1532 1188C1502 1230 1507 1278 1548 1307Z",
+                offsetY = 85f,
+            )
+        }
+        /** speaker.wave.2.fill.svg — medium volume (2 of 3 waves), aligned to VolumeWave3 viewport. */
+        val VolumeWave2: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "speaker_wave_2_fill",
+                2684f,
+                1932f,
+                "M1078 1764C1144 1764 1191 1717 1191 1652V118C1191 53 1144 0 1076 0C1029 0 998 21 947 69L520 469C514 475 505 478 495 478H209C73 478 0 553 0 697V1069C0 1214 73 1288 209 1288H495C505 1288 514 1291 520 1297L947 1701C992 1745 1031 1764 1078 1764ZM1549 1307C1582 1330 1629 1323 1656 1284C1733 1183 1779 1034 1779 881C1779 728 1733 580 1656 478C1629 439 1582 431 1549 455C1508 483 1502 533 1533 574C1591 654 1624 765 1624 881C1624 997 1590 1107 1533 1188C1503 1230 1508 1278 1549 1307ZM1919 1568C1956 1593 2002 1584 2029 1546C2157 1370 2232 1128 2232 881C2232 634 2158 390 2029 216C2002 178 1956 169 1919 194C1882 219 1876 266 1905 307C2014 461 2077 668 2077 881C2077 1094 2012 1299 1905 1455C1877 1496 1882 1543 1919 1568Z",
+                offsetY = 85f,
+            )
+        }
+        /** speaker.wave.3.fill.svg — high volume (3 of 3 waves). */
+        val VolumeWave3: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "speaker_wave_3_fill",
+                2684f,
+                1932f,
+                "M1078 1849C1144 1849 1191 1802 1191 1737V203C1191 138 1144 85 1076 85C1029 85 997 105 947 154L520 554C514 560 505 563 495 563H209C73 563 0 638 0 782V1154C0 1299 73 1373 209 1373H495C505 1373 514 1376 520 1382L947 1786C992 1830 1031 1849 1078 1849ZM1548 1392C1581 1415 1628 1408 1655 1369C1732 1268 1778 1119 1778 966C1778 813 1732 665 1655 563C1628 524 1581 516 1548 540C1507 568 1501 618 1532 659C1590 739 1623 850 1623 966C1623 1082 1589 1192 1532 1273C1502 1315 1507 1363 1548 1392ZM1919 1653C1956 1678 2002 1669 2029 1631C2157 1455 2232 1213 2232 966C2232 719 2158 475 2029 301C2002 263 1956 254 1919 279C1882 304 1876 351 1905 392C2014 546 2077 753 2077 966C2077 1179 2012 1384 1905 1540C1877 1581 1882 1628 1919 1653ZM2294 1918C2328 1943 2377 1933 2404 1893C2579 1640 2684 1319 2684 966C2684 612 2576 293 2404 39C2377 -2 2328 -11 2294 14C2256 40 2251 87 2278 128C2433 357 2531 645 2531 966C2531 1286 2433 1576 2278 1804C2251 1845 2256 1892 2294 1918Z",
+            )
+        }
+        /** speaker.slash.fill.svg — muted volume, aligned to VolumeWave3 viewport. */
+        val VolumeOff: ImageVector by lazy {
+            suppliedSvgGlyph(
+                "speaker_slash_fill",
+                2684f,
+                1932f,
+                "M404 1288H689C699 1288 707 1291 714 1297L1146 1701C1193 1745 1231 1764 1277 1764C1329 1764 1368 1738 1384 1681L244 542C215 575 200 625 200 692V1075C200 1220 268 1288 404 1288ZM1391 1142V118C1391 53 1344 0 1276 0C1229 0 1198 21 1146 69L744 442C739 446 733 450 727 450H697ZM1736 1869C1766 1899 1816 1899 1845 1869C1875 1838 1875 1790 1845 1760L133 48C103 18 53 18 23 48C-7 77 -7 128 23 157Z",
+                offsetX = 7f,
+                offsetY = 85f,
+            )
+        }
+        val VolumeUp: ImageVector get() = VolumeWave3
+        val VolumeDown: ImageVector get() = VolumeWave1
+        /** Returns the muted or 3-level filled speaker icon for [volume] in 0f..1f. */
+        fun volumeFor(volume: Float, muted: Boolean = false): ImageVector = when {
+            muted || volume <= 0.001f -> VolumeOff
+            volume <= 1f / 3f -> VolumeWave1
+            volume <= 2f / 3f -> VolumeWave2
+            else -> VolumeWave3
+        }
         val GraphicEq: ImageVector get() = SfStyleIcons.GraphicEq
         /** waveform.svg — Loudness normalization / audio waveform. */
         val Waveform: ImageVector by lazy {
