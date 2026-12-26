@@ -2066,6 +2066,8 @@ fun NowPlayingScreen(
             val panelOpen = lyricsOpen || queueOpen
             val classicFullBleed = selectedPlayerLayout == PlayerLayout.CLASSIC &&
                 fullBleedArt && !videoMode && (!remoteArt.isNullOrBlank() || canvas != null)
+            val classicFullBleedGlass = classicFullBleed &&
+                PlayerPlatform.host.appleLiquidGlassPlayerChromeEnabled()
 
             // Where the sleeve is drawn this frame on its way to or from the mini
             // player's cover, or null when it can't be worked out.
@@ -2234,7 +2236,7 @@ fun NowPlayingScreen(
                                     start = 10.dp,
                                     end = 10.dp,
                                     top = 8.dp,
-                                    bottom = if (classicFullBleed) 96.dp else 8.dp,
+                                    bottom = if (classicFullBleed && !classicFullBleedGlass) 96.dp else if (classicFullBleed) 28.dp else 8.dp,
                                 )
                                 // Faded with the player rather than flown with
                                 // the sleeve: the cover in the bar has none.
@@ -2333,24 +2335,53 @@ fun NowPlayingScreen(
                                 lyricStrip = landscapeLyricStrip,
                                 scrubber = landscapeScrubber,
                                 transport = {
-                                    TransportRow(
-                                        isPlaying = isPlaying,
-                                        isLoading = isLoading || audioVersionSwitching,
-                                        previousEnabled = !controlsLocked &&
-                                            (hasPrevious || pastRestartPoint),
-                                        nextEnabled = !controlsLocked && hasNext,
-                                        onPrevious = onPrevious,
-                                        onPlayPause = onPlayPause,
-                                        onNext = onNext,
-                                        compact = compact,
-                                    )
+                                    if (classicFullBleed) {
+                                        CenteredTransportRow(
+                                            isPlaying = isPlaying,
+                                            isLoading = isLoading || audioVersionSwitching,
+                                            previousEnabled = !controlsLocked &&
+                                                (hasPrevious || pastRestartPoint),
+                                            nextEnabled = !controlsLocked && hasNext,
+                                            shuffleEnabled = shuffleEnabled,
+                                            repeatMode = repeatMode,
+                                            onPrevious = onPrevious,
+                                            onPlayPause = onPlayPause,
+                                            onNext = onNext,
+                                            onToggleShuffle = onToggleShuffle,
+                                            onCycleRepeat = onCycleRepeat,
+                                            compact = compact,
+                                        )
+                                    } else {
+                                        TransportRow(
+                                            isPlaying = isPlaying,
+                                            isLoading = isLoading || audioVersionSwitching,
+                                            previousEnabled = !controlsLocked &&
+                                                (hasPrevious || pastRestartPoint),
+                                            nextEnabled = !controlsLocked && hasNext,
+                                            onPrevious = onPrevious,
+                                            onPlayPause = onPlayPause,
+                                            onNext = onNext,
+                                            compact = compact,
+                                        )
+                                    }
                                 },
-                                volume = landscapeVolume,
+                                volume = if (classicFullBleedGlass) null else landscapeVolume,
+                                maxWidth = if (classicFullBleed) CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH else PLAYER_MAX_WIDTH,
                             )
                         },
                         lyricsPane = landscapeLyricsPane,
                         queuePane = landscapeQueuePane,
                         fullBleedArtwork = classicFullBleed,
+                        lyricsEnabled = !classicDesktopVideo,
+                        queueButtonVisible = !classicDesktopVideo,
+                        onToggleLyrics = toggleLyrics,
+                        onToggleQueue = toggleQueue,
+                        onOpenOutput = openAnchoredAudioOutput,
+                        audioOutputOpen = showAudioOutput,
+                        volumeAvailable = landscapeVolume != null,
+                        volumeLevel = { volume.level.value },
+                        onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
+                        onVolumeChangeFinished = onVolumeChangeFinished,
                     )
 
                     PlayerLayout.CENTERED -> if (desktopVideoFullscreen != null && windowWidth >= 560.dp && windowHeight >= 420.dp) {

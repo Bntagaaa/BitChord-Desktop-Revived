@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -113,6 +114,9 @@ internal const val CLASSIC_FULL_BLEED_FADE_FRACTION = 0.42f
 /** Width of the full-bleed left cover stage, capped so wide windows don't over-crop square art. */
 fun classicFullBleedWidth(windowWidth: Dp, windowHeight: Dp): Dp =
     minOf(windowWidth * 0.56f, windowHeight * 1.15f)
+
+internal val CLASSIC_FULL_BLEED_MAX_RIGHT_WIDTH = 960.dp
+internal val CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH = 600.dp
 
 internal fun horizontalFullBleedFadeBrush(
     width: Float,
@@ -236,28 +240,152 @@ internal fun LandscapePlayerLayout(
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     fullBleedArtwork: Boolean = false,
+    lyricsEnabled: Boolean = true,
+    queueButtonVisible: Boolean = true,
+    onToggleLyrics: () -> Unit = {},
+    onToggleQueue: () -> Unit = {},
+    onOpenOutput: (Rect?) -> Unit = {},
+    audioOutputOpen: Boolean = false,
+    volumeAvailable: Boolean = true,
+    volumeLevel: () -> Float = { 1f },
+    onVolumeChange: ((Float) -> Unit)? = null,
+    onVolumeChangeFinished: () -> Unit = {},
 ) {
-    LandscapePlayerShell(
-        background = background,
-        modifier = modifier,
-        fullBleedArtwork = if (fullBleedArtwork) artwork else null,
-    ) { compact, gutter, reduceMotion, containerModifier ->
-        LandscapePlayerColumns(
-            pane = pane,
-            trackKey = trackKey,
-            compact = compact,
-            gutter = gutter,
-            reduceMotion = reduceMotion,
-            artwork = artwork,
-            actions = actions,
-            header = { active -> header(compact, active) },
-            mainPane = { mainPane(compact) },
-            lyricsPane = lyricsPane,
-            queuePane = queuePane,
-            boundLyricsToArtwork = PlayerPlatform.host.musicVideoFullscreen != null,
-            showInlineArtwork = !fullBleedArtwork,
-            modifier = containerModifier,
-        )
+    val appleLiquidGlass = fullBleedArtwork && PlayerPlatform.host.appleLiquidGlassPlayerChromeEnabled()
+    if (appleLiquidGlass) {
+        val topEndInset = LocalPlayerSheetTopEndInset.current
+        val topBarHeight = LocalPlayerSheetTopBarHeight.current
+
+        PlayerPlatform.host.ProvidePlayerGlassBackdrop { captureModifier ->
+            BoxWithConstraints(modifier.fillMaxSize()) {
+                val compact = maxHeight < LANDSCAPE_COMPACT_HEIGHT
+                val cornerInset = if (compact) 14.dp else 20.dp
+                val topClearance = if (topBarHeight > 0.dp) topBarHeight + 8.dp else 64.dp
+                val bottomClearance = if (compact) 62.dp else 72.dp
+                val bleedWidth = classicFullBleedWidth(maxWidth, maxHeight)
+
+                LandscapePlayerShell(
+                    background = background,
+                    showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
+                    fullBleedArtwork = artwork,
+                    modifier = Modifier.fillMaxSize().then(captureModifier),
+                ) { shellCompact, gutter, reduceMotion, _ ->
+                    LandscapePlayerColumns(
+                        pane = pane,
+                        trackKey = trackKey,
+                        compact = shellCompact,
+                        gutter = gutter,
+                        reduceMotion = reduceMotion,
+                        artwork = artwork,
+                        actions = actions,
+                        header = { active -> header(shellCompact, active) },
+                        mainPane = { mainPane(shellCompact) },
+                        lyricsPane = lyricsPane,
+                        queuePane = queuePane,
+                        boundLyricsToArtwork = PlayerPlatform.host.musicVideoFullscreen != null,
+                        showInlineArtwork = false,
+                        showBottomActions = false,
+                        fullBleedWideRightPane = true,
+                        fullBleedArtworkWidth = bleedWidth,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = topClearance, bottom = bottomClearance),
+                    )
+                }
+
+                // Top-right Apple Music liquid glass pill: AirPlay + Volume slider + Speaker
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .then(
+                            if (topBarHeight > 0.dp) {
+                                Modifier.padding(end = topEndInset.coerceAtLeast(14.dp)).height(topBarHeight)
+                            } else {
+                                Modifier.padding(top = 14.dp, end = topEndInset.coerceAtLeast(14.dp))
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppleMusicTopRightPill(
+                        audioOutputOpen = audioOutputOpen,
+                        onOpenOutput = onOpenOutput,
+                        volumeAvailable = volumeAvailable,
+                        volumeLevel = volumeLevel,
+                        onVolumeChange = onVolumeChange,
+                        onVolumeChangeFinished = onVolumeChangeFinished,
+                    )
+                }
+
+                // Bottom-right Apple Music liquid glass pill: Lyrics + Queue
+                AppleMusicBottomRightPill(
+                    pane = pane,
+                    lyricsEnabled = lyricsEnabled,
+                    queueButtonVisible = queueButtonVisible,
+                    onToggleLyrics = onToggleLyrics,
+                    onToggleQueue = onToggleQueue,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = cornerInset, bottom = cornerInset),
+                )
+            }
+        }
+    } else if (fullBleedArtwork) {
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            val bleedWidth = classicFullBleedWidth(maxWidth, maxHeight)
+            LandscapePlayerShell(
+                background = background,
+                showDragHandle = PlayerPlatform.host.musicVideoFullscreen == null,
+                fullBleedArtwork = artwork,
+                modifier = Modifier.fillMaxSize(),
+            ) { compact, gutter, reduceMotion, _ ->
+                LandscapePlayerColumns(
+                    pane = pane,
+                    trackKey = trackKey,
+                    compact = compact,
+                    gutter = gutter,
+                    reduceMotion = reduceMotion,
+                    artwork = artwork,
+                    actions = actions,
+                    header = { active -> header(compact, active) },
+                    mainPane = { mainPane(compact) },
+                    lyricsPane = lyricsPane,
+                    queuePane = queuePane,
+                    boundLyricsToArtwork = PlayerPlatform.host.musicVideoFullscreen != null,
+                    showInlineArtwork = false,
+                    showBottomActions = true,
+                    fullBleedWideRightPane = true,
+                    fullBleedArtworkWidth = bleedWidth,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            top = LANDSCAPE_HANDLE_STRIP,
+                            bottom = if (compact) 8.dp else 20.dp,
+                        ),
+                )
+            }
+        }
+    } else {
+        LandscapePlayerShell(
+            background = background,
+            modifier = modifier,
+        ) { compact, gutter, reduceMotion, containerModifier ->
+            LandscapePlayerColumns(
+                pane = pane,
+                trackKey = trackKey,
+                compact = compact,
+                gutter = gutter,
+                reduceMotion = reduceMotion,
+                artwork = artwork,
+                actions = actions,
+                header = { active -> header(compact, active) },
+                mainPane = { mainPane(compact) },
+                lyricsPane = lyricsPane,
+                queuePane = queuePane,
+                boundLyricsToArtwork = PlayerPlatform.host.musicVideoFullscreen != null,
+                showInlineArtwork = true,
+                modifier = containerModifier,
+            )
+        }
     }
 }
 
@@ -389,10 +517,11 @@ internal fun LandscapeMainPane(
     /** Null where Settings hides the volume bar. */
     volume: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+    maxWidth: Dp = PLAYER_MAX_WIDTH,
 ) {
     Column(
         modifier = modifier
-            .widthIn(max = PLAYER_MAX_WIDTH)
+            .widthIn(max = maxWidth)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
     ) {

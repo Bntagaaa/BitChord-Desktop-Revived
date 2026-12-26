@@ -46,7 +46,7 @@ class DesktopLandscapePlayerTest {
     @Test fun bestPartSeeksOnceAndDoesNotCarryTheOldTargetToTheNextSong() =
         verify(1360, 800, verifyBestPart = true)
 
-    @Test fun classicFullBleedCoversLeftEdgeKeepsToolbarCenteredAndClosesPanesOnClick() =
+    @Test fun classicFullBleedUsesLiquidGlassChromeCenteredTransportAndWideLyrics() =
         verifyFullBleed(layout = PlayerLayout.CLASSIC, expectFullBleed = true)
 
     @Test fun centeredLayoutIgnoresClassicFullBleedArtwork() =
@@ -54,8 +54,8 @@ class DesktopLandscapePlayerTest {
 
     private fun verifyFullBleed(layout: PlayerLayout, expectFullBleed: Boolean) =
         kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
-            val width = 1360
-            val height = 800
+            val width = 1600
+            val height = 900
             val uiTest = createDesktopComposeUiTest(width = width, height = height)
             uiTest.runTest {
                 with(uiTest) {
@@ -121,16 +121,22 @@ class DesktopLandscapePlayerTest {
                         assertEquals(height.toFloat(), bleed.bottom.value, 1f)
                         assertEquals(expectedWidth.value, bleed.right.value, 1f)
                         onNodeWithTag("landscape-artwork").assertDoesNotExist()
+                        onNodeWithTag("landscape-output-controls").assertDoesNotExist()
 
-                        val columns = onNodeWithTag("landscape-columns").getUnclippedBoundsInRoot()
-                        val actionBounds = onNodeWithTag("landscape-output-controls").getUnclippedBoundsInRoot()
-                        assertEquals((columns.left.value + columns.right.value) / 2f,
-                            (actionBounds.left.value + actionBounds.right.value) / 2f, 1f)
+                        val topRightPill = onNodeWithTag("centered-apple-top-right-pill").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(topRightPill.right.value > width - 100f && topRightPill.top.value < 100f)
+                        val bottomRightPill = onNodeWithTag("centered-apple-bottom-right-pill").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(bottomRightPill.right.value > width - 100f && bottomRightPill.bottom.value > height - 100f)
+                        onNodeWithContentDescription("Shuffle off").assertIsDisplayed()
+                        onNodeWithContentDescription("Repeat off").assertIsDisplayed()
 
                         onNodeWithContentDescription("Lyrics").performClick()
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
                         assertEquals(bleed, onNodeWithTag("landscape-fullbleed-artwork").getUnclippedBoundsInRoot())
+                        val lyricsBody = onNodeWithTag("landscape-lyrics-body").getUnclippedBoundsInRoot()
+                        assertTrue(lyricsBody.right.value > 1400f, "Wide lyrics should extend beyond old 1100dp cap: $lyricsBody")
+                        assertTrue((lyricsBody.right - lyricsBody.left).value > 600f, "Wide lyrics should fill the right pane: $lyricsBody")
                         onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 300f)) }
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
