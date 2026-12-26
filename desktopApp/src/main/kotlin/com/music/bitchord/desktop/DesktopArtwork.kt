@@ -60,7 +60,7 @@ internal object DesktopArtworkCache {
      * large one does not decide it may hold half a gigabyte of thumbnails.
      */
     internal val budgetBytes: Long =
-        (Runtime.getRuntime().maxMemory() / 24).coerceIn(16L * 1024 * 1024, 24L * 1024 * 1024)
+        (Runtime.getRuntime().maxMemory() / 48).coerceIn(12L * 1024 * 1024, 16L * 1024 * 1024)
 
     private val artworkHttp by lazy {
         Http.imageClient.newBuilder()

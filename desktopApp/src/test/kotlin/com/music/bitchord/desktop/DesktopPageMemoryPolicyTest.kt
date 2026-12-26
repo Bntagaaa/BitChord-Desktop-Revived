@@ -47,4 +47,8 @@ class DesktopPageMemoryPolicyTest {
     @Test fun trimIdleModulesDoesNotInitializeRuntimeWhenUnused() {
         DesktopModuleSource.trimIdle()
     }
+
+    @Test fun trimIdleRuntimesCompletesSafely() {
+        DesktopPageMemoryPolicy.trimIdleRuntimes()
+    }
 }

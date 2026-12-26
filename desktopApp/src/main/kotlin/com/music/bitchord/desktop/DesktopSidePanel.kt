@@ -82,6 +82,7 @@ internal fun DesktopSidePanelColumn(
                 fallbackColor = panelFill,
                 frostedFallbackAlpha = 0.73f,
                 frostedBlurRadiusDp = 40f,
+                frostedBackdropBlur = LocalDesktopHaze.current == null,
             )
         } else {
             Modifier.background(panelFill)

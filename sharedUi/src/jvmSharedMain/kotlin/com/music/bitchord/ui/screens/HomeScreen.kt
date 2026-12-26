@@ -71,7 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -196,48 +196,60 @@ private fun Modifier.desktopVerticalScrollFadeWhen(
     topFadeHeight: Dp = TOP_SCROLL_FADE_HEIGHT,
     canScrollBackward: () -> Boolean,
     canScrollForward: () -> Boolean,
-): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
+): Modifier = graphicsLayer {
+    compositingStrategy = if (canScrollBackward() || canScrollForward()) {
+        CompositingStrategy.Offscreen
+    } else {
+        CompositingStrategy.Auto
+    }
+}.drawWithCache {
+    // Limit masks in small scrolling panels so the bands can never cover the entire viewport.
+    // A zero top height turns the top band off without touching the bottom one.
+    val topPx = minOf(topFadeHeight.toPx(), size.height / 3f).coerceAtLeast(0f)
+    val bottomPx = minOf(54.dp.toPx(), size.height / 3f).coerceAtLeast(0f)
+    val topBrush = if (topPx > 0f) {
+        // A band tall enough to sit under a floating top bar eases in, so that rows are
+        // nearly gone behind the pills and title rather than half visible.
+        if (topFadeHeight > TOP_SCROLL_FADE_HEIGHT) {
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.45f to Color.Black.copy(alpha = 0.12f),
+                1f to Color.Black,
+                startY = 0f,
+                endY = topPx,
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.Black),
+                startY = 0f,
+                endY = topPx,
+            )
+        }
+    } else null
+    val bottomBrush = if (bottomPx > 0f) {
+        Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = size.height - bottomPx,
+            endY = size.height,
+        )
+    } else null
+    onDrawWithContent {
         drawContent()
-        // Limit masks in small scrolling panels so the bands can never cover the entire viewport.
-        // A zero top height turns the top band off without touching the bottom one.
-        val topPx = minOf(topFadeHeight.toPx(), size.height / 3f).coerceAtLeast(0f)
-        val bottomPx = minOf(54.dp.toPx(), size.height / 3f).coerceAtLeast(0f)
-        if (bottomPx <= 0f) return@drawWithContent
-        if (topPx > 0f && canScrollBackward()) {
-            // A band tall enough to sit under a floating top bar eases in, so that rows are
-            // nearly gone behind the pills and title rather than half visible.
-            val brush = if (topFadeHeight > TOP_SCROLL_FADE_HEIGHT) {
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.45f to Color.Black.copy(alpha = 0.12f),
-                    1f to Color.Black,
-                    startY = 0f,
-                    endY = topPx,
-                )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startY = 0f,
-                    endY = topPx,
-                )
-            }
+        if (bottomPx <= 0f) return@onDrawWithContent
+        if (topBrush != null && canScrollBackward()) {
             drawRect(
-                brush = brush,
+                brush = topBrush,
                 blendMode = BlendMode.DstIn,
             )
         }
-        if (canScrollForward()) {
+        if (bottomBrush != null && canScrollForward()) {
             drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startY = size.height - bottomPx,
-                    endY = size.height,
-                ),
+                brush = bottomBrush,
                 blendMode = BlendMode.DstIn,
             )
         }
     }
+}
 
 /** How far the Listen now heading and feed sit above the shared top inset. */
 private val HOME_TITLE_LIFT = 28.dp

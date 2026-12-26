@@ -125,8 +125,11 @@ private fun desktopMain(
         withContext(Dispatchers.IO) {
             runCatching { DesktopPresence.install(DesktopApplicationResources.owner) }
                 .onFailure { DesktopTrackLog.log("presence initialization failed: ${it.javaClass.simpleName}") }
+            if (DesktopPlatform.isWindows) preloadCaptionIconFont()
+        }
+        delay(3_500L)
+        withContext(Dispatchers.IO) {
             DesktopAppleMusicCanvas.warmToken()
-            DesktopSpotifyLibraryAuth.warmTokens()
         }
     }
     // Closing puts the window away rather than ending the process, while there is a tray icon to
@@ -376,7 +379,10 @@ private fun desktopMain(
                 DesktopWindowsCaptionAppearance.setDarkMode(isDarkTheme)
             }
         }
-        LaunchedEffect(composeWindow, appIcon) {
+        LaunchedEffect(composeWindow, appIcon, startup) {
+            startup.awaitInteractive()
+            DesktopWindowIcon.applyAndSync(composeWindow, appIcon, syncSystemLauncher = false)
+            delay(2_000L)
             DesktopWindowIcon.applyAndSync(composeWindow, appIcon, syncSystemLauncher = true)
         }
         DisposableEffect(composeWindow) {

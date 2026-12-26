@@ -629,6 +629,11 @@ object YtMusicRepository {
      * parallel and a feed that fails or is simply empty (a fresh account has
      * no saved albums) is dropped rather than failing the whole page.
      */
+    /** Fetches only the Playlists shelf for lightweight startup sidebar hydration. */
+    suspend fun playlistsShelf(): Result<List<ShelfItem>> = call("library:playlistsShelf") {
+        libraryItemsPaged(LIBRARY_PLAYLISTS)
+    }
+
     suspend fun library(): Result<LibraryPage> = call("library") {
         coroutineScope {
             // Liked Music is read one page at a time. The first page is what

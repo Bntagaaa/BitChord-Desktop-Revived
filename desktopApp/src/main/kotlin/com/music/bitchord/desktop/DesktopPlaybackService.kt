@@ -58,7 +58,7 @@ internal class DesktopPlaybackService(
     val selectedSong = mutableStateOf<Song?>(null)
     val liveQueue = mutableStateOf(DesktopQueue())
     val history = mutableStateOf<List<Song>>(emptyList())
-    val likedIds = mutableStateOf<Set<String>>(persistence.likedIds())
+    val likedIds = mutableStateOf<Set<String>>(emptySet())
     private val pendingActions = ArrayDeque<() -> Unit>()  // AWT event thread
     private var restored = false
     val position = PlaybackPosition()
@@ -136,10 +136,14 @@ internal class DesktopPlaybackService(
         val started = System.nanoTime()
         val restoredSession = try {
             withContext(Dispatchers.IO) {
-                DesktopQueue.restored(
-                    persistence.queue(),
-                    persistence.string("queue_index", "0").toIntOrNull() ?: 0,
-                ) to persistence.history()
+                Triple(
+                    DesktopQueue.restored(
+                        persistence.queue(),
+                        persistence.string("queue_index", "0").toIntOrNull() ?: 0,
+                    ),
+                    persistence.history(),
+                    persistence.likedIds(),
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -148,9 +152,12 @@ internal class DesktopPlaybackService(
             null
         }
         if (closed.get()) return@async
-        restoredSession?.let { (queue, savedHistory) ->
+        restoredSession?.let { (queue, savedHistory, savedLikedIds) ->
             liveQueue.value = queue
             history.value = savedHistory
+            if (likedIds.value.isEmpty() && savedLikedIds.isNotEmpty()) {
+                likedIds.value = savedLikedIds
+            }
         }
         restored = true
         partySync.start()

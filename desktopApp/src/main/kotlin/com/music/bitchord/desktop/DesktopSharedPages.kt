@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
 internal object DesktopAppUiHost : AppUiHost {
     override suspend fun releaseMotion(album: String, artist: String): com.music.bitchord.data.canvas.CanvasArtwork? {
         if (!DesktopPlayerSettings.animatedCanvas.value) return null
+        if (DesktopAppearanceSettings.reduceAnimation.value || DesktopPowerSaving.active.value) return null
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             DesktopCanvasClient.lookupAlbum(album, artist)?.toShared()
         }
@@ -64,6 +65,7 @@ internal object DesktopAppUiHost : AppUiHost {
     override suspend fun artistMotion(browseId: String, artistName: String): com.music.bitchord.data.canvas.CanvasArtwork? {
         if (!DesktopPlayerSettings.animatedCanvas.value) return null
         if (DesktopAppearanceSettings.disableArtistVideo.value) return null
+        if (DesktopAppearanceSettings.reduceAnimation.value || DesktopPowerSaving.active.value) return null
         val art = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             DesktopAppleArtistArtRepository.artFor(artistName)
         } ?: return null
@@ -182,7 +184,7 @@ internal fun <T : Any> DesktopPointerMenuHost(
     modifier: Modifier = Modifier,
     content: @Composable (open: (T) -> Unit) -> Unit,
 ) {
-    var pointer by remember { mutableStateOf(Offset.Zero) }
+    val pointer = remember { arrayOf(Offset.Zero) }
     var target by remember { mutableStateOf<Pair<T, Offset>?>(null) }
     Box(
         modifier
@@ -191,12 +193,12 @@ internal fun <T : Any> DesktopPointerMenuHost(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        event.changes.firstOrNull()?.let { pointer = it.position }
+                        event.changes.firstOrNull()?.let { pointer[0] = it.position }
                     }
                 }
             },
     ) {
-        content { item -> target = item to pointer }
+        content { item -> target = item to pointer[0] }
         target?.let { (item, at) ->
             Box(
                 Modifier

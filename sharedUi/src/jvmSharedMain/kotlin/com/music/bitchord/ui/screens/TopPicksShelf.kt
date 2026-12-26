@@ -630,10 +630,11 @@ private fun CardMotion(
 
 /** The cover size the backdrop is cut from: it ends up 48px wide, so a small copy is plenty. */
 private const val BACKDROP_SOURCE_PX = 160
-/** Brief grace period before querying motion artwork so still thumbnails decode first. */
-private const val MOTION_LOOKUP_DELAY_MS = 400L
-/** Cap ambient card canvas loops at ~30fps to cut Skia redraw cost on 60–144Hz monitors. */
+/** Grace period before querying motion artwork so still thumbnails and initial UI settle first. */
+private const val MOTION_LOOKUP_DELAY_MS = 2_500L
+/** Cap ambient card canvas loops at ~30fps mobile / ~20fps desktop to cut Skia redraw cost. */
 private const val MIN_LOOP_FRAME_NS = 33_000_000L
+private const val DESKTOP_MIN_LOOP_FRAME_NS = 50_000_000L
 
 // ---- Made for You stations ---------------------------------------------------
 
@@ -703,6 +704,7 @@ private fun String?.whenArtworkReady(): String? = if (LocalArtworkImages.current
 /** One full breath of the stations' motion. Slow on purpose: it is a cover, not a spinner. */
 private const val STATION_PERIOD_MS = 9_000
 private const val MIN_LOOP_FRAME_MS = 33L
+private const val DESKTOP_MIN_LOOP_FRAME_MS = 50L
 
 /**
  * A 0→1 loop of [periodMs], held wherever it is while [LocalArtworkMotion] is
@@ -716,7 +718,10 @@ private fun loopPhase(periodMs: Int): State<Float> {
     val phase = remember { mutableFloatStateOf(0f) }
     val running = LocalArtworkMotion.current
     val scrolling = LocalArtworkScrolling.current
-    LaunchedEffect(running, periodMs, scrolling) {
+    val desktop = LocalDesktopCompactHeadings.current
+    val minFrameMs = if (desktop) DESKTOP_MIN_LOOP_FRAME_MS else MIN_LOOP_FRAME_MS
+    val minFrameNs = if (desktop) DESKTOP_MIN_LOOP_FRAME_NS else MIN_LOOP_FRAME_NS
+    LaunchedEffect(running, periodMs, scrolling, minFrameMs, minFrameNs) {
         if (!running) return@LaunchedEffect
         var last = Long.MIN_VALUE
         while (true) {
@@ -726,13 +731,13 @@ private fun loopPhase(periodMs: Int): State<Float> {
                 snapshotFlow { scrolling() }.first { !it }
                 last = Long.MIN_VALUE
             }
-            if (last != Long.MIN_VALUE) delay(MIN_LOOP_FRAME_MS)
+            if (last != Long.MIN_VALUE) delay(minFrameMs)
             withFrameNanos { now ->
                 if (last == Long.MIN_VALUE) {
                     last = now
                 } else {
                     val elapsed = now - last
-                    if (elapsed >= MIN_LOOP_FRAME_NS) {
+                    if (elapsed >= minFrameNs) {
                         phase.floatValue = (phase.floatValue + elapsed / (periodMs * 1_000_000f)) % 1f
                         last = now
                     }

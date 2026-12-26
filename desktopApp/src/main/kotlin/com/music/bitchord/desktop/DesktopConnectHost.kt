@@ -1476,14 +1476,24 @@ internal object DesktopConnectHost {
     @Volatile private var server: DesktopConnectServer? = null
     private var snapshotForwardJob: Job? = null
     private var pairForwardJob: Job? = null
+    private var deferredStartJob: Job? = null
     private var attachedService: DesktopPlaybackService? = null
 
     @Synchronized
     fun attach(service: DesktopPlaybackService) {
         CrossControlLog.sink = { DesktopTrackLog.log(it) }
         attachedService = service
+        deferredStartJob?.cancel()
+        deferredStartJob = null
         if (_enabled.value) {
-            startInternal(service)
+            deferredStartJob = scope.launch {
+                delay(2_000L)
+                synchronized(this@DesktopConnectHost) {
+                    if (_enabled.value && attachedService === service && server == null) {
+                        startInternal(service)
+                    }
+                }
+            }
         }
         PhoneConnectController.attachService(service)
     }
@@ -1491,6 +1501,8 @@ internal object DesktopConnectHost {
     @Synchronized
     fun detach(service: DesktopPlaybackService) {
         if (attachedService !== service) return
+        deferredStartJob?.cancel()
+        deferredStartJob = null
         attachedService = null
         PhoneConnectController.detachService()
         stopInternal()
@@ -1501,6 +1513,8 @@ internal object DesktopConnectHost {
         if (_enabled.value == value) return
         _enabled.value = value
         persistence.saveBoolean(KEY_ENABLED, value)
+        deferredStartJob?.cancel()
+        deferredStartJob = null
         if (value) {
             attachedService?.let(::startInternal)
         } else {
@@ -1553,7 +1567,15 @@ internal object DesktopConnectHost {
 
     internal suspend fun awaitRunningSnapshot(timeoutMs: Long = 2_000L): DesktopConnectServer.Snapshot {
         val current = _state.value
-        if (!_enabled.value || current.running || server == null) return current
+        if (!_enabled.value || current.running) return current
+        synchronized(this) {
+            if (_enabled.value && server == null && attachedService != null) {
+                deferredStartJob?.cancel()
+                deferredStartJob = null
+                startInternal(attachedService!!)
+            }
+        }
+        if (server == null) return _state.value
         withTimeoutOrNull(timeoutMs) {
             _state.first { it.running || it.error != null || !_enabled.value || server == null }
         }

@@ -281,8 +281,13 @@ private class DrawBackdropNode(
 
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         clip = true
-        shape = shapeProvider.shape
-        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        val resolvedShape = shapeProvider.shape
+        shape = resolvedShape
+        compositingStrategy = if (resolvedShape === androidx.compose.ui.graphics.RectangleShape) {
+            androidx.compose.ui.graphics.CompositingStrategy.Auto
+        } else {
+            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        }
     }
 
     private var layoutCoordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
