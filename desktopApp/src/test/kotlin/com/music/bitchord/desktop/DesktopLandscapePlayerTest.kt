@@ -52,6 +52,88 @@ class DesktopLandscapePlayerTest {
     @Test fun centeredLayoutIgnoresClassicFullBleedArtwork() =
         verifyFullBleed(layout = PlayerLayout.CENTERED, expectFullBleed = false)
 
+    @Test fun classicFullBleedVideoUsesCenteredMusicVideoLayout() =
+        kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
+            val width = 1600
+            val height = 900
+            val uiTest = createDesktopComposeUiTest(width = width, height = height)
+            uiTest.runTest {
+                with(uiTest) {
+                    mainClock.autoAdvance = false
+                    val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
+                    val host = object : PlayerHost by DesktopPlayerHost {
+                        override val musicVideoEnabled = MutableStateFlow(true)
+                        override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
+                            override val lastPlayerScreen = lastScreen
+                            override val playerLayout = MutableStateFlow(PlayerLayout.CLASSIC)
+                            override val fullBleedArtwork = MutableStateFlow(true)
+                            override val reduceAnimation = MutableStateFlow(false)
+                            override val reduceDynamicBlur = MutableStateFlow(true)
+                            override val animatedCanvas = MutableStateFlow(false)
+                            override val hideSongStatus = MutableStateFlow(false)
+                            override val hideVolumeBar = MutableStateFlow(false)
+                            override val syncedLyrics = MutableStateFlow(true)
+                            override fun setLastPlayerScreen(value: LastPlayerScreen) { lastScreen.value = value }
+                        }
+                        override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
+                        @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = null
+                        @Composable override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) {
+                            LaunchedEffect(videoId) { onRenderedChanged(true) }
+                            Box(modifier)
+                        }
+                    }
+                    PlayerPlatform.install(host)
+                    DesktopWindowMode.exit()
+                    val mounted = mutableStateOf(true)
+                    val song = Song("video-a", "Classic Full Bleed Video", "Test Artist", null, isVideo = true)
+                    val playhead = PlaybackPosition().apply { report(28_000) }
+                    try {
+                        setContent {
+                            if (mounted.value) MaterialTheme(colorScheme = darkColorScheme(primary = Color.White)) {
+                                DesktopPlayerSheet(true, onDismiss = {}, dragToDismiss = false) { windowWidth, windowHeight ->
+                                    NowPlayingScreen(song = song, isPlaying = false, isLoading = false,
+                                        position = playhead, durationMs = 400_000,
+                                        audioVersionSwitching = false, qualityUpgraded = false,
+                                        queue = listOf(song), queueIndex = 0, hasPrevious = true, hasNext = true,
+                                        repeatMode = 0, shuffleEnabled = false, autoplayEnabled = false,
+                                        signedIn = true, accountName = null, likeStatus = LikeStatus.INDIFFERENT,
+                                        onToggleLike = {}, onPlayPause = {}, onNext = {}, onPrevious = {},
+                                        onBlockedControl = {}, onSeek = {}, onSeekFraction = {}, onToggleShuffle = {},
+                                        onCycleRepeat = {}, onToggleAutoplay = {}, onJumpTo = {}, onRemoveFromQueue = {},
+                                        onMoveInQueue = { _, _ -> }, onClearQueue = {}, onOpenMenu = {}, onOpenAlbum = {},
+                                        onOpenArtist = { _, _ -> }, onOpenPlaybackSource = {}, onListenTogether = {},
+                                        lyrics = listOf(LyricLine(0, "First lyric"), LyricLine(20_000, "Current lyric")),
+                                        lyricsSource = LyricsSource.KUGOU, lyricsProviderStates = emptyMap(),
+                                        onSelectLyricsProvider = {}, lyricsUnavailable = false, lyricsOffsetOpen = false,
+                                        onDismissLyricsOffset = {}, windowWidth = windowWidth, windowHeight = windowHeight)
+                                }
+                            }
+                        }
+                        mainClock.advanceTimeBy(2500)
+                        waitForIdle()
+                        onNodeWithTag("desktop-video-sidebar").assertDoesNotExist()
+                        onNodeWithTag("centered-video-quality").assertIsDisplayed()
+                        onNodeWithTag("centered-apple-top-right-pill").assertIsDisplayed()
+                        onNodeWithTag("centered-apple-bottom-right-pill").assertIsDisplayed()
+
+                        onNodeWithContentDescription("Lyrics").performClick()
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        onNodeWithTag("centered-video-lyrics-pane").assertIsDisplayed()
+
+                        onNodeWithContentDescription("Up next").performClick()
+                        mainClock.advanceTimeBy(600)
+                        waitForIdle()
+                        onNodeWithTag("centered-video-queue-pane").assertIsDisplayed()
+                    } finally {
+                        runOnIdle { mounted.value = false; DesktopWindowMode.exit() }
+                        waitForIdle()
+                        PlayerPlatform.install(DesktopPlayerHost)
+                    }
+                }
+            }
+        }
+
     private fun verifyFullBleed(layout: PlayerLayout, expectFullBleed: Boolean) =
         kotlinx.coroutines.test.runTest(timeout = 3.minutes) {
             val width = 1600

@@ -760,12 +760,14 @@ fun NowPlayingScreen(
 
     val videoEnabled by PlayerPlatform.host.musicVideoEnabled.collectAsStateWithLifecycle()
     val selectedPlayerLayout by PlayerSettings.playerLayout.collectAsStateWithLifecycle()
+    val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val desktopVideo = videoEnabled && song.isVideo && PlayerPlatform.host.musicVideoFullscreen != null
-    val classicDesktopVideo = desktopVideo && selectedPlayerLayout != PlayerLayout.CENTERED
-    val centeredDesktopVideo = selectedPlayerLayout == PlayerLayout.CENTERED &&
+    val classicFullBleedVideoEligible = selectedPlayerLayout == PlayerLayout.CLASSIC && fullBleedArt
+    val centeredDesktopVideo = (selectedPlayerLayout == PlayerLayout.CENTERED || classicFullBleedVideoEligible) &&
         desktopVideo &&
         windowWidth >= 560.dp &&
         windowHeight >= 420.dp
+    val classicDesktopVideo = desktopVideo && !centeredDesktopVideo
     // Whether the picture has a frame on screen; initialized from any already-live
     // surface (e.g. mini-player video) so re-entering fullscreen never reloads or flashes.
     var videoRendered by remember(song.videoId) {
@@ -1328,7 +1330,6 @@ fun NowPlayingScreen(
             )
         }
     }
-    val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     // Full-bleed is a phone idiom. What the width has to rule out is a player
     // running a foot wider than the column of controls under it — edge to edge
     // meaning "a picture, and separately some controls" rather than "the
@@ -2322,7 +2323,74 @@ fun NowPlayingScreen(
                 }
 
                 when (selectedPlayerLayout) {
-                    PlayerLayout.CLASSIC -> {
+                    PlayerLayout.CLASSIC -> if (centeredDesktopVideo) {
+                        CenteredMusicVideoLayout(
+                            videoActive = true,
+                            videoRendered = videoRendered,
+                            pane = activePane,
+                            isPlaying = isPlaying,
+                            reduceMotion = reducePlayerMotion,
+                            onToggleLyrics = toggleLyrics,
+                            onToggleQueue = toggleQueue,
+                            onClosePane = {
+                                queueOpen = false
+                                closeLyrics()
+                            },
+                            onOpenQuality = { showVideoQuality = true },
+                            onOpenOutput = openAnchoredAudioOutput,
+                            audioOutputOpen = showAudioOutput,
+                            background = landscapeBackground,
+                            artwork = landscapeArtworkSlot,
+                            video = {
+                                MusicVideoSurface(
+                                    videoId = song.videoId,
+                                    modifier = Modifier.fillMaxSize(),
+                                    fit = true,
+                                    onRenderedChanged = { videoRendered = it },
+                                )
+                            },
+                            header = { compact, active ->
+                                LandscapeTrackHeader(
+                                    compact = compact,
+                                    song = song,
+                                    caption = null,
+                                    onOpenCaption = openPlaybackOrigin,
+                                    onOpenAlbum = onOpenAlbum,
+                                    onOpenArtist = onOpenArtist,
+                                    active = active,
+                                    reduceMotion = reducePlayerMotion,
+                                    actions = {
+                                        LandscapeTrackActions(song, signedIn, likeStatus, showRevertCue, onToggleLike, onOpenMenu)
+                                    },
+                                )
+                            },
+                            lyricStrip = landscapeLyricStrip,
+                            scrubber = landscapeScrubber,
+                            transport = { compact ->
+                                CenteredTransportRow(
+                                    isPlaying = isPlaying,
+                                    isLoading = isLoading || audioVersionSwitching,
+                                    previousEnabled = !controlsLocked &&
+                                        (hasPrevious || pastRestartPoint),
+                                    nextEnabled = !controlsLocked && hasNext,
+                                    shuffleEnabled = shuffleEnabled,
+                                    repeatMode = repeatMode,
+                                    onPrevious = onPrevious,
+                                    onPlayPause = onPlayPause,
+                                    onNext = onNext,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onCycleRepeat = onCycleRepeat,
+                                    compact = compact,
+                                )
+                            },
+                            volume = landscapeVolume,
+                            volumeLevel = { volume.level.value },
+                            onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
+                            onVolumeChangeFinished = onVolumeChangeFinished,
+                            lyricsPane = landscapeLyricsPane,
+                            queuePane = landscapeQueuePane,
+                        )
+                    } else {
                         val classicFullBleedDocked = classicFullBleedGlass && activePane != PlayerPane.Main
                         LandscapePlayerLayout(
                         trackKey = song.videoId,
