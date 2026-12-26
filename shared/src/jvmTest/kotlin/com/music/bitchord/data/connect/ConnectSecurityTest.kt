@@ -1,211 +1,118 @@
 package com.music.bitchord.data.connect
 
-import kotlinx.coroutines.launch
+import java.nio.charset.StandardCharsets
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ConnectSecurityTest {
+    private fun hexDecode(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
 
+    private fun hexEncode(bytes: ByteArray): String =
+        bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    /**
+     * Exact shared test vector from BitChord Android (`ConnectCryptoTest`),
+     * BitChord PC (`crypto.test.ts`), and BitChord Rust (`src/connect/crypto.rs`).
+     */
     @Test
-    fun identityKeyPairRoundTripsSerializationAndFingerprint() {
-        val id = ConnectCrypto.IdentityKeyPair.generate()
-        assertEquals(64, id.fingerprint.length)
-        assertEquals(19, id.shortFingerprint().length) // XXXX-XXXX-XXXX-XXXX
+    fun matchesAndroidAndRustVector() {
+        val client = ConnectCrypto.P256KeyPair.fromRawPrivate(ByteArray(32) { 0x11 })
+        val server = ConnectCrypto.P256KeyPair.fromRawPrivate(ByteArray(32) { 0x22 })
+        val clientNonce = hexDecode("000102030405060708090a0b0c0d0e0f")
+        val serverNonce = hexDecode("101112131415161718191a1b1c1d1e1f")
 
-        val restored = ConnectCrypto.IdentityKeyPair.deserialize(id.serialize())
-        assertNotNull(restored)
-        assertEquals(id.fingerprint, restored.fingerprint)
-        assertEquals(id.publicKeyBase64, restored.publicKeyBase64)
-    }
-
-    @Test
-    fun sessionCipherEncryptsDecryptsAndRejectsTamperOrReplay() {
-        val clientEph = ConnectCrypto.generateEcKeyPair()
-        val hostEph = ConnectCrypto.generateEcKeyPair()
-        val secretC = ConnectCrypto.ecdhSharedSecret(clientEph.private, hostEph.public.encoded)
-        val secretH = ConnectCrypto.ecdhSharedSecret(hostEph.private, clientEph.public.encoded)
-        assertTrue(secretC.contentEquals(secretH))
-
-        val transcript = ConnectCrypto.sha256("test-transcript".toByteArray())
-        val keysC = ConnectCrypto.deriveSessionKeys(secretC, transcript)
-        val keysH = ConnectCrypto.deriveSessionKeys(secretH, transcript)
-
-        val clientCipher = ConnectCrypto.SessionCipher(keysC, isClient = true)
-        val hostCipher = ConnectCrypto.SessionCipher(keysH, isClient = false)
-
-        val frame0 = clientCipher.encryptString("""{"type":"ping","clientMs":1}""")
-        val frame1 = clientCipher.encryptString("""{"type":"ping","clientMs":2}""")
-
-        assertEquals("""{"type":"ping","clientMs":1}""", hostCipher.decryptString(frame0))
-
-        // Replay of frame0 must fail
-        assertFailsWith<ConnectSecurityException> {
-            hostCipher.decryptString(frame0)
-        }
-
-        // Tampered frame1 must fail without advancing rxSeq
-        val tampered = frame1.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0xFF).toByte() }
-        assertFailsWith<ConnectSecurityException> {
-            hostCipher.decryptString(tampered)
-        }
-
-        // Authentic frame1 still decrypts cleanly
-        assertEquals("""{"type":"ping","clientMs":2}""", hostCipher.decryptString(frame1))
-    }
-
-    @Test
-    fun transcriptSignatureAndTokenProofVerifyCorrectly() {
-        val clientId = ConnectCrypto.IdentityKeyPair.generate()
-        val hostId = ConnectCrypto.IdentityKeyPair.generate()
-        val clientHello = ConnectV2ClientHello(
-            clientId = "phone-1",
-            clientIdPub = clientId.publicKeyBase64,
-            clientEphPub = ConnectCrypto.encodeBase64Url(ConnectCrypto.generateEcKeyPair().public.encoded),
-            clientNonce = ConnectCrypto.encodeBase64Url(ConnectCrypto.randomBytes(32)),
+        assertEquals(
+            "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
+            hexEncode(client.pubBytes),
         )
-        val hostHello = ConnectV2HostHello(
-            deviceId = "pc-1",
-            deviceName = "Desk",
-            platform = "pc",
-            hostIdPub = hostId.publicKeyBase64,
-            hostEphPub = ConnectCrypto.encodeBase64Url(ConnectCrypto.generateEcKeyPair().public.encoded),
-            hostNonce = ConnectCrypto.encodeBase64Url(ConnectCrypto.randomBytes(32)),
-            signature = "",
+
+        val shared = client.agree(server.pubBytes)
+        assertContentEquals(shared, server.agree(client.pubBytes))
+        assertEquals(
+            "ccfc261f58193c98ca4ad4a53bbac6f0ee29bc4d48438090446908622ca79af6",
+            hexEncode(shared),
         )
-        val transcript = ConnectCrypto.computeTranscriptHash(clientHello, hostHello)
-        val hostSig = ConnectCrypto.signTranscript(hostId.privateKey, transcript, ConnectSecureChannel.LABEL_HOST_HELLO)
-        assertTrue(ConnectCrypto.verifyTranscript(hostId.publicKeyBase64, transcript, ConnectSecureChannel.LABEL_HOST_HELLO, hostSig))
-        assertFalse(ConnectCrypto.verifyTranscript(clientId.publicKeyBase64, transcript, ConnectSecureChannel.LABEL_HOST_HELLO, hostSig))
 
-        val token = ConnectCrypto.generateToken()
-        val proof = ConnectCrypto.computeTokenProof(token, transcript, ConnectSecureChannel.LABEL_TOKEN_PROOF)
-        assertTrue(ConnectCrypto.verifyTokenProof(token, transcript, ConnectSecureChannel.LABEL_TOKEN_PROOF, proof))
-        assertFalse(ConnectCrypto.verifyTokenProof("wrong-token", transcript, ConnectSecureChannel.LABEL_TOKEN_PROOF, proof))
+        val script = ConnectCrypto.transcript(
+            clientId = "pc-1",
+            serverId = "phone-1",
+            clientNonce = clientNonce,
+            serverNonce = serverNonce,
+            clientPub = client.pubBytes,
+            serverPub = server.pubBytes,
+        )
+        assertEquals(
+            "917f3df64a233368e3e6fd15c9a0299a88097a7e5f5c85373af37c212eb2cecd",
+            hexEncode(script),
+        )
+        assertEquals("015679", ConnectCrypto.pairingCode(shared, script))
 
-        val rev1 = ConnectCrypto.deriveReverseToken(token, "pc-1", "phone-1")
-        val rev2 = ConnectCrypto.deriveReverseToken(token, "pc-1", "phone-2")
-        assertNotEquals(token, rev1)
-        assertNotEquals(rev1, rev2)
+        val key = ConnectCrypto.pairingKey(shared, script)
+        assertEquals(
+            "4395c41fe2edb50476682d294cc441beb83c3721cb756b86afe3a516db84d6bb",
+            hexEncode(key),
+        )
+
+        val (c2s, s2c) = ConnectCrypto.sessionKeys(key, clientNonce, serverNonce)
+        assertEquals(
+            "5a1cc364da8fec0cff7e5e1e14bab99412c950ea5b07f52ebad3144feed8c4cd",
+            hexEncode(c2s),
+        )
+        assertEquals(
+            "5e0773202f352971f0ee9669dadf26d312e69dcb487e563f048af3bf45471565",
+            hexEncode(s2c),
+        )
+
+        val pc = ConnectCrypto.Channel(sendKey = c2s, receiveKey = s2c)
+        val readyPlain = """{"t":"ready"}""".toByteArray(StandardCharsets.UTF_8)
+        val frame = pc.seal(readyPlain)
+        assertEquals(
+            "0000000000000001127adc3851297a36a8a24bdb9988b8f379cba30a0503bff86b86cd81b0",
+            hexEncode(frame),
+        )
+
+        val phone = ConnectCrypto.Channel(sendKey = s2c, receiveKey = c2s)
+        assertContentEquals(readyPlain, phone.open(frame))
+        // Replay rejected.
+        assertNull(phone.open(frame))
     }
 
     @Test
-    fun originAndHostChecksBlockBrowserAndDnsRebinding() {
-        assertFalse(ConnectCrypto.isOriginRejected(null))
-        assertFalse(ConnectCrypto.isOriginRejected(""))
-        assertTrue(ConnectCrypto.isOriginRejected("https://evil.example"))
-        assertTrue(ConnectCrypto.isOriginRejected("http://localhost:3000"))
+    fun ephemeralEcdhAndTamperProtectionWork() {
+        val a = ConnectCrypto.P256KeyPair.generate()
+        val b = ConnectCrypto.P256KeyPair.generate()
+        assertEquals(65, a.pubBytes.size)
+        assertEquals(0x04.toByte(), a.pubBytes[0])
+        assertContentEquals(a.agree(b.pubBytes), b.agree(a.pubBytes))
 
-        assertTrue(ConnectCrypto.isAllowedHostHeader("192.168.1.50:17420"))
-        assertTrue(ConnectCrypto.isAllowedHostHeader("[fe80::1]:17420"))
-        assertTrue(ConnectCrypto.isAllowedHostHeader("localhost:17420"))
-        assertTrue(ConnectCrypto.isAllowedHostHeader("my-pc.local:17420"))
-        assertTrue(ConnectCrypto.isAllowedHostHeader("my-pc.tail1234.ts.net:17420"))
-        assertTrue(ConnectCrypto.isAllowedHostHeader("desktop:17420"))
-        assertFalse(ConnectCrypto.isAllowedHostHeader("evil.com:17420"))
-        assertFalse(ConnectCrypto.isAllowedHostHeader("attacker.example.org"))
-    }
+        val key = ConnectCrypto.randomBytes(32)
+        val n1 = ConnectCrypto.nonce()
+        val n2 = ConnectCrypto.nonce()
+        val (c2s, s2c) = ConnectCrypto.sessionKeys(key, n1, n2)
+        assertNotEquals(hexEncode(c2s), hexEncode(s2c))
 
-    @Test
-    fun pairingGuardRateLimitsPinAndEnforcesSinglePromptSlot() {
-        var now = 1_000_000L
-        var rotated = 0
-        val guard = PairingGuard(clockMs = { now }, onGlobalLockout = { rotated++ })
+        val sender = ConnectCrypto.ChannelSender(c2s)
+        val receiver = ConnectCrypto.ChannelReceiver(c2s)
 
-        assertNull(guard.checkPinAllowed("192.168.1.10"))
-        repeat(4) { guard.recordPinFailure("192.168.1.10") }
-        assertNull(guard.checkPinAllowed("192.168.1.10"))
+        val f1 = sender.seal("first".toByteArray())
+        val f2 = sender.seal("second".toByteArray())
 
-        guard.recordPinFailure("192.168.1.10") // 5th failure triggers 30s lockout
-        assertNotNull(guard.checkPinAllowed("192.168.1.10"))
+        // Tampered ciphertext rejected.
+        val tampered = f1.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 0xff).toByte() }
+        assertNull(receiver.open(tampered))
 
-        now += 31_000L
-        assertNull(guard.checkPinAllowed("192.168.1.10"))
+        // Valid frames open in order, out-of-order/replay rejected.
+        assertEquals("second", String(receiver.open(f2)!!))
+        assertNull(receiver.open(f1)) // counter 1 <= 2 rejected
+        assertNull(receiver.open(ByteArray(10))) // truncated rejected
 
-        // Global failure budget across multiple IPs triggers rotation
-        repeat(10) { i -> guard.recordPinFailure("192.168.1.${20 + i}") }
-        assertEquals(1, rotated)
-        assertNotNull(guard.checkPinAllowed("192.168.1.99"))
-
-        // Single prompt slot prevents hijacking
-        val (r1, _) = guard.tryAcquirePromptSlot("192.168.1.5", "req-1")
-        assertEquals(PairingGuard.PromptAcquireResult.ACQUIRED, r1)
-        val (r2, _) = guard.tryAcquirePromptSlot("192.168.1.6", "req-2")
-        assertEquals(PairingGuard.PromptAcquireResult.BUSY, r2)
-
-        guard.releasePromptSlot("192.168.1.5", "req-1", declined = true)
-        val (r3, retry) = guard.tryAcquirePromptSlot("192.168.1.5", "req-3")
-        assertEquals(PairingGuard.PromptAcquireResult.RATE_LIMITED, r3)
-        assertNotNull(retry)
-
-        now += 16_000L
-        val (r4, _) = guard.tryAcquirePromptSlot("192.168.1.5", "req-4")
-        assertEquals(PairingGuard.PromptAcquireResult.ACQUIRED, r4)
-    }
-
-    @Test
-    fun pinValidationEnforcesMinimumSixDigits() {
-        assertFalse(ConnectCrypto.isValidPin("1234"))
-        assertFalse(ConnectCrypto.isValidPin("12345"))
-        assertTrue(ConnectCrypto.isValidPin("123456"))
-        assertTrue(ConnectCrypto.isValidPin("123456789012"))
-        assertFalse(ConnectCrypto.isValidPin("1234567890123"))
-        assertFalse(ConnectCrypto.isValidPin("12345a"))
-        val generated = ConnectCrypto.generatePin()
-        assertTrue(ConnectCrypto.isValidPin(generated))
-    }
-
-    @Test
-    fun concurrentSendEncryptedPreservesStrictSequenceOrdering() = kotlinx.coroutines.runBlocking {
-        val clientEph = ConnectCrypto.generateEcKeyPair()
-        val hostEph = ConnectCrypto.generateEcKeyPair()
-        val secret = ConnectCrypto.ecdhSharedSecret(clientEph.private, hostEph.public.encoded)
-        val transcript = ConnectCrypto.sha256("concurrent-order-test".toByteArray())
-        val keys = ConnectCrypto.deriveSessionKeys(secret, transcript)
-
-        val outgoing = kotlinx.coroutines.channels.Channel<io.ktor.websocket.Frame>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-        val incoming = kotlinx.coroutines.channels.Channel<io.ktor.websocket.Frame>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-        val fakeWs = object : io.ktor.websocket.WebSocketSession {
-            override val coroutineContext = kotlin.coroutines.EmptyCoroutineContext
-            override val incoming: kotlinx.coroutines.channels.ReceiveChannel<io.ktor.websocket.Frame> = incoming
-            override val outgoing: kotlinx.coroutines.channels.SendChannel<io.ktor.websocket.Frame> = outgoing
-            override val extensions: List<io.ktor.websocket.WebSocketExtension<*>> = emptyList()
-            override var masking: Boolean = false
-            override var maxFrameSize: Long = Long.MAX_VALUE
-            override suspend fun flush() {}
-            @Deprecated("Deprecated in Ktor")
-            override fun terminate() {}
-        }
-
-        val sender = ConnectSecureChannel.SecureSession(fakeWs, ConnectCrypto.SessionCipher(keys, isClient = true))
-        val receiverCipher = ConnectCrypto.SessionCipher(keys, isClient = false)
-
-        // Launch 32 coroutines on Dispatchers.Default sending 20 frames each concurrently (640 frames total).
-        val jobs = kotlinx.coroutines.coroutineScope {
-            (0 until 32).map { worker ->
-                launch(kotlinx.coroutines.Dispatchers.Default) {
-                    repeat(20) { idx ->
-                        sender.sendEncrypted("""{"w":$worker,"i":$idx}""")
-                    }
-                }
-            }
-        }
-        jobs.forEach { it.join() }
-        outgoing.close()
-
-        var count = 0
-        for (frame in outgoing) {
-            val bytes = (frame as io.ktor.websocket.Frame.Binary).data
-            // Must never throw Out-of-order or replayed frame!
-            val plain = receiverCipher.decryptString(bytes)
-            assertTrue(plain.startsWith("{\"w\":"))
-            count++
-        }
-        assertEquals(640, count)
+        val id = ConnectCrypto.randomId()
+        assertEquals(24, id.length)
+        assertTrue(id.all { it in '0'..'9' || it in 'a'..'f' })
     }
 }

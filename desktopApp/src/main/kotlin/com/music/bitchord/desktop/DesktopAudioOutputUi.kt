@@ -2,7 +2,7 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.ui.cursor.TextButton
 import com.music.bitchord.ui.cursor.clickable
-import com.music.bitchord.data.connect.CrossControlConnectionState
+import com.music.bitchord.data.connect.ConnectConnectionState
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.animation.animateColorAsState
@@ -111,18 +111,13 @@ internal fun DesktopAudioOutputMenu(
     val cast by DesktopPlayerHost.castState.collectAsState()
     val activeOutput by DesktopAudioOutputSettings.activeState.collectAsState()
     val phoneConnect by PhoneConnectController.state.collectAsState()
-    val hostState by DesktopConnectHost.state.collectAsState()
-    val diagResult by CrossControlDiagnosticsManager.result.collectAsState()
+    val remote by PhoneConnectController.remote.collectAsState()
     val openConnect = DesktopPlayerHost.onOpenConnect
     val pairedPhones = phoneConnect.devices.filter { it.paired }
 
     DisposableEffect(Unit) {
         val stop = PhoneConnectController.discover()
         onDispose(stop)
-    }
-
-    LaunchedEffect(Unit) {
-        CrossControlDiagnosticsManager.runDiagnostics(force = false)
     }
 
     DesktopMenuSurface(
@@ -143,36 +138,22 @@ internal fun DesktopAudioOutputMenu(
         AudioOutputChoices(page = false, onDismiss = onDismiss)
         if (pairedPhones.isNotEmpty() || openConnect != null) {
             AudioOutputMenuDivider()
-            AudioOutputSectionLabel("CROSS CONTROL")
+            AudioOutputSectionLabel("BITCHORD CONNECT")
         }
         pairedPhones.forEach { phone ->
             key(phone.id) {
-                CrossControlDeviceMenuRow(
+                ConnectDeviceMenuRow(
                     phone = phone,
-                    controlsThisPc = hostState.connectedClients.any { it.receiverId == phone.id },
-                    onConnect = { PhoneConnectController.connect(phone.id) },
-                    onCancel = onDismiss,
-                    onAlreadyConnected = onDismiss,
+                    isActiveOutput = remote.active && remote.deviceId == phone.id,
+                    onConnect = {
+                        PhoneConnectController.connect(phone.id)
+                        onDismiss()
+                    },
+                    onAlreadyActive = onDismiss,
                 )
             }
         }
         if (openConnect != null) {
-            val fw = diagResult?.firewall
-            val showFwTroubleshoot = fw != null &&
-                (fw.outcome == FirewallOutcome.BLOCKED || fw.outcome == FirewallOutcome.POTENTIALLY_BLOCKED) &&
-                hostState.connectedClients.isEmpty() &&
-                !phoneConnect.connected
-            if (showFwTroubleshoot || phoneConnect.error != null) {
-                AudioOutputMenuRow(
-                    name = "Troubleshoot Cross Control",
-                    description = phoneConnect.error ?: fw?.summary.orEmpty(),
-                    icon = DesktopIcons.Status.Error,
-                    arrow = true,
-                ) {
-                    onDismiss()
-                    openConnect()
-                }
-            }
             AudioOutputMenuRow(
                 name = DesktopSettingsPage.CONNECT.title,
                 icon = DesktopIcons.Audio.Phone,
@@ -545,30 +526,28 @@ private fun AudioOutputSectionLabel(title: String) {
     )
 }
 
-internal fun crossControlMenuStatusLabel(
+internal fun connectMenuStatusLabel(
     phone: PhoneConnectDevice,
-    controlsThisPc: Boolean,
+    isActiveOutput: Boolean,
 ): String = when {
-    controlsThisPc -> "Connected · Controlling this PC"
-    phone.connected -> phone.connectionState.statusLabel()
-    phone.connectionState.isInProgress || phone.connectionState == CrossControlConnectionState.FAILED ->
-        phone.connectionState.statusLabel()
-    phone.paired && phone.online -> "Paired · Online"
-    else -> phone.connectionState.statusLabel()
+    isActiveOutput -> "Playing on phone"
+    phone.connecting -> "Switching…"
+    phone.connected -> phone.activeTrackTitle?.let { "Connected · $it" } ?: "Connected · Play here"
+    phone.online -> "Online · Tap to connect"
+    else -> "Offline"
 }
 
 @Composable
-private fun CrossControlDeviceMenuRow(
+private fun ConnectDeviceMenuRow(
     phone: PhoneConnectDevice,
-    controlsThisPc: Boolean,
+    isActiveOutput: Boolean,
     onConnect: () -> Unit,
-    onCancel: () -> Unit,
-    onAlreadyConnected: () -> Unit,
+    onAlreadyActive: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val reduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
-    val selected = phone.connected
+    val selected = isActiveOutput
     val fill by animateColorAsState(
         targetValue = when {
             hovered && selected -> DesktopForeground.copy(alpha = 0.15f)
@@ -577,29 +556,16 @@ private fun CrossControlDeviceMenuRow(
             else -> Color.Transparent
         },
         animationSpec = tween(durationMillis = if (reduceAnimation) 0 else 170),
-        label = "desktop-crosscontrol-hover",
+        label = "desktop-connect-hover",
     )
-    val actionLabel = when (phone.connectionState) {
-        CrossControlConnectionState.DISCONNECTED,
-        CrossControlConnectionState.DISCOVERING -> if (controlsThisPc) "Play here" else "Connect"
-        CrossControlConnectionState.CONNECTING,
-        CrossControlConnectionState.AUTHENTICATING,
-        CrossControlConnectionState.SYNCHRONIZING,
-        CrossControlConnectionState.RECONNECTING -> "Connecting…"
-        CrossControlConnectionState.FAILED -> "Retry"
-        CrossControlConnectionState.CONNECTED -> null
+    val actionLabel = when {
+        isActiveOutput -> null
+        phone.connecting -> "Switching…"
+        phone.connected -> "Play here"
+        else -> "Connect"
     }
     val onRowAction = {
-        when (phone.connectionState) {
-            CrossControlConnectionState.DISCONNECTED,
-            CrossControlConnectionState.DISCOVERING,
-            CrossControlConnectionState.FAILED -> onConnect()
-            CrossControlConnectionState.CONNECTING,
-            CrossControlConnectionState.AUTHENTICATING,
-            CrossControlConnectionState.SYNCHRONIZING,
-            CrossControlConnectionState.RECONNECTING -> onCancel()
-            CrossControlConnectionState.CONNECTED -> onAlreadyConnected()
-        }
+        if (isActiveOutput) onAlreadyActive() else onConnect()
     }
     Row(
         Modifier
@@ -634,10 +600,10 @@ private fun CrossControlDeviceMenuRow(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             )
             Text(
-                crossControlMenuStatusLabel(phone, controlsThisPc),
-                color = if (phone.connectionState == CrossControlConnectionState.FAILED) {
+                connectMenuStatusLabel(phone, isActiveOutput),
+                color = if (phone.connectionState == ConnectConnectionState.FAILED) {
                     Color(0xFFFF6B63)
-                } else if (selected) {
+                } else if (selected || phone.connected) {
                     DesktopAccent
                 } else {
                     DesktopSecondary

@@ -23,7 +23,7 @@ internal enum class DesktopSettingsPage(private val key: String, private val fal
     INTEGRATIONS("account_integrations", "Account & integrations"),
     DISCORD_INTEGRATION("discord", "Discord"),
     LISTEN_TOGETHER("listen_together", "Listen Together"),
-    CONNECT("cross_control_settings", "Cross Control Settings"),
+    CONNECT("bitchord_connect", "BitChord Connect"),
     SOURCES("d_music_sources", "Music sources"),
     AUDIO_QUALITY("audio_quality", "Audio quality"),
     DOWNLOADS("download_channel_name", "Downloads"),
