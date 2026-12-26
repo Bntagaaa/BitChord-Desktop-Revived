@@ -905,6 +905,7 @@ internal fun BitChordDesktopApp(
     var spotifyReloads by remember { mutableStateOf(0) }
     var spotifyLoadedCookie by remember { mutableStateOf<String?>(null) }
     var spotifyPlaybackResolving by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var playbackIntentGeneration by remember { mutableStateOf(0L) }
     var showBestPart by remember { mutableStateOf(persistence.boolean("show_best_part", true)) }
     val bestPartLookup = remember { DesktopBestPart() }
     var showNerdStats by remember { mutableStateOf(persistence.boolean("show_nerd_stats", false)) }
@@ -1189,10 +1190,18 @@ internal fun BitChordDesktopApp(
         )
     }
 
+    fun clearSpotifySearchProgressMessage() {
+        if (isSpotifySearchProgressMessage(DesktopPlayerHost.messages.value)) {
+            DesktopPlayerHost.messages.value = null
+        }
+    }
+
     /** A song played on its own — from a search row, a shelf card, history. */
     fun playSong(song: Song, startPlaying: Boolean = true, source: DesktopQueueSource? = null) {
         if (playbackService.deferUntilRestored { playSong(song, startPlaying, source) }) return
         if (partyTrackChangeBlocked()) return
+        playbackIntentGeneration++
+        clearSpotifySearchProgressMessage()
         val tapped = canonicalSong(song).withSource(source)
         val songs = if (DesktopListenTogether.state.value.inParty) {
             partyPlaybackQueue(tapped)
@@ -1253,6 +1262,8 @@ internal fun BitChordDesktopApp(
             it.videoId.startsWith(SPOTIFY_PENDING_PREFIX) || it.videoId.startsWith(SPOTIFY_MISSING_PREFIX)
         }
         if (playableSongs.isEmpty()) return
+        playbackIntentGeneration++
+        clearSpotifySearchProgressMessage()
         val playable = playableSongs.map(::canonicalSong).map { it.withSource(source) }
         val selectedId = selected?.videoId
         val at = playable.indexOfFirst { it.videoId == selectedId }.takeIf { it >= 0 } ?: 0
@@ -1299,20 +1310,17 @@ internal fun BitChordDesktopApp(
         }
         if (partyTrackChangeBlocked()) return
         if (selected.videoId in spotifyPlaybackResolving) {
-            DesktopPlayerHost.showMessage("Searching YouTube Music for this track…")
+            DesktopPlayerHost.showMessage(SPOTIFY_SEARCHING_MESSAGE)
             return
         }
         spotifyPlaybackResolving = spotifyPlaybackResolving + selected.videoId
         val playlistIdAtTap = openedCollection?.browseId
-        DesktopPlayerHost.showMessage("Finding ${spotify.title} on YouTube Music…")
+        val generationAtTap = ++playbackIntentGeneration
+        DesktopPlayerHost.showMessage(spotifyFindingMessage(spotify.title))
         scope.launch {
             try {
                 val match = SpotifyImporter.matchTrack(spotify)
-                if (playlistIdAtTap != null && openedCollection?.browseId != playlistIdAtTap) {
-                    return@launch
-                }
                 if (match == null) {
-                    DesktopPlayerHost.showMessage("Could not find ${spotify.title} on YouTube Music")
                     val current = openedCollection
                     if (current != null && current.browseId == playlistIdAtTap) {
                         val remaining = current.songs.toMutableList()
@@ -1321,6 +1329,9 @@ internal fun BitChordDesktopApp(
                             remaining[position] = selected.copy(videoId = SPOTIFY_MISSING_PREFIX + spotify.id)
                             openedCollection = current.copy(songs = remaining)
                         }
+                    }
+                    if (shouldStartResolvedSpotifyPlayback(generationAtTap, playbackIntentGeneration)) {
+                        DesktopPlayerHost.showMessage("Could not find ${spotify.title} on YouTube Music")
                     }
                     return@launch
                 }
@@ -1339,13 +1350,18 @@ internal fun BitChordDesktopApp(
                         openedCollection = current.copy(songs = currentRows)
                     }
                 }
+                if (!shouldStartResolvedSpotifyPlayback(generationAtTap, playbackIntentGeneration)) {
+                    return@launch
+                }
                 // Use BitChord's existing playback engine and context queue, not Spotify's URL.
                 playSongs(updatedQueue, startIndex, source)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 DesktopTrackLog.log("spotify: YouTube Music lookup failed: ${failure.javaClass.simpleName}")
-                DesktopPlayerHost.showMessage("Could not play this Spotify track via YouTube Music")
+                if (shouldStartResolvedSpotifyPlayback(generationAtTap, playbackIntentGeneration)) {
+                    DesktopPlayerHost.showMessage("Could not play this Spotify track via YouTube Music")
+                }
             } finally {
                 spotifyPlaybackResolving = spotifyPlaybackResolving - selected.videoId
             }
@@ -1357,6 +1373,8 @@ internal fun BitChordDesktopApp(
         if (playbackService.deferUntilRestored { playQueueIndex(target) }) return
         if (target !in liveQueue.songs.indices) return
         if (partyTrackChangeBlocked()) return
+        playbackIntentGeneration++
+        clearSpotifySearchProgressMessage()
         liveQueue = liveQueue.jumpTo(target)
         playCurrent()
     }
@@ -5599,29 +5617,33 @@ internal fun BitChordDesktopApp(
                                 }
                             }
                         }
-                        val message by DesktopPlayerHost.messages.collectAsState()
-                        LaunchedEffect(message) {
-                            if (message != null) {
-                                delay(2_500)
-                                DesktopPlayerHost.messages.value = null
-                            }
+                    }
+                    if (!overlays.nowPlaying || selectedSong == null) {
+                        MixViewOverlay(hazeState = fullSearchHaze)
+                    }
+                    val message by DesktopPlayerHost.messages.collectAsState()
+                    LaunchedEffect(message) {
+                        if (message != null) {
+                            delay(2_500)
+                            DesktopPlayerHost.messages.value = null
                         }
-                        message?.let { text ->
+                    }
+                    message?.let { text ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                             Text(
                                 text = text,
                                 color = Color.White,
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 36.dp)
+                                    .padding(start = 16.dp, end = 16.dp, bottom = if (overlays.nowPlaying) 36.dp else 104.dp)
+                                    .widthIn(max = 560.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(Color.Black.copy(alpha = 0.72f))
                                     .padding(horizontal = 18.dp, vertical = 10.dp),
                             )
                         }
-                    }
-                    if (!overlays.nowPlaying || selectedSong == null) {
-                        MixViewOverlay(hazeState = fullSearchHaze)
                     }
                     playback.error?.takeIf { !playback.isLoading && !playback.isPlaying }?.let { message ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
