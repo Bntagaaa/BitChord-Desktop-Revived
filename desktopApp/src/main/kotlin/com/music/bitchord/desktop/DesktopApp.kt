@@ -4195,12 +4195,14 @@ internal fun BitChordDesktopApp(
                         loadedAccountId = activeAccountId
                         loadedProfileId = activeProfileId
                         DesktopStartupDiagnostics.record(DesktopStartupDiagnostics.Milestone.LIBRARY_LOADED)
+                    } else {
+                        editPlaylistShelf { items }
                     }
                 }
             }
             if (fullLibraryLoaded) return@LaunchedEffect
             delay(15_000L)
-        } else if (accountChanged || libraryState !is UiState.Success) {
+        } else if (accountChanged || (libraryVisible && !fullLibraryLoaded) || libraryState !is UiState.Success) {
             libraryState = UiState.Loading
         }
         DesktopSearchClient.library().fold(
