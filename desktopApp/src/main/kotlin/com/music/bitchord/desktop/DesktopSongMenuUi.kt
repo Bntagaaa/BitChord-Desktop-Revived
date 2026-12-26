@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -216,12 +217,12 @@ internal fun DesktopSongMenuFor(
         sleepAfterTrack = actions.sleepAfterTrack,
         onRevertToOriginal = onRevertToOriginal?.let { { it(); close() } },
         onUpgradeQuality = onUpgradeQuality?.let { { it(); close() } },
-        // Rating stays open: the menu says what the rating now is, and closing it is the
-        // one way to not see that it worked.
+        // Rating and downloads stay open: the menu reports the new state in place, and
+        // closing it is the one way not to see that the action took effect.
         onToggleLike = onToggleLike,
         onToggleDislike = { actions.onToggleDislike(song) },
         onAddToPlaylist = { actions.onAddToPlaylist(song); close() },
-        onDownload = { actions.onDownload(song); close() },
+        onDownload = { actions.onDownload(song) },
         onRemoveDownload = { actions.onRemoveDownload(song); close() },
         onStartRadio = { actions.onStartRadio(song); close() },
         onPlayNext = { actions.onPlayNext(song); close() },
@@ -310,6 +311,8 @@ internal fun DesktopSongMenu(
 ) {
     val modalPortal = LocalDesktopModalPortal.current
     val playlistMenu = LocalDesktopPlaylistMenuActions.current
+    val activeDownloads by DesktopDownloadQueue.active.collectAsState()
+    val downloadState = activeDownloads[song.videoId]?.state
     var menuPage by remember(song.videoId, showSleepTimer) { mutableStateOf(DesktopSongMenuPage.MAIN) }
     var customTimer by remember(song.videoId, showSleepTimer) { mutableStateOf(false) }
     if (showSleepTimer && customTimer) {
@@ -511,9 +514,33 @@ internal fun DesktopSongMenu(
                 // being played *is* a local file, and hiding the row there left no way to remove it.
                 // Only starting a new download needs a YouTube identity behind it.
                 when {
+                    downloadState is DesktopDownloadState.Queued -> DesktopMenuRow(
+                        icon = DesktopIcons.Actions.Download,
+                        label = DesktopStrings["queued", "Queued"],
+                        value = DesktopStrings["cancel", "Cancel"],
+                        busy = true,
+                        onClick = onDownload,
+                    )
+                    downloadState is DesktopDownloadState.Running -> DesktopMenuRow(
+                        icon = DesktopIcons.Actions.Download,
+                        label = DesktopStrings["downloading", "Downloading"],
+                        tint = DesktopAccent,
+                        value = if (downloadState.fraction > 0f) "${(downloadState.fraction * 100).toInt()}%" else "",
+                        busy = true,
+                        onClick = onDownload,
+                    )
+                    downloadState is DesktopDownloadState.Failed -> DesktopMenuRow(
+                        icon = DesktopIcons.Status.Error,
+                        label = downloadState.reason,
+                        tint = DesktopDestructive,
+                        value = DesktopStrings["retry", "Retry"],
+                        onClick = { DesktopDownloadQueue.retry(song.videoId) },
+                    )
                     downloadInProgress -> DesktopMenuRow(
                         icon = DesktopIcons.Actions.Download,
-                        label = DesktopStrings["cancel_download", "Cancel download"],
+                        label = DesktopStrings["downloading", "Downloading"],
+                        tint = DesktopAccent,
+                        value = DesktopStrings["cancel", "Cancel"],
                         busy = true,
                         onClick = onDownload,
                     )
