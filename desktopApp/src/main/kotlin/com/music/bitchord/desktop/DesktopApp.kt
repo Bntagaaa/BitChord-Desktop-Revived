@@ -5737,7 +5737,8 @@ internal fun BitChordDesktopApp(
                         overlays.playlistDialog ||
                         playlistTarget != null
                     )
-                    val capturePlayerUseBackdrop = capturePlayerBackdrop && LocalDesktopBackdrop.current != null
+                    val playerLiquidGlass by DesktopAppearanceSettings.liquidGlass.collectAsState()
+                    val capturePlayerUseBackdrop = capturePlayerBackdrop && playerLiquidGlass && isRuntimeShaderSupported()
                     val activeOverlayHaze = if (capturePlayerBackdrop) {
                         playerHaze.takeIf { !capturePlayerUseBackdrop }
                     } else {
@@ -9304,6 +9305,7 @@ internal fun DesktopFrame(
         (liquidGlassEnabled || sidebarGlowEnabled || sidebarDrawerOpen)
     val needAppBackdrop = useBackdropForFrame
     val needAppHaze = !reduceBlur && !needAppBackdrop
+    val menuUseBackdrop = liquidGlassEnabled && isRuntimeShaderSupported()
     val overlayFlyoutOpen = isDesktopFlyoutOpen()
     val captureOverlayBackdrop = !reduceBlur && !nowPlayingOverlayOpen && overlayFlyoutOpen
     hitTestRegistry.overlayBlocked = menuOpen
@@ -9402,7 +9404,7 @@ internal fun DesktopFrame(
                     .then(
                         when {
                             !menuOpen || reduceBlur -> Modifier
-                            needAppBackdrop -> Modifier.layerBackdrop(menuBackdrop)
+                            menuUseBackdrop -> Modifier.layerBackdrop(menuBackdrop)
                             else -> Modifier.hazeSource(menuHaze)
                         },
                     ),
@@ -9647,8 +9649,8 @@ internal fun DesktopFrame(
             )
             // Menus overlay the entire client area. They must never take space in the Column.
             CompositionLocalProvider(
-                LocalDesktopHaze provides menuHaze.takeIf { menuOpen && !reduceBlur && !needAppBackdrop },
-                LocalDesktopBackdrop provides menuBackdrop.takeIf { menuOpen && !reduceBlur && needAppBackdrop },
+                LocalDesktopHaze provides menuHaze.takeIf { menuOpen && !reduceBlur && !menuUseBackdrop },
+                LocalDesktopBackdrop provides menuBackdrop.takeIf { menuOpen && !reduceBlur && menuUseBackdrop },
             ) {
                 DesktopMenuPortal(menuPortal)
             }
@@ -13125,8 +13127,7 @@ internal fun Modifier.desktopBarGlass(
 ): Modifier {
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val blurAllowed = DesktopAppearanceSettings.blurEnabled(area)
-    if (shape is CornerBasedShape &&
-        liquidGlassEnabled &&
+    if (liquidGlassEnabled &&
         blurAllowed &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
@@ -13177,8 +13178,7 @@ internal fun Modifier.desktopDialogGlass(
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val blurAllowed = DesktopAppearanceSettings.blurEnabled(area)
     val isDark = DesktopTheme.isDark
-    if (shape is CornerBasedShape &&
-        liquidGlassEnabled &&
+    if (liquidGlassEnabled &&
         blurAllowed &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
@@ -13236,8 +13236,7 @@ internal fun Modifier.desktopDialogGlass(
 internal fun Modifier.desktopMenuGlass(shape: Shape): Modifier {
     val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
     val blurAllowed = DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.MENUS_POPUPS)
-    if (shape is CornerBasedShape &&
-        liquidGlassEnabled &&
+    if (liquidGlassEnabled &&
         blurAllowed &&
         LocalDesktopBackdrop.current != null &&
         isRuntimeShaderSupported()
