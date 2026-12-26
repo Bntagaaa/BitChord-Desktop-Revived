@@ -63,6 +63,9 @@ class DesktopLandscapePlayerTest {
                     val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
                     val host = object : PlayerHost by DesktopPlayerHost {
                         override val musicVideoEnabled = MutableStateFlow(true)
+                        override val musicVideoQuality = MutableStateFlow(
+                            MusicVideoQualityUi(heights = listOf(1080, 720), activeHeight = 1080),
+                        )
                         override val settings = object : PlayerSettingsSource by DesktopPlayerSettings {
                             override val lastPlayerScreen = lastScreen
                             override val playerLayout = MutableStateFlow(PlayerLayout.CLASSIC)
@@ -112,17 +115,20 @@ class DesktopLandscapePlayerTest {
                         mainClock.advanceTimeBy(2500)
                         waitForIdle()
                         onNodeWithTag("desktop-video-sidebar").assertDoesNotExist()
+                        onNodeWithTag("centered-video-layout").assertIsDisplayed()
+                        onNodeWithTag("centered-video-stage").assertIsDisplayed()
+                        onNodeWithTag("centered-video-controls").assertIsDisplayed()
                         onNodeWithTag("centered-video-quality").assertIsDisplayed()
                         onNodeWithTag("centered-apple-top-right-pill").assertIsDisplayed()
                         onNodeWithTag("centered-apple-bottom-right-pill").assertIsDisplayed()
 
                         onNodeWithContentDescription("Lyrics").performClick()
-                        mainClock.advanceTimeBy(600)
+                        mainClock.advanceTimeBy(800)
                         waitForIdle()
                         onNodeWithTag("centered-video-lyrics-pane").assertIsDisplayed()
 
                         onNodeWithContentDescription("Up next").performClick()
-                        mainClock.advanceTimeBy(600)
+                        mainClock.advanceTimeBy(800)
                         waitForIdle()
                         onNodeWithTag("centered-video-queue-pane").assertIsDisplayed()
                     } finally {
