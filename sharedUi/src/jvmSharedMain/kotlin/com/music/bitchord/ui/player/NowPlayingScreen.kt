@@ -2064,6 +2064,8 @@ fun NowPlayingScreen(
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             val panelOpen = lyricsOpen || queueOpen
+            val classicFullBleed = selectedPlayerLayout == PlayerLayout.CLASSIC &&
+                fullBleedArt && !videoMode && (!remoteArt.isNullOrBlank() || canvas != null)
 
             // Where the sleeve is drawn this frame on its way to or from the mini
             // player's cover, or null when it can't be worked out.
@@ -2151,10 +2153,18 @@ fun NowPlayingScreen(
                         // A clip decoding behind a player on its way to the
                         // bar is work nobody sees — see [dockMoving].
                         pausedForTransition = dockMoving,
-                        sleeveShape = landscapeArtShape,
+                        sleeveShape = if (classicFullBleed) ({ RectangleShape }) else landscapeArtShape,
                         // Let go of on the way to the mini player, whose
                         // cover sits flat in its bar.
-                        shadowFraction = dockT,
+                        shadowFraction = if (classicFullBleed) ({ 0f }) else dockT,
+                        fullBleed = classicFullBleed,
+                        onFrameCaptured = { if (canvasRenderedState.value) canvasFrame = it },
+                        frameCapturePx = if (classicFullBleed && playerBackdropTheme != PlayerTheme.SIMPLE) {
+                            CANVAS_FRAME_CAPTURE_PX
+                        } else 0,
+                        refreshFrameEveryMs = if (classicFullBleed && !panelOpen && !dockMoving) {
+                            MESH_REFRESH_MS
+                        } else null,
                         artworkOverlay = {
                             if (!dockMoving) PlayerPlatform.host.AutoMixArtwork(song, canvasRendered, Modifier.matchParentSize())
                         },
@@ -2192,11 +2202,17 @@ fun NowPlayingScreen(
                                 // The paused shrink and the swipe nudge are
                                 // let go of on the way, as the portrait
                                 // sleeve's are: the cover does neither.
-                                val t = dockT()
-                                val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
+                                if (classicFullBleed) {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    translationX = 0f
+                                } else {
+                                    val t = dockT()
+                                    val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
+                                }
                             }
                             // With a panel up the sleeve is the way back to
                             // the player, as the portrait thumbnail is.
@@ -2214,7 +2230,12 @@ fun NowPlayingScreen(
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .padding(
+                                    start = 10.dp,
+                                    end = 10.dp,
+                                    top = 8.dp,
+                                    bottom = if (classicFullBleed) 96.dp else 8.dp,
+                                )
                                 // Faded with the player rather than flown with
                                 // the sleeve: the cover in the bar has none.
                                 .graphicsLayer { alpha = if (panelOpen) 0f else dockFade() },
@@ -2329,6 +2350,7 @@ fun NowPlayingScreen(
                         },
                         lyricsPane = landscapeLyricsPane,
                         queuePane = landscapeQueuePane,
+                        fullBleedArtwork = classicFullBleed,
                     )
 
                     PlayerLayout.CENTERED -> if (desktopVideoFullscreen != null && windowWidth >= 560.dp && windowHeight >= 420.dp) {

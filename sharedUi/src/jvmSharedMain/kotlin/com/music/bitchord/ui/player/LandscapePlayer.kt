@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,11 +43,17 @@ import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +64,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
+import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
+import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -98,6 +107,25 @@ private val LandscapeArtShape = RoundedCornerShape(LANDSCAPE_ART_CORNER)
 /** Room above the landscape columns for the sheet's drag handle. */
 internal val LANDSCAPE_HANDLE_STRIP = 24.dp
 
+/** Share of the full-bleed left artwork width dissolved smoothly into the backdrop. */
+internal const val CLASSIC_FULL_BLEED_FADE_FRACTION = 0.42f
+
+/** Width of the full-bleed left cover stage, capped so wide windows don't over-crop square art. */
+fun classicFullBleedWidth(windowWidth: Dp, windowHeight: Dp): Dp =
+    minOf(windowWidth * 0.56f, windowHeight * 1.15f)
+
+internal fun horizontalFullBleedFadeBrush(
+    width: Float,
+    fadeFraction: Float = CLASSIC_FULL_BLEED_FADE_FRACTION,
+): Brush = Brush.horizontalGradient(
+    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+        val t = i / FADE_CURVE_STOPS.toFloat()
+        t to Color.Black.copy(alpha = 1f - smootherStep(t))
+    },
+    startX = width * (1f - fadeFraction),
+    endX = width,
+)
+
 /**
  * The player in a landscape window — a tablet, or a phone on its side. See
  * [landscapePlayerAvailable].
@@ -124,10 +152,26 @@ internal fun LandscapePlayerShell(
     background: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     showDragHandle: Boolean = true,
+    fullBleedArtwork: (@Composable (Modifier) -> Unit)? = null,
     content: @Composable (compact: Boolean, gutter: Dp, reduceMotion: Boolean, containerModifier: Modifier) -> Unit,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         background(Modifier.fillMaxSize())
+
+        if (fullBleedArtwork != null) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val bleedWidth = classicFullBleedWidth(maxWidth, maxHeight)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(bleedWidth)
+                        .fillMaxHeight()
+                        .testTag("landscape-fullbleed-artwork"),
+                ) {
+                    fullBleedArtwork(Modifier.fillMaxSize())
+                }
+            }
+        }
 
         BoxWithConstraints(
             modifier = Modifier
@@ -191,8 +235,13 @@ internal fun LandscapePlayerLayout(
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    fullBleedArtwork: Boolean = false,
 ) {
-    LandscapePlayerShell(background = background, modifier = modifier) { compact, gutter, reduceMotion, containerModifier ->
+    LandscapePlayerShell(
+        background = background,
+        modifier = modifier,
+        fullBleedArtwork = if (fullBleedArtwork) artwork else null,
+    ) { compact, gutter, reduceMotion, containerModifier ->
         LandscapePlayerColumns(
             pane = pane,
             trackKey = trackKey,
@@ -206,6 +255,7 @@ internal fun LandscapePlayerLayout(
             lyricsPane = lyricsPane,
             queuePane = queuePane,
             boundLyricsToArtwork = PlayerPlatform.host.musicVideoFullscreen != null,
+            showInlineArtwork = !fullBleedArtwork,
             modifier = containerModifier,
         )
     }
@@ -243,10 +293,14 @@ internal fun LandscapeArtwork(
     sleeveShape: () -> Shape = { LandscapeArtShape },
     /** How much of the sleeve's shadow is cast, 1 at rest. */
     shadowFraction: () -> Float = { 1f },
+    fullBleed: Boolean = false,
+    onFrameCaptured: (ImageBitmap) -> Unit = {},
+    refreshFrameEveryMs: Long? = null,
+    frameCapturePx: Int = 0,
     artworkOverlay: @Composable BoxScope.() -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    val casts = artLoaded || canvasRendered
+    val casts = !fullBleed && (artLoaded || canvasRendered)
     val canvasCover = remember(canvas?.url, playbackIdentity) { mutableFloatStateOf(0f) }
     Box(modifier = modifier) {
         Box(
@@ -255,13 +309,27 @@ internal fun LandscapeArtwork(
                 .graphicsLayer {
                     // Update the shadow and clip together through the docking transition.
                     shadowElevation = if (casts) 14.dp.toPx() * shadowFraction() else 0f
-                    shape = sleeveShape()
+                    shape = if (fullBleed) RectangleShape else sleeveShape()
                     clip = true
+                    if (fullBleed) compositingStrategy = CompositingStrategy.Offscreen
                 }
-                .background(Color.Black.copy(alpha = 0.18f)),
+                .then(if (fullBleed) Modifier else Modifier.background(Color.Black.copy(alpha = 0.18f)))
+                .then(
+                    if (fullBleed) {
+                        Modifier.drawWithContent {
+                            drawContent()
+                            if (size.width > 0f) {
+                                drawRect(
+                                    brush = horizontalFullBleedFadeBrush(size.width),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        }
+                    } else Modifier,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            if (!artLoaded && !canvasRendered) {
+            if (!fullBleed && !artLoaded && !canvasRendered) {
                 Icon(
                     imageVector = BitChordIcons.MusicNote,
                     contentDescription = null,
@@ -288,7 +356,9 @@ internal fun LandscapeArtwork(
                     isPlaying = isPlaying,
                     pausedForTransition = pausedForTransition,
                     onRenderedChanged = onCanvasRenderedChange,
-                    frameCapturePx = 0,
+                    onFrameCaptured = onFrameCaptured,
+                    refreshFrameEveryMs = refreshFrameEveryMs,
+                    frameCapturePx = frameCapturePx,
                     onCoverChanged = { canvasCover.floatValue = it },
                     playbackIdentity = playbackIdentity,
                     modifier = Modifier.fillMaxSize(),

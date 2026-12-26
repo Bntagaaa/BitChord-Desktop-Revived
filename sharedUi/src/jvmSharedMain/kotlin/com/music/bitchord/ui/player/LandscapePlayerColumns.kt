@@ -68,6 +68,7 @@ internal fun LandscapePlayerColumns(
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     boundLyricsToArtwork: Boolean = false,
+    showInlineArtwork: Boolean = true,
     trackKey: String? = null,
 ) {
     val chrome = remember { LandscapeLyricsChrome() }
@@ -116,9 +117,11 @@ internal fun LandscapePlayerColumns(
             val coverBottom = geometry.artworkTop + geometry.artworkSize
             coverBottom + (height - coverBottom - actionRow.height) / 2
         } else height - actionRow.height
-        val art = subcompose(LandscapeSlot.Artwork) {
-            Box(Modifier.testTag("landscape-artwork")) { artwork(Modifier.fillMaxSize()) }
-        }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
+        val art = if (showInlineArtwork) {
+            subcompose(LandscapeSlot.Artwork) {
+                Box(Modifier.testTag("landscape-artwork")) { artwork(Modifier.fillMaxSize()) }
+            }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
+        } else null
         val metadata = subcompose(LandscapeSlot.Header) {
             Box(Modifier.testTag("landscape-track-header").clipToBounds()
                 .hoverable(headerInteraction, enabled = boundLyricsToArtwork && pane == PlayerPane.Lyrics)) {
@@ -204,7 +207,7 @@ internal fun LandscapePlayerColumns(
           }
         }.single().measure(Constraints.fixed(rightWidth, height))
         layout(width, height) {
-            art.placeRelative(inset + (contentWidth - art.width) / 2, geometry.artworkTop)
+            art?.placeRelative(inset + (contentWidth - art.width) / 2, geometry.artworkTop)
             val actionLeft = if (boundLyricsToArtwork) (width - actionRow.width) / 2
                 else inset + (contentWidth - actionRow.width) / 2
             actionRow.placeRelative(actionLeft, actionTop)
