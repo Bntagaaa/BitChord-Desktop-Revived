@@ -61,6 +61,7 @@ class DesktopLandscapePlayerTest {
                 with(uiTest) {
                     mainClock.autoAdvance = false
                     val lastScreen = MutableStateFlow(LastPlayerScreen.MAIN)
+                    val videoReadyState = mutableStateOf(false)
                     val host = object : PlayerHost by DesktopPlayerHost {
                         override val musicVideoEnabled = MutableStateFlow(true)
                         override val musicVideoQuality = MutableStateFlow(
@@ -81,7 +82,7 @@ class DesktopLandscapePlayerTest {
                         override suspend fun canvasFor(song: Song): com.music.bitchord.data.canvas.CanvasArtwork? = null
                         @Composable override fun rememberRemoteArtworkUrl(song: Song?): String? = null
                         @Composable override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) {
-                            LaunchedEffect(videoId) { onRenderedChanged(true) }
+                            LaunchedEffect(videoId, videoReadyState.value) { onRenderedChanged(videoReadyState.value) }
                             Box(modifier)
                         }
                     }
@@ -112,11 +113,37 @@ class DesktopLandscapePlayerTest {
                                 }
                             }
                         }
-                        mainClock.advanceTimeBy(2500)
+                        mainClock.advanceTimeBy(800)
                         waitForIdle()
+                        // While loading, stays natively in Classic full-bleed with blurred left cover + spinner.
                         onNodeWithTag("desktop-video-sidebar").assertDoesNotExist()
+                        onNodeWithTag("classic-fullbleed-layout").assertIsDisplayed()
+                        onNodeWithTag("landscape-fullbleed-artwork").assertIsDisplayed()
+                        onNodeWithTag("classic-video-loading").assertIsDisplayed()
+                        val loadingControls = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(loadingControls.left.value > width / 2f,
+                            "Loading controls should stay in Classic's right pane: $loadingControls")
+
+                        // Opening Lyrics while video loads keeps Classic's full-bleed cover and wide lyrics pane.
+                        onNodeWithContentDescription("Lyrics").performClick()
+                        mainClock.advanceTimeBy(800)
+                        waitForIdle()
+                        onNodeWithTag("landscape-lyrics-body").assertIsDisplayed()
+                        onNodeWithTag("landscape-fullbleed-artwork").assertIsDisplayed()
+                        onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 250f)) }
+                        mainClock.advanceTimeBy(800)
+                        waitForIdle()
+
+                        // Once the video frame renders, morph to 100% full-bleed cinema with Centered HUD.
+                        runOnIdle { videoReadyState.value = true }
+                        mainClock.advanceTimeBy(1200)
+                        waitForIdle()
                         onNodeWithTag("centered-video-layout").assertIsDisplayed()
-                        onNodeWithTag("centered-video-stage").assertIsDisplayed()
+                        val cinemaStage = onNodeWithTag("centered-video-stage").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertEquals(0f, cinemaStage.left.value, 1f)
+                        assertEquals(0f, cinemaStage.top.value, 1f)
+                        assertEquals(width.toFloat(), cinemaStage.right.value, 1f)
+                        assertEquals(height.toFloat(), cinemaStage.bottom.value, 1f)
                         onNodeWithTag("centered-video-controls").assertIsDisplayed()
                         onNodeWithTag("centered-video-quality").assertIsDisplayed()
                         onNodeWithTag("centered-apple-top-right-pill").assertIsDisplayed()
@@ -125,12 +152,22 @@ class DesktopLandscapePlayerTest {
                         onNodeWithContentDescription("Lyrics").performClick()
                         mainClock.advanceTimeBy(800)
                         waitForIdle()
-                        onNodeWithTag("centered-video-lyrics-pane").assertIsDisplayed()
+                        val videoLyrics = onNodeWithTag("centered-video-lyrics-pane").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(videoLyrics.right.value > 1400f, "Video split lyrics should use Classic wide right pane: $videoLyrics")
+                        val splitStage = onNodeWithTag("centered-video-stage").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertTrue(splitStage.right.value < width / 2f + 40f, "Split video card should sit on the left: $splitStage")
 
                         onNodeWithContentDescription("Up next").performClick()
                         mainClock.advanceTimeBy(800)
                         waitForIdle()
                         onNodeWithTag("centered-video-queue-pane").assertIsDisplayed()
+
+                        // Clicking the split video card returns to full-bleed cinema.
+                        onNodeWithTag("centered-video-stage").performClick()
+                        mainClock.advanceTimeBy(800)
+                        waitForIdle()
+                        val restoredCinema = onNodeWithTag("centered-video-stage").assertIsDisplayed().getUnclippedBoundsInRoot()
+                        assertEquals(width.toFloat(), restoredCinema.right.value, 1f)
                     } finally {
                         runOnIdle { mounted.value = false; DesktopWindowMode.exit() }
                         waitForIdle()
@@ -231,17 +268,8 @@ class DesktopLandscapePlayerTest {
                         val lyricsBody = onNodeWithTag("landscape-lyrics-body").getUnclippedBoundsInRoot()
                         assertTrue(lyricsBody.right.value > 1400f, "Wide lyrics should extend beyond old 1100dp cap: $lyricsBody")
                         assertTrue((lyricsBody.right - lyricsBody.left).value > 600f, "Wide lyrics should fill the right pane: $lyricsBody")
-                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertIsDisplayed()
-                        val dockedLyricsControls = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
-                        val dockedLyricsHeader = onNodeWithTag("landscape-track-header").assertIsDisplayed().getUnclippedBoundsInRoot()
-                        assertTrue(dockedLyricsControls.left.value < 100f && dockedLyricsControls.bottom.value > height - 100f,
-                            "Controls should dock to bottom-left in Lyrics: $dockedLyricsControls")
-                        assertTrue(dockedLyricsHeader.left.value < 100f,
-                            "Track header should dock to bottom-left in Lyrics: $dockedLyricsHeader")
-                        assertTrue((dockedLyricsControls.right - dockedLyricsControls.left).value <= 415f,
-                            "Docked controls should stay compact: $dockedLyricsControls")
-                        onNodeWithContentDescription("Shuffle off").assertIsDisplayed()
-                        onNodeWithContentDescription("Repeat off").assertIsDisplayed()
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertDoesNotExist()
+                        onNodeWithTag("landscape-main-controls").assertDoesNotExist()
                         onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 250f)) }
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
@@ -253,13 +281,9 @@ class DesktopLandscapePlayerTest {
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
                         assertEquals(bleed, onNodeWithTag("landscape-fullbleed-artwork").getUnclippedBoundsInRoot())
-                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertIsDisplayed()
-                        val dockedQueueControls = onNodeWithTag("landscape-main-controls").assertIsDisplayed().getUnclippedBoundsInRoot()
-                        val dockedQueueHeader = onNodeWithTag("landscape-track-header").assertIsDisplayed().getUnclippedBoundsInRoot()
-                        assertTrue(dockedQueueControls.left.value < 100f && dockedQueueControls.bottom.value > height - 100f,
-                            "Controls should dock to bottom-left in Queue: $dockedQueueControls")
-                        assertTrue(dockedQueueHeader.left.value < 100f,
-                            "Track header should dock to bottom-left in Queue: $dockedQueueHeader")
+                        onNodeWithTag("landscape-fullbleed-bottom-scrim").assertDoesNotExist()
+                        onNodeWithTag("landscape-main-controls").assertDoesNotExist()
+                        onNodeWithTag("landscape-other-pane").assertIsDisplayed()
                         onNodeWithTag("landscape-fullbleed-artwork").performMouseInput { click(Offset(100f, 250f)) }
                         mainClock.advanceTimeBy(600)
                         waitForIdle()
