@@ -68,6 +68,10 @@ internal fun LandscapePlayerColumns(
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     boundLyricsToArtwork: Boolean = false,
+    showInlineArtwork: Boolean = true,
+    showBottomActions: Boolean = true,
+    fullBleedWideRightPane: Boolean = false,
+    fullBleedArtworkWidth: Dp = 0.dp,
     trackKey: String? = null,
 ) {
     val chrome = remember { LandscapeLyricsChrome() }
@@ -92,33 +96,72 @@ internal fun LandscapePlayerColumns(
         if (reduceMotion || initialState == PlayerPane.Queue || targetState == PlayerPane.Queue) snap()
         else tween(360)
     }, label = "lyricsPosition") { if (it == PlayerPane.Lyrics) 1f else 0f }
-    val mainAlpha by animateFloatAsState(
-        if (pane == PlayerPane.Main) 1f else 0f,
+    val mainAlpha by animateFloatAsState(if (pane == PlayerPane.Main) 1f else 0f,
         if (reduceMotion) snap() else tween(120, delayMillis = if (pane == PlayerPane.Main) 240 else 0),
-        label = "landscapeMainControls",
-    )
+        label = "landscapeMainControls")
     SubcomposeLayout(modifier.testTag("landscape-columns")) { constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val leftWidth = width / 2
-        val rightWidth = width - leftWidth
-        val inset = gutter.roundToPx().coerceAtMost(minOf(leftWidth, rightWidth) / 2)
-        val contentWidth = (leftWidth - inset * 2).coerceAtLeast(0)
+        val leftWidth: Int
+        val rightWidth: Int
+        val inset: Int
+        val contentWidth: Int
+        val rightStartInset: Int
+        val rightEndInset: Int
+        val rightContentWidth: Int
+        val mainWidthLimit: Int
+        if (fullBleedWideRightPane) {
+            val bleedPx = fullBleedArtworkWidth.roundToPx().takeIf { it > 0 } ?: (width * 0.56f).roundToInt()
+            leftWidth = minOf(width / 2, (bleedPx * 0.88f).roundToInt())
+            val rightAvailable = (width - leftWidth).coerceAtLeast(0)
+            rightWidth = minOf(rightAvailable, CLASSIC_FULL_BLEED_MAX_RIGHT_WIDTH.roundToPx())
+            inset = gutter.roundToPx().coerceAtMost(minOf(leftWidth, rightWidth) / 2)
+            contentWidth = (leftWidth - inset * 2).coerceAtLeast(0)
+            rightStartInset = gutter.roundToPx().coerceAtMost(rightWidth / 4)
+            rightEndInset = (if (compact) gutter else 48.dp).roundToPx().coerceAtMost(rightWidth / 4)
+            rightContentWidth = (rightWidth - rightStartInset - rightEndInset).coerceAtLeast(0)
+            mainWidthLimit = minOf(rightContentWidth, CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH.roundToPx())
+        } else {
+            leftWidth = width / 2
+            rightWidth = width - leftWidth
+            inset = gutter.roundToPx().coerceAtMost(minOf(leftWidth, rightWidth) / 2)
+            contentWidth = (leftWidth - inset * 2).coerceAtLeast(0)
+            rightStartInset = inset
+            rightEndInset = inset
+            rightContentWidth = (rightWidth - inset * 2).coerceAtLeast(0)
+            mainWidthLimit = rightContentWidth
+        }
         // The slot emits the action row, a spacer AND the output caption.
         // A Box overlays those siblings and also reports the wrong artwork area.
-        val actionRow = subcompose(LandscapeSlot.Actions) {
-            Column(Modifier.testTag("landscape-output-controls")) { actions() }
-        }.single()
-            .measure(Constraints(maxWidth = contentWidth, maxHeight = height))
-        val geometry = landscapeColumnGeometry(contentWidth, height, actionRow.height,
+        val actionRow = if (showBottomActions) {
+            subcompose(LandscapeSlot.Actions) {
+                Column(Modifier.testTag("landscape-output-controls")) { actions() }
+            }.single()
+                .measure(Constraints(maxWidth = contentWidth, maxHeight = height))
+        } else null
+        val actionHeight = actionRow?.height ?: 0
+        val geometry = landscapeColumnGeometry(contentWidth, height, actionHeight,
             (if (compact) 12.dp else 24.dp).roundToPx())
-        val actionTop = if (boundLyricsToArtwork) {
+        val floatingWideChrome = !showBottomActions && fullBleedWideRightPane
+        val actionTop = if (floatingWideChrome) {
+            height
+        } else if (boundLyricsToArtwork) {
             val coverBottom = geometry.artworkTop + geometry.artworkSize
-            coverBottom + (height - coverBottom - actionRow.height) / 2
-        } else height - actionRow.height
-        val art = subcompose(LandscapeSlot.Artwork) {
-            Box(Modifier.testTag("landscape-artwork")) { artwork(Modifier.fillMaxSize()) }
-        }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
+            coverBottom + (height - coverBottom - actionHeight) / 2
+        } else height - actionHeight
+        val headerTopAtLyrics = if (floatingWideChrome) 0 else geometry.headerTop
+        val lyricsTopPx = if (floatingWideChrome) 0 else geometry.artworkTop
+        val mainMaxBottom = if (boundLyricsToArtwork && showBottomActions) actionTop else height
+        val art = if (showInlineArtwork) {
+            subcompose(LandscapeSlot.Artwork) {
+                Box(Modifier.testTag("landscape-artwork")) { artwork(Modifier.fillMaxSize()) }
+            }.single().measure(Constraints.fixed(geometry.artworkSize, geometry.artworkSize))
+        } else null
+        val headerWidth = if (fullBleedWideRightPane && pane == PlayerPane.Main) {
+            mainWidthLimit
+        } else {
+            rightContentWidth
+        }
         val metadata = subcompose(LandscapeSlot.Header) {
             Box(Modifier.testTag("landscape-track-header").clipToBounds()
                 .hoverable(headerInteraction, enabled = boundLyricsToArtwork && pane == PlayerPane.Lyrics)) {
@@ -135,8 +178,8 @@ internal fun LandscapePlayerColumns(
                     }) { header(pane != PlayerPane.Queue) }
             }
         }.single().measure(Constraints(
-            minWidth = (rightWidth - inset * 2).coerceAtLeast(0),
-            maxWidth = (rightWidth - inset * 2).coerceAtLeast(0),
+            minWidth = headerWidth,
+            maxWidth = headerWidth,
             maxHeight = height,
         ))
         val headerGap = (if (compact) 4.dp else 12.dp).roundToPx()
@@ -146,24 +189,36 @@ internal fun LandscapePlayerColumns(
                 .then(if (pane == PlayerPane.Main) Modifier else Modifier.clearAndSetSemantics {})
                 .graphicsLayer { alpha = mainAlpha }) { mainPane() }
         }.single().measure(Constraints(
-            maxWidth = (rightWidth - inset * 2).coerceAtLeast(0),
-            maxHeight = ((if (boundLyricsToArtwork) actionTop else height) - metadata.height - headerGap).coerceAtLeast(0),
+            maxWidth = mainWidthLimit,
+            maxHeight = (mainMaxBottom - metadata.height - headerGap).coerceAtLeast(0),
         ))
         val mainStackHeight = metadata.height + headerGap + main.height
         val mainHeaderTop = ((height - mainStackHeight) / 2).coerceIn(0,
-            ((if (boundLyricsToArtwork) actionTop else height) - mainStackHeight).coerceAtLeast(0))
-        fun headerTop(): Int {
-            val position = if (panelTransition.currentState == PlayerPane.Queue || pane == PlayerPane.Queue)
-                if (pane == PlayerPane.Lyrics) 1f else 0f
-            else lyricsFraction
-            return (mainHeaderTop + (geometry.headerTop - mainHeaderTop) * position).roundToInt()
+            (mainMaxBottom - mainStackHeight).coerceAtLeast(0))
+        val mainX = if (fullBleedWideRightPane) {
+            leftWidth + rightStartInset + (rightContentWidth - mainWidthLimit) / 2
+        } else {
+            leftWidth + (rightWidth - main.width) / 2
         }
-        val bodyTop = (geometry.headerTop + metadata.height + headerGap)
+        fun headerProgress(): Float =
+            if (panelTransition.currentState == PlayerPane.Queue || pane == PlayerPane.Queue) {
+                if (pane == PlayerPane.Lyrics) 1f else 0f
+            } else lyricsFraction
+        fun headerTop(): Int =
+            (mainHeaderTop + (headerTopAtLyrics - mainHeaderTop) * headerProgress()).roundToInt()
+        fun headerLeft(): Int = if (fullBleedWideRightPane) {
+            (mainX + ((leftWidth + rightStartInset) - mainX) * headerProgress()).roundToInt()
+        } else {
+            leftWidth + rightStartInset
+        }
+        val bodyTop = (headerTopAtLyrics + metadata.height + headerGap)
             .coerceAtMost(height)
         val topInset = bodyTop.toDp()
-        val lyricsBottomInset = if (boundLyricsToArtwork)
+        val lyricsBottomInset = if (floatingWideChrome) {
+            0.dp
+        } else if (boundLyricsToArtwork) {
             (height - geometry.artworkTop - geometry.artworkSize).coerceAtLeast(0).toDp()
-        else 0.dp
+        } else 0.dp
         val body = subcompose(LandscapeSlot.Panes) {
           CompositionLocalProvider(LocalLandscapeLyricsChrome provides chrome) {
             AnimatedContent(
@@ -177,16 +232,15 @@ internal fun LandscapePlayerColumns(
             ) { shown ->
                 // The transition container always occupies the complete column. Each pane
                 // gets its own inset, so switching Queue never translates an exiting panel.
+                val paneTop = if (shown == PlayerPane.Queue || (shown == PlayerPane.Lyrics && boundLyricsToArtwork))
+                    if (boundLyricsToArtwork) lyricsTopPx.toDp() else 0.dp else topInset
                 Box(Modifier.fillMaxSize().padding(
-                    start = inset.toDp(), end = inset.toDp(),
-                    top = if (shown == PlayerPane.Queue || (shown == PlayerPane.Lyrics && boundLyricsToArtwork)) {
-                        if (boundLyricsToArtwork) geometry.artworkTop.toDp() else 0.dp
-                    } else topInset,
+                    start = rightStartInset.toDp(), end = rightEndInset.toDp(),
+                    top = paneTop,
                     bottom = if (shown != PlayerPane.Main) lyricsBottomInset else 0.dp,
                 ).testTag(if (shown == PlayerPane.Lyrics) "landscape-lyrics-body" else "landscape-other-pane").then(
                     if (shown == PlayerPane.Lyrics && boundLyricsToArtwork) Modifier.landscapeLyricEdges(
-                        top = { (headerTop() + metadata.height - geometry.artworkTop).coerceAtLeast(0) * headerReveal },
-                        fadeBottom = false,
+                        top = { (headerTop() + metadata.height - lyricsTopPx).coerceAtLeast(0) * headerReveal },
                     ) else Modifier.drawWithContent {
                         val clipTop = if (shown == PlayerPane.Lyrics)
                             (headerTop() + metadata.height + headerGap - bodyTop).coerceAtLeast(0).toFloat()
@@ -204,14 +258,17 @@ internal fun LandscapePlayerColumns(
           }
         }.single().measure(Constraints.fixed(rightWidth, height))
         layout(width, height) {
-            art.placeRelative(inset + (contentWidth - art.width) / 2, geometry.artworkTop)
-            val actionLeft = if (boundLyricsToArtwork) (width - actionRow.width) / 2
-                else inset + (contentWidth - actionRow.width) / 2
-            actionRow.placeRelative(actionLeft, actionTop)
-            if (mainAlpha > 0f) main.placeRelative(
-                leftWidth + (rightWidth - main.width) / 2, mainHeaderTop + metadata.height + headerGap)
+            art?.placeRelative(inset + (contentWidth - art.width) / 2, geometry.artworkTop)
+            actionRow?.let {
+                val actionLeft = if (boundLyricsToArtwork) (width - it.width) / 2
+                    else inset + (contentWidth - it.width) / 2
+                it.placeRelative(actionLeft, actionTop)
+            }
+            if (mainAlpha > 0f) {
+                main.placeRelative(mainX, mainHeaderTop + metadata.height + headerGap)
+            }
             body.placeRelative(leftWidth, 0)
-            if (pane != PlayerPane.Queue) metadata.placeRelative(leftWidth + inset, headerTop())
+            if (pane != PlayerPane.Queue) metadata.placeRelative(headerLeft(), headerTop())
         }
     }
 }

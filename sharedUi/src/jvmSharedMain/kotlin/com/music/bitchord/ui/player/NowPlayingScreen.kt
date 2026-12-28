@@ -760,12 +760,14 @@ fun NowPlayingScreen(
 
     val videoEnabled by PlayerPlatform.host.musicVideoEnabled.collectAsStateWithLifecycle()
     val selectedPlayerLayout by PlayerSettings.playerLayout.collectAsStateWithLifecycle()
+    val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val desktopVideo = videoEnabled && song.isVideo && PlayerPlatform.host.musicVideoFullscreen != null
-    val classicDesktopVideo = desktopVideo && selectedPlayerLayout != PlayerLayout.CENTERED
-    val centeredDesktopVideo = selectedPlayerLayout == PlayerLayout.CENTERED &&
+    val classicFullBleedVideoEligible = selectedPlayerLayout == PlayerLayout.CLASSIC && fullBleedArt
+    val centeredDesktopVideo = (selectedPlayerLayout == PlayerLayout.CENTERED || classicFullBleedVideoEligible) &&
         desktopVideo &&
         windowWidth >= 560.dp &&
         windowHeight >= 420.dp
+    val classicDesktopVideo = desktopVideo && !centeredDesktopVideo
     // Whether the picture has a frame on screen; initialized from any already-live
     // surface (e.g. mini-player video) so re-entering fullscreen never reloads or flashes.
     var videoRendered by remember(song.videoId) {
@@ -1328,7 +1330,6 @@ fun NowPlayingScreen(
             )
         }
     }
-    val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     // Full-bleed is a phone idiom. What the width has to rule out is a player
     // running a foot wider than the column of controls under it — edge to edge
     // meaning "a picture, and separately some controls" rather than "the
@@ -2064,6 +2065,11 @@ fun NowPlayingScreen(
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             val panelOpen = lyricsOpen || queueOpen
+            val classicFullBleedSurface = selectedPlayerLayout == PlayerLayout.CLASSIC &&
+                fullBleedArt && (!remoteArt.isNullOrBlank() || canvas != null || centeredDesktopVideo)
+            val classicFullBleed = classicFullBleedSurface && !videoMode
+            val classicFullBleedGlass = classicFullBleedSurface &&
+                PlayerPlatform.host.appleLiquidGlassPlayerChromeEnabled()
 
             // Where the sleeve is drawn this frame on its way to or from the mini
             // player's cover, or null when it can't be worked out.
@@ -2151,10 +2157,18 @@ fun NowPlayingScreen(
                         // A clip decoding behind a player on its way to the
                         // bar is work nobody sees — see [dockMoving].
                         pausedForTransition = dockMoving,
-                        sleeveShape = landscapeArtShape,
+                        sleeveShape = if (classicFullBleedSurface) ({ RectangleShape }) else landscapeArtShape,
                         // Let go of on the way to the mini player, whose
                         // cover sits flat in its bar.
-                        shadowFraction = dockT,
+                        shadowFraction = if (classicFullBleedSurface) ({ 0f }) else dockT,
+                        fullBleed = classicFullBleedSurface,
+                        onFrameCaptured = { if (canvasRenderedState.value) canvasFrame = it },
+                        frameCapturePx = if (classicFullBleedSurface && playerBackdropTheme != PlayerTheme.SIMPLE) {
+                            CANVAS_FRAME_CAPTURE_PX
+                        } else 0,
+                        refreshFrameEveryMs = if (classicFullBleedSurface && !panelOpen && !dockMoving) {
+                            MESH_REFRESH_MS
+                        } else null,
                         artworkOverlay = {
                             if (!dockMoving) PlayerPlatform.host.AutoMixArtwork(song, canvasRendered, Modifier.matchParentSize())
                         },
@@ -2192,11 +2206,17 @@ fun NowPlayingScreen(
                                 // The paused shrink and the swipe nudge are
                                 // let go of on the way, as the portrait
                                 // sleeve's are: the cover does neither.
-                                val t = dockT()
-                                val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
+                                if (classicFullBleedSurface) {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    translationX = 0f
+                                } else {
+                                    val t = dockT()
+                                    val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
+                                }
                             }
                             // With a panel up the sleeve is the way back to
                             // the player, as the portrait thumbnail is.
@@ -2214,7 +2234,12 @@ fun NowPlayingScreen(
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .padding(
+                                    start = 10.dp,
+                                    end = 10.dp,
+                                    top = 8.dp,
+                                    bottom = if (classicFullBleedSurface && !classicFullBleedGlass) 96.dp else if (classicFullBleedSurface) 28.dp else 8.dp,
+                                )
                                 // Faded with the player rather than flown with
                                 // the sleeve: the cover in the bar has none.
                                 .graphicsLayer { alpha = if (panelOpen) 0f else dockFade() },
@@ -2299,37 +2324,161 @@ fun NowPlayingScreen(
                 }
 
                 when (selectedPlayerLayout) {
-                    PlayerLayout.CLASSIC -> LandscapePlayerLayout(
+                    PlayerLayout.CLASSIC -> if (
+                        classicFullBleedSurface &&
+                        desktopVideoFullscreen != null &&
+                        windowWidth >= 560.dp &&
+                        windowHeight >= 420.dp &&
+                        (PlayerPlatform.host.appleLiquidGlassPlayerChromeEnabled() || centeredDesktopVideo)
+                    ) {
+                        ClassicFullBleedPlayerLayout(
+                            trackKey = song.videoId,
+                            videoActive = centeredDesktopVideo,
+                            videoRendered = videoRendered,
+                            pane = activePane,
+                            isPlaying = isPlaying,
+                            reduceMotion = reducePlayerMotion,
+                            lyricsEnabled = !classicDesktopVideo,
+                            queueButtonVisible = !classicDesktopVideo,
+                            onToggleLyrics = toggleLyrics,
+                            onToggleQueue = toggleQueue,
+                            onClosePane = {
+                                queueOpen = false
+                                closeLyrics()
+                            },
+                            onOpenQuality = { showVideoQuality = true },
+                            onOpenOutput = openAnchoredAudioOutput,
+                            audioOutputOpen = showAudioOutput,
+                            background = landscapeBackground,
+                            artwork = landscapeArtworkSlot,
+                            video = {
+                                if (centeredDesktopVideo) {
+                                    MusicVideoSurface(
+                                        videoId = song.videoId,
+                                        modifier = Modifier.fillMaxSize(),
+                                        fit = true,
+                                        onRenderedChanged = { videoRendered = it },
+                                    )
+                                }
+                            },
+                            header = { compact, active ->
+                                LandscapeTrackHeader(
+                                    compact = compact,
+                                    song = song,
+                                    caption = if (hideSongStatus || centeredDesktopVideo) null else playbackOriginText(song, playedBy),
+                                    onOpenCaption = openPlaybackOrigin,
+                                    onOpenAlbum = onOpenAlbum,
+                                    onOpenArtist = onOpenArtist,
+                                    active = active,
+                                    reduceMotion = reducePlayerMotion,
+                                    actions = {
+                                        LandscapeTrackActions(song, signedIn, likeStatus, showRevertCue, onToggleLike, onOpenMenu)
+                                    },
+                                )
+                            },
+                            lyricStrip = landscapeLyricStrip,
+                            scrubber = landscapeScrubber,
+                            transport = { compact ->
+                                CenteredTransportRow(
+                                    isPlaying = isPlaying,
+                                    isLoading = isLoading || audioVersionSwitching,
+                                    previousEnabled = !controlsLocked &&
+                                        (hasPrevious || pastRestartPoint),
+                                    nextEnabled = !controlsLocked && hasNext,
+                                    shuffleEnabled = shuffleEnabled,
+                                    repeatMode = repeatMode,
+                                    onPrevious = onPrevious,
+                                    onPlayPause = onPlayPause,
+                                    onNext = onNext,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onCycleRepeat = onCycleRepeat,
+                                    compact = compact,
+                                )
+                            },
+                            volumeAvailable = landscapeVolume != null,
+                            volumeLevel = { volume.level.value },
+                            onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
+                            onVolumeChangeFinished = onVolumeChangeFinished,
+                            lyricsPane = landscapeLyricsPane,
+                            queuePane = landscapeQueuePane,
+                        )
+                    } else {
+                        LandscapePlayerLayout(
                         trackKey = song.videoId,
                         pane = activePane,
                         background = landscapeBackground,
                         artwork = landscapeArtworkSlot,
                         actions = playerActions,
-                        header = landscapeTrackHeader,
+                        header = { compact, active ->
+                            LandscapeTrackHeader(
+                                compact = compact,
+                                song = song,
+                                caption = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                                onOpenCaption = openPlaybackOrigin,
+                                onOpenAlbum = onOpenAlbum,
+                                onOpenArtist = onOpenArtist,
+                                active = active,
+                                reduceMotion = reducePlayerMotion,
+                                actions = {
+                                    LandscapeTrackActions(song, signedIn, likeStatus, showRevertCue, onToggleLike, onOpenMenu)
+                                },
+                            )
+                        },
                         mainPane = { compact ->
                             LandscapeMainPane(
                                 compact = compact,
                                 lyricStrip = landscapeLyricStrip,
                                 scrubber = landscapeScrubber,
                                 transport = {
-                                    TransportRow(
-                                        isPlaying = isPlaying,
-                                        isLoading = isLoading || audioVersionSwitching,
-                                        previousEnabled = !controlsLocked &&
-                                            (hasPrevious || pastRestartPoint),
-                                        nextEnabled = !controlsLocked && hasNext,
-                                        onPrevious = onPrevious,
-                                        onPlayPause = onPlayPause,
-                                        onNext = onNext,
-                                        compact = compact,
-                                    )
+                                    if (classicFullBleed) {
+                                        CenteredTransportRow(
+                                            isPlaying = isPlaying,
+                                            isLoading = isLoading || audioVersionSwitching,
+                                            previousEnabled = !controlsLocked &&
+                                                (hasPrevious || pastRestartPoint),
+                                            nextEnabled = !controlsLocked && hasNext,
+                                            shuffleEnabled = shuffleEnabled,
+                                            repeatMode = repeatMode,
+                                            onPrevious = onPrevious,
+                                            onPlayPause = onPlayPause,
+                                            onNext = onNext,
+                                            onToggleShuffle = onToggleShuffle,
+                                            onCycleRepeat = onCycleRepeat,
+                                            compact = compact,
+                                        )
+                                    } else {
+                                        TransportRow(
+                                            isPlaying = isPlaying,
+                                            isLoading = isLoading || audioVersionSwitching,
+                                            previousEnabled = !controlsLocked &&
+                                                (hasPrevious || pastRestartPoint),
+                                            nextEnabled = !controlsLocked && hasNext,
+                                            onPrevious = onPrevious,
+                                            onPlayPause = onPlayPause,
+                                            onNext = onNext,
+                                            compact = compact,
+                                        )
+                                    }
                                 },
-                                volume = landscapeVolume,
+                                volume = if (classicFullBleedGlass) null else landscapeVolume,
+                                maxWidth = if (classicFullBleed) CLASSIC_FULL_BLEED_MAIN_MAX_WIDTH else PLAYER_MAX_WIDTH,
                             )
                         },
                         lyricsPane = landscapeLyricsPane,
                         queuePane = landscapeQueuePane,
+                        fullBleedArtwork = classicFullBleed,
+                        lyricsEnabled = !classicDesktopVideo,
+                        queueButtonVisible = !classicDesktopVideo,
+                        onToggleLyrics = toggleLyrics,
+                        onToggleQueue = toggleQueue,
+                        onOpenOutput = openAnchoredAudioOutput,
+                        audioOutputOpen = showAudioOutput,
+                        volumeAvailable = landscapeVolume != null,
+                        volumeLevel = { volume.level.value },
+                        onVolumeChange = if (hideVolumeBar) null else onVolumeChange,
+                        onVolumeChangeFinished = onVolumeChangeFinished,
                     )
+                    }
 
                     PlayerLayout.CENTERED -> if (desktopVideoFullscreen != null && windowWidth >= 560.dp && windowHeight >= 420.dp) {
                         CenteredMusicVideoLayout(
