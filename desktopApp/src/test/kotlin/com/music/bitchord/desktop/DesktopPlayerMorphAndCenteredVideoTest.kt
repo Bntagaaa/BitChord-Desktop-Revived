@@ -37,19 +37,41 @@ class DesktopPlayerMorphAndCenteredVideoTest {
     @Test
     fun modernSheetGeometryInterpolatesRiseAlphaAndScrimCleanly() {
         val start = desktopPlayerModernSheetGeometry(progress = 0f, windowHeightPx = 1000f)
-        assertEquals(220f, start.translationYPx, 0.01f)
+        assertEquals(240f, start.translationYPx, 0.01f)
+        assertEquals(0.92f, start.sheetScale, 0.001f)
+        assertEquals(28f, start.sheetCornerRadiusDp, 0.01f)
         assertEquals(0f, start.sheetAlpha, 0.01f)
         assertEquals(0f, start.scrimAlpha, 0.01f)
+        assertEquals(1f, start.backgroundScale, 0.001f)
+        assertEquals(0f, start.backgroundTranslationYDp, 0.01f)
+        assertEquals(0f, start.backgroundCornerRadiusDp, 0.01f)
 
         val mid = desktopPlayerModernSheetGeometry(progress = 0.5f, windowHeightPx = 1000f)
-        assertEquals(110f, mid.translationYPx, 0.01f)
+        assertEquals(120f, mid.translationYPx, 0.01f)
+        assertEquals(0.96f, mid.sheetScale, 0.001f)
+        assertEquals(14f, mid.sheetCornerRadiusDp, 0.01f)
         assertEquals(1f, mid.sheetAlpha, 0.01f)
-        assertEquals(0.18f, mid.scrimAlpha, 0.01f)
+        assertEquals(0.24f, mid.scrimAlpha, 0.01f)
+        assertEquals(0.9625f, mid.backgroundScale, 0.001f)
+        assertEquals(-5f, mid.backgroundTranslationYDp, 0.01f)
+        assertEquals(8f, mid.backgroundCornerRadiusDp, 0.01f)
 
         val end = desktopPlayerModernSheetGeometry(progress = 1f, windowHeightPx = 1000f)
         assertEquals(0f, end.translationYPx, 0.01f)
+        assertEquals(1f, end.sheetScale, 0.001f)
+        assertEquals(0f, end.sheetCornerRadiusDp, 0.01f)
         assertEquals(1f, end.sheetAlpha, 0.01f)
-        assertEquals(0.36f, end.scrimAlpha, 0.01f)
+        assertEquals(0.48f, end.scrimAlpha, 0.01f)
+        assertEquals(0.925f, end.backgroundScale, 0.001f)
+        assertEquals(-10f, end.backgroundTranslationYDp, 0.01f)
+        assertEquals(16f, end.backgroundCornerRadiusDp, 0.01f)
+
+        val overshoot = desktopPlayerModernSheetGeometry(progress = 1.0077f, windowHeightPx = 1000f)
+        assertEquals(0f, overshoot.sheetCornerRadiusDp, 0.01f)
+        assertEquals(0.48f, overshoot.scrimAlpha, 0.01f)
+        assertEquals(0.925f, overshoot.backgroundScale, 0.001f)
+        assertEquals(16f, overshoot.backgroundCornerRadiusDp, 0.01f)
+        assertTrue(overshoot.sheetScale > 1f)
     }
 
     @Test

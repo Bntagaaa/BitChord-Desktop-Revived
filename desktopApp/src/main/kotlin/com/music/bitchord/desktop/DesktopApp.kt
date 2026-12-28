@@ -5172,6 +5172,7 @@ internal fun BitChordDesktopApp(
                 lightCaptionControls = tintedPageVisible,
                 sidePanelOpen = overlays.sidePanel != null,
                 nowPlayingOverlayOpen = overlays.nowPlaying,
+                playerOpenProgress = { if (!oldTopPlayerEnabled) playerMorphProgress.floatValue else 0f },
                 menuPortal = menuPortal,
                 playlistMenuActions = playlistMenuActions,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
@@ -9211,6 +9212,7 @@ internal fun DesktopFrame(
     lightCaptionControls: Boolean = false,
     sidePanelOpen: Boolean = false,
     nowPlayingOverlayOpen: Boolean = false,
+    playerOpenProgress: () -> Float = { 0f },
     menuPortal: DesktopMenuPortalState,
     playlistMenuActions: DesktopPlaylistMenuActions? = null,
     onMenuClosed: () -> Unit,
@@ -9431,10 +9433,42 @@ internal fun DesktopFrame(
                         },
                     ),
             ) {
-                Box(Modifier.fillMaxWidth().weight(1f)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .drawBehind {
+                            val p = playerOpenProgress().coerceIn(0f, 1f)
+                            if (p > 0.001f && p < 0.9995f) {
+                                drawRect(Color.Black.copy(alpha = (p * 0.85f).coerceIn(0f, 0.85f)))
+                            }
+                        },
+                ) {
                     BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                val p = playerOpenProgress().coerceIn(0f, 1f)
+                                if (p > 0.001f && p < 0.9995f) {
+                                    val geom = desktopPlayerModernSheetGeometry(p, size.height)
+                                    scaleX = geom.backgroundScale
+                                    scaleY = geom.backgroundScale
+                                    translationY = geom.backgroundTranslationYDp.dp.toPx()
+                                    if (geom.backgroundCornerRadiusDp > 0.5f) {
+                                        clip = true
+                                        shape = RoundedCornerShape(geom.backgroundCornerRadiusDp.dp)
+                                    } else {
+                                        clip = false
+                                        shape = RectangleShape
+                                    }
+                                } else {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    translationY = 0f
+                                    clip = false
+                                    shape = RectangleShape
+                                }
+                            }
                             .then(
                                 when {
                                     !captureOverlayBackdrop -> Modifier

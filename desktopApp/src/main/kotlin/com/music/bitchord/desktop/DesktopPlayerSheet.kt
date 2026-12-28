@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -64,11 +65,16 @@ import com.music.bitchord.ui.player.LocalPlayerSheetTopEndInset
 import com.music.bitchord.ui.player.playerGlassCircle
 import kotlinx.coroutines.launch
 
-/** Interpolated smooth sheet curves for the floating-player open/close transition. */
+/** Interpolated Spatial Depth curves for the floating-player open/close transition. */
 internal data class DesktopPlayerModernSheetGeometry(
     val translationYPx: Float,
+    val sheetScale: Float,
+    val sheetCornerRadiusDp: Float,
     val sheetAlpha: Float,
     val scrimAlpha: Float,
+    val backgroundScale: Float,
+    val backgroundTranslationYDp: Float,
+    val backgroundCornerRadiusDp: Float,
 )
 
 internal fun desktopPlayerModernSheetGeometry(
@@ -78,9 +84,14 @@ internal fun desktopPlayerModernSheetGeometry(
     val p = progress.coerceIn(0f, 1f)
     val safeH = windowHeightPx.coerceAtLeast(1f)
     return DesktopPlayerModernSheetGeometry(
-        translationYPx = lerpFloat(safeH * MODERN_SHEET_TRAVEL_FRACTION, 0f, p),
-        sheetAlpha = (p / 0.42f).coerceIn(0f, 1f),
-        scrimAlpha = (0.36f * p).coerceIn(0f, 0.36f),
+        translationYPx = lerpFloat(safeH * SPATIAL_DEPTH_TRAVEL_FRACTION, 0f, progress),
+        sheetScale = lerpFloat(SPATIAL_DEPTH_START_SCALE, 1f, progress).coerceAtLeast(0.88f),
+        sheetCornerRadiusDp = lerpFloat(SPATIAL_DEPTH_SHEET_CORNER_DP, 0f, p),
+        sheetAlpha = (p / 0.32f).coerceIn(0f, 1f),
+        scrimAlpha = (SPATIAL_DEPTH_MAX_SCRIM_ALPHA * p).coerceIn(0f, SPATIAL_DEPTH_MAX_SCRIM_ALPHA),
+        backgroundScale = lerpFloat(1f, SPATIAL_DEPTH_BG_SCALE, p),
+        backgroundTranslationYDp = lerpFloat(0f, SPATIAL_DEPTH_BG_LIFT_DP, p),
+        backgroundCornerRadiusDp = lerpFloat(0f, SPATIAL_DEPTH_BG_CORNER_DP, p),
     )
 }
 
@@ -90,9 +101,9 @@ private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
 /**
  * The expanded desktop player host:
  * - When [morphAnchor] is provided (floating mini-player mode), the player opens and closes
- *   with a modernized smooth vertical sheet: short 24% spring rise, subtle 0.965x -> 1.0x scale
- *   and opacity fade, paired with gentle 3D depth recession on the library behind — 100% GPU
- *   graphicsLayer with zero clipping artifacts, working smoothly in both audio and video modes.
+ *   with a Spatial Depth transition: 24% rise driven by [DesktopMenuMotion.SpringSoft],
+ *   `0.92x -> 1.0x` scale and `28.dp -> 0.dp` rounded corners, paired with `0.925x` / `16.dp`
+ *   3D depth recession on the library behind — 100% GPU graphicsLayer with clip disabled at rest.
  * - When [morphAnchor] is null (old top player mode), it falls back to the classic 1.10.3
  *   full-height vertical slide.
  */
@@ -429,18 +440,18 @@ internal fun DesktopPlayerSheet(
                     } else {
                         // Let frame 0 compose & lay out NowPlayingScreen so the spring starts on a clean vsync.
                         if (progress.value <= 0.001f) withFrameNanos { }
-                        progress.animateTo(1f, MODERN_SHEET_OPEN_SPRING) {
-                            morphProgressOut?.floatValue = value
+                        progress.animateTo(1f, tween(SPATIAL_DEPTH_OPEN_MS, easing = DesktopMenuMotion.SpringSoft)) {
+                            morphProgressOut?.floatValue = value.coerceIn(0f, 1f)
                         }
-                        morphProgressOut?.floatValue = progress.value
+                        morphProgressOut?.floatValue = progress.value.coerceIn(0f, 1f)
                     }
                 } else {
                     if (reduceMotion) {
                         progress.snapTo(0f)
                         morphProgressOut?.floatValue = 0f
                     } else {
-                        progress.animateTo(0f, tween(MODERN_SHEET_CLOSE_MS, easing = MODERN_SHEET_CLOSE_EASING)) {
-                            morphProgressOut?.floatValue = value
+                        progress.animateTo(0f, tween(SPATIAL_DEPTH_CLOSE_MS, easing = DesktopMenuMotion.SpringClose)) {
+                            morphProgressOut?.floatValue = value.coerceIn(0f, 1f)
                         }
                         morphProgressOut?.floatValue = 0f
                     }
@@ -477,10 +488,10 @@ internal fun DesktopPlayerSheet(
                             if ((1f - currentP) > DISMISS_FRACTION || velocity > DISMISS_VELOCITY) {
                                 onDismiss()
                             } else {
-                                progress.animateTo(1f, MODERN_SHEET_SETTLE_SPRING) {
-                                    morphProgressOut?.floatValue = value
+                                progress.animateTo(1f, SPATIAL_DEPTH_SETTLE_SPRING) {
+                                    morphProgressOut?.floatValue = value.coerceIn(0f, 1f)
                                 }
-                                morphProgressOut?.floatValue = progress.value
+                                morphProgressOut?.floatValue = progress.value.coerceIn(0f, 1f)
                             }
                         },
                     ),
@@ -489,14 +500,28 @@ internal fun DesktopPlayerSheet(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val p = progress.value.coerceIn(0f, 1f)
-                            if (p >= 0.9995f) {
+                            val rawP = progress.value
+                            val p = rawP.coerceIn(0f, 1f)
+                            if (p >= 0.9995f && visible) {
                                 translationY = 0f
+                                scaleX = 1f
+                                scaleY = 1f
                                 alpha = 1f
+                                clip = false
+                                shape = RectangleShape
                             } else {
-                                val geom = desktopPlayerModernSheetGeometry(p, size.height)
+                                val geom = desktopPlayerModernSheetGeometry(rawP, size.height)
                                 translationY = geom.translationYPx
+                                scaleX = geom.sheetScale
+                                scaleY = geom.sheetScale
                                 alpha = geom.sheetAlpha
+                                if (geom.sheetCornerRadiusDp > 0.5f) {
+                                    clip = true
+                                    shape = RoundedCornerShape(geom.sheetCornerRadiusDp.dp)
+                                } else {
+                                    clip = false
+                                    shape = RectangleShape
+                                }
                             }
                         }
                         .then(modifier),
@@ -547,17 +572,18 @@ internal fun DesktopPlayerSheet(
     }
 }
 
-private const val MODERN_SHEET_TRAVEL_FRACTION = 0.22f
-private const val MODERN_SHEET_CLOSE_MS = 250
-private val MODERN_SHEET_CLOSE_EASING = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
-private val MODERN_SHEET_OPEN_SPRING = spring<Float>(
-    dampingRatio = 0.90f,
+private const val SPATIAL_DEPTH_TRAVEL_FRACTION = 0.24f
+private const val SPATIAL_DEPTH_START_SCALE = 0.92f
+private const val SPATIAL_DEPTH_SHEET_CORNER_DP = 28f
+private const val SPATIAL_DEPTH_MAX_SCRIM_ALPHA = 0.48f
+private const val SPATIAL_DEPTH_BG_SCALE = 0.925f
+private const val SPATIAL_DEPTH_BG_LIFT_DP = -10f
+private const val SPATIAL_DEPTH_BG_CORNER_DP = 16f
+private const val SPATIAL_DEPTH_OPEN_MS = 540
+private const val SPATIAL_DEPTH_CLOSE_MS = 300
+private val SPATIAL_DEPTH_SETTLE_SPRING = spring<Float>(
+    dampingRatio = 0.88f,
     stiffness = 340f,
-    visibilityThreshold = 0.0005f,
-)
-private val MODERN_SHEET_SETTLE_SPRING = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 380f,
     visibilityThreshold = 0.0005f,
 )
 
