@@ -112,20 +112,22 @@ internal fun resolveInitialSidebarGlow(prefs: DesktopPersistence): Boolean {
  */
 internal object DesktopAppearanceSettings {
 
+    private val prefs = DesktopPersistence()
+
     private fun flag(key: String, default: Boolean) =
-        MutableStateFlow(DesktopPersistence().boolean(key, default))
+        MutableStateFlow(prefs.boolean(key, default))
 
     private val _reduceAnimation = flag(KEY_REDUCE_ANIMATION, false)
     private val _animateLyricsWhileUnfocused = flag(KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED, false)
     private val _reduceDynamicBlur = flag(KEY_REDUCE_DYNAMIC_BLUR, false)
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
-    private val _liquidGlass = MutableStateFlow(resolveInitialLiquidGlass(DesktopPersistence()))
-    private val _sidebarGlow = MutableStateFlow(resolveInitialSidebarGlow(DesktopPersistence()))
+    private val _liquidGlass = MutableStateFlow(resolveInitialLiquidGlass(prefs))
+    private val _sidebarGlow = MutableStateFlow(resolveInitialSidebarGlow(prefs))
     private val _useOldFullscreenControls = flag(KEY_USE_OLD_FULLSCREEN_CONTROLS, false)
     private val _blurPreferences = DesktopBlurArea.entries.associateWith { flag(it.preferenceKey, true) }
     private val _performanceProfile = MutableStateFlow(
         runCatching {
-            DesktopPerformanceProfile.valueOf(DesktopPersistence().string(KEY_PERFORMANCE_PROFILE, "AUTO"))
+            DesktopPerformanceProfile.valueOf(prefs.string(KEY_PERFORMANCE_PROFILE, "AUTO"))
         }.getOrDefault(DesktopPerformanceProfile.AUTO),
     )
     // Mica-style navigation is lightweight wallpaper tinting, independent of blur.
@@ -235,7 +237,7 @@ internal object DesktopAppearanceSettings {
         write(KEY_USE_OLD_FULLSCREEN_CONTROLS, value, _useOldFullscreenControls)
 
     fun setPerformanceProfile(profile: DesktopPerformanceProfile) {
-        DesktopPersistence().saveString(KEY_PERFORMANCE_PROFILE, profile.name)
+        prefs.saveString(KEY_PERFORMANCE_PROFILE, profile.name)
         _performanceProfile.value = profile
     }
 
@@ -265,7 +267,7 @@ internal object DesktopAppearanceSettings {
 
 
     private fun write(key: String, value: Boolean, into: MutableStateFlow<Boolean>) {
-        DesktopPersistence().saveBoolean(key, value)
+        prefs.saveBoolean(key, value)
         into.value = value
     }
 

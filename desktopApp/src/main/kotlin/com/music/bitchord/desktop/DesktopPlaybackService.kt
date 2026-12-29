@@ -58,7 +58,7 @@ internal class DesktopPlaybackService(
     val selectedSong = mutableStateOf<Song?>(null)
     val liveQueue = mutableStateOf(DesktopQueue())
     val history = mutableStateOf<List<Song>>(emptyList())
-    val likedIds = mutableStateOf<Set<String>>(persistence.likedIds())
+    val likedIds = mutableStateOf<Set<String>>(emptySet())
     private val pendingActions = ArrayDeque<() -> Unit>()  // AWT event thread
     private var restored = false
     val position = PlaybackPosition()
@@ -132,14 +132,24 @@ internal class DesktopPlaybackService(
         },
     )
 
+    private data class RestoredSession(
+        val queue: DesktopQueue,
+        val history: List<Song>,
+        val likedIds: Set<String>,
+    )
+
     private val restoration = scope.async(Dispatchers.Swing, start = CoroutineStart.LAZY) {
         val started = System.nanoTime()
         val restoredSession = try {
             withContext(Dispatchers.IO) {
-                DesktopQueue.restored(
-                    persistence.queue(),
-                    persistence.string("queue_index", "0").toIntOrNull() ?: 0,
-                ) to persistence.history()
+                RestoredSession(
+                    queue = DesktopQueue.restored(
+                        persistence.queue(),
+                        persistence.string("queue_index", "0").toIntOrNull() ?: 0,
+                    ),
+                    history = persistence.history(),
+                    likedIds = persistence.likedIds(),
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -148,9 +158,12 @@ internal class DesktopPlaybackService(
             null
         }
         if (closed.get()) return@async
-        restoredSession?.let { (queue, savedHistory) ->
-            liveQueue.value = queue
-            history.value = savedHistory
+        restoredSession?.let { session ->
+            liveQueue.value = session.queue
+            history.value = session.history
+            if (likedIds.value.isEmpty() && session.likedIds.isNotEmpty()) {
+                likedIds.value = session.likedIds
+            }
         }
         restored = true
         partySync.start()

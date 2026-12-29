@@ -12,7 +12,7 @@ import java.util.prefs.Preferences
 
 /** Small OS-backed store for desktop state; no Android Context is required. */
 class DesktopPersistence internal constructor(internal val preferences: Preferences) {
-    constructor() : this(Preferences.userRoot().node("com.music.bitchord.desktop"))
+    constructor() : this(defaultPreferences)
     private val sourceJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -323,6 +323,9 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
         runCatching { String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8) }.getOrDefault("")
 
     private companion object {
+        private val defaultPreferences: Preferences by lazy {
+            Preferences.userRoot().node("com.music.bitchord.desktop")
+        }
         private val playbackSnapshotLock = Any()
         @Volatile private var latestQueue: Pair<List<Song>, Int?>? = null
         @Volatile private var latestHistory: List<Song>? = null

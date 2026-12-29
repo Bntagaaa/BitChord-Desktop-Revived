@@ -139,13 +139,16 @@ class DesktopPlaybackEngine internal constructor(
     private fun analysisFor(id: String): TrackAnalysis = analysisSource?.invoke(id) ?: analyzer.playbackAnalysisFor(id)
 
     /** Automix's evidence. */
-    private val analyzer = DesktopTrackAnalyzer(
-        performance = { automixPerformance },
-        models = DesktopAutomixModels.manager,
-        // Automix is off in a party, so whatever was queued for it before the party began is
-        // dropped rather than run to completion.
-        stopped = { DesktopListenTogether.state.value.inParty },
-    )
+    private val analyzerDelegate = lazy {
+        DesktopTrackAnalyzer(
+            performance = { automixPerformance },
+            models = DesktopAutomixModels.manager,
+            // Automix is off in a party, so whatever was queued for it before the party began is
+            // dropped rather than run to completion.
+            stopped = { DesktopListenTogether.state.value.inParty },
+        )
+    }
+    private val analyzer: DesktopTrackAnalyzer get() = analyzerDelegate.value
     private val commands = ConcurrentLinkedQueue<Command>()
     private val running = AtomicBoolean(true)
     /** Invalidates a canceled/obsolete load even if native open work ignores coroutine cancellation. */
@@ -995,7 +998,7 @@ class DesktopPlaybackEngine internal constructor(
                 }
             }
         }
-        if (analysisSource == null) analyzer.focusOn(
+        if (analysisSource == null && (enabled || analyzerDelegate.isInitialized())) analyzer.focusOn(
             if (enabled) _state.value.song?.videoId else null,
             if (enabled) nextSong?.videoId else null,
         )
@@ -1041,7 +1044,9 @@ class DesktopPlaybackEngine internal constructor(
         nextResolveJob?.cancel()
         clearUpcoming()
         if (song == null || DesktopListenTogether.state.value.inParty || DesktopSleepTimer.afterTrack.value) {
-            if (analysisSource == null) analyzer.focusOn(if (automixEnabled) _state.value.song?.videoId else null, null)
+            if (analysisSource == null && (automixEnabled || analyzerDelegate.isInitialized())) {
+                analyzer.focusOn(if (automixEnabled) _state.value.song?.videoId else null, null)
+            }
             return
         }
         if (!ensureAudioThread()) return
@@ -1194,7 +1199,7 @@ class DesktopPlaybackEngine internal constructor(
         loopBuildJob?.cancel()
         waveformJob?.cancel()
         DesktopPlayerHost.mixViewOpen = {}
-        analyzer.release()
+        if (analyzerDelegate.isInitialized()) analyzer.release()
         karaokeMasks.stop()
         resolveJob?.cancel()
         nextResolveJob?.cancel()

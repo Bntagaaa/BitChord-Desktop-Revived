@@ -144,4 +144,19 @@ class DesktopStartupTest {
         assertTrue(account.copy(profileId = "brand").matchesSession(session.copy(pageId = "brand-page"), brand))
         assertFalse(account.copy(profileId = "brand").matchesSession(session, brand))
     }
+
+    @Test fun `playback service defers likedIds read until restoration`() = runBlocking {
+        val preferences = Preferences.userRoot().node("bitchord-test-liked-${System.nanoTime()}")
+        DesktopPreferenceChunks.write(preferences, "liked_ids", "track-a\ntrack-b")
+        val playback = DesktopPlaybackService(DesktopPersistence(preferences))
+        try {
+            assertTrue(playback.likedIds.value.isEmpty())
+            playback.startRestoring()
+            withTimeout(3_000) { playback.awaitRestored() }
+            assertEquals(setOf("track-a", "track-b"), playback.likedIds.value)
+        } finally {
+            playback.close()
+            preferences.removeNode()
+        }
+    }
 }

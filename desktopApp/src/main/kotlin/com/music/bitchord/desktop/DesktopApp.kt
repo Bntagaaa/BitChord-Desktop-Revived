@@ -868,7 +868,7 @@ internal fun BitChordDesktopApp(
     var trackLinks by remember { mutableStateOf<Song?>(null) }
     // Settings is a modal over whatever page is open, the way Music puts its own preferences in a
     // sheet rather than a navigation destination.
-    var autoplay by remember { mutableStateOf(persistence.boolean("autoplay", true)) }
+    var autoplay by remember { mutableStateOf(playbackService.autoplayState.value) }
     var dontRepeatSuggestions by remember {
         mutableStateOf(persistence.boolean(KEY_DONT_REPEAT_SUGGESTIONS, false))
     }
@@ -882,7 +882,7 @@ internal fun BitChordDesktopApp(
     // than once per recomposition.
     var autoplaySeed by remember { mutableStateOf<String?>(null) }
     var autoplayJob by remember { mutableStateOf<Job?>(null) }
-    var automix by remember { mutableStateOf(persistence.boolean("automix", false)) }
+    var automix by remember { mutableStateOf(playbackService.automixState.value) }
     var automixArtwork by remember { mutableStateOf(persistence.boolean("automix_artwork", false)) }
     var automixMiniArtwork by remember { mutableStateOf(persistence.boolean("automix_mini_artwork", false)) }
     var automixPerformance by remember {
@@ -894,14 +894,14 @@ internal fun BitChordDesktopApp(
     var automixDuration by remember {
         mutableStateOf(DesktopAutomixDuration.fromStored(persistence.string("automix_duration", "ADAPTIVE")))
     }
-    var shuffle by remember { mutableStateOf(persistence.boolean("shuffle", false)) }
+    var shuffle by remember { mutableStateOf(playbackService.shuffleState.value) }
     var repeatMode by remember {
         mutableStateOf(
-            runCatching { DesktopRepeatMode.valueOf(persistence.string("repeat_mode", "OFF")) }
+            runCatching { DesktopRepeatMode.valueOf(playbackService.repeatState.value) }
                 .getOrDefault(DesktopRepeatMode.OFF),
         )
     }
-    var playbackSpeed by remember { mutableStateOf(persistence.string("playback_speed", "1.0").toFloatOrNull() ?: 1.0f) }
+    var playbackSpeed by remember { mutableStateOf(playbackService.rateState.value) }
     var volume by remember { mutableStateOf(persistence.string("volume", "1.0").toFloatOrNull()?.coerceIn(0.0f, 1.0f) ?: 1.0f) }
     var crossfadeSeconds by remember { mutableStateOf(persistence.string("crossfade_seconds", "0").toIntOrNull()?.coerceIn(0, 12) ?: 0) }
     var downloadQuality by remember { mutableStateOf(persistence.string("download_quality", "AUTO")) }
@@ -960,16 +960,16 @@ internal fun BitChordDesktopApp(
         }
     }
     var syncedLyrics by remember {
-        mutableStateOf(persistence.boolean(DesktopLyricsClient.KEY_SYNCED_LYRICS, true))
+        mutableStateOf(playbackService.lyricsSettings.value.enabled)
     }
     var lyricsBlur by remember {
         mutableStateOf(persistence.boolean(DesktopLyricsClient.KEY_LYRICS_BLUR, true))
     }
     var prioritizeSyllables by remember {
-        mutableStateOf(persistence.boolean(DesktopLyricsClient.KEY_PRIORITIZE_SYLLABLES, false))
+        mutableStateOf(playbackService.lyricsSettings.value.prioritizeSyllables)
     }
-    var lyricsOrder by remember { mutableStateOf(persistence.lyricsSourceOrder()) }
-    var lyricsOn by remember { mutableStateOf(persistence.lyricsEnabledSources()) }
+    var lyricsOrder by remember { mutableStateOf(playbackService.lyricsSettings.value.order) }
+    var lyricsOn by remember { mutableStateOf(playbackService.lyricsSettings.value.sources) }
     val videoBetaEnabled by DesktopVideoBeta.enabled.collectAsState()
     val squareVideos = DesktopContentPreferences.squareVideos
     SideEffect { com.music.bitchord.ui.components.VideoThumbnails.square = squareVideos }
@@ -9211,6 +9211,9 @@ internal fun DesktopFrame(
     }
     val menuOpen = menuPortal.entry.value != null
     val reduceBlur = DesktopAppearanceSettings.isBlurReduced()
+    val liquidGlassEnabled by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val sidebarGlowEnabled by DesktopAppearanceSettings.sidebarGlow.collectAsState()
+    val baseAppBackdropActive = !reduceBlur && (liquidGlassEnabled || sidebarGlowEnabled)
     val overlayFlyoutOpen = isDesktopFlyoutOpen()
     val captureOverlayBackdrop = !reduceBlur && !nowPlayingOverlayOpen && overlayFlyoutOpen
     hitTestRegistry.overlayBlocked = menuOpen
@@ -9286,7 +9289,7 @@ internal fun DesktopFrame(
     val pageTitleTopPadding = if (hasIntegratedTitleBarSpacer) 0.dp else 8.dp
     CompositionLocalProvider(
         LocalDesktopHaze provides haze,
-        LocalDesktopBackdrop provides appBackdrop,
+        LocalDesktopBackdrop provides if (baseAppBackdropActive) appBackdrop else null,
         LocalDesktopMenuPortal provides menuPortal,
         LocalDesktopPlaylistMenuActions provides playlistMenuActions,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
@@ -9306,7 +9309,13 @@ internal fun DesktopFrame(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .then(if (menuOpen) Modifier.hazeSource(menuHaze).layerBackdrop(menuBackdrop) else Modifier),
+                    .then(
+                        if (menuOpen) {
+                            Modifier.hazeSource(menuHaze).then(if (liquidGlassEnabled) Modifier.layerBackdrop(menuBackdrop) else Modifier)
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     BoxWithConstraints(
@@ -9314,7 +9323,7 @@ internal fun DesktopFrame(
                             .fillMaxSize()
                             .then(
                                 if (captureOverlayBackdrop) {
-                                    Modifier.hazeSource(overlayHaze).layerBackdrop(overlayBackdrop)
+                                    Modifier.hazeSource(overlayHaze).then(if (liquidGlassEnabled) Modifier.layerBackdrop(overlayBackdrop) else Modifier)
                                 } else {
                                     Modifier
                                 },
@@ -9353,13 +9362,15 @@ internal fun DesktopFrame(
                             if (!narrow) onSidebarDrawerOpenChange(false)
                         }
 
+                        val captureAppBackdrop = !reduceBlur && (liquidGlassEnabled || sidebarGlowEnabled || drawerVisible)
                         CompositionLocalProvider(
+                            LocalDesktopBackdrop provides if (captureAppBackdrop) appBackdrop else null,
                             LocalDesktopLinuxImmersive provides scopedLinuxImmersiveState,
                             LocalDesktopShelfEndInset provides shelfEndInset,
                             LocalDesktopFloatingPlayerHeight provides floatingPlayerHeight,
                         ) {
                             // Layer 1 (recorded into appBackdrop + haze): full-bleed backdrop + scrolling pages.
-                            Box(Modifier.fillMaxSize().then(if (!reduceBlur) Modifier.layerBackdrop(appBackdrop) else Modifier)) {
+                            Box(Modifier.fillMaxSize().then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier)) {
                                 Box(
                                     Modifier
                                         .fillMaxSize()
@@ -9486,7 +9497,7 @@ internal fun DesktopFrame(
                     }
                     CompositionLocalProvider(
                         LocalDesktopHaze provides if (captureOverlayBackdrop) overlayHaze else haze,
-                        LocalDesktopBackdrop provides if (captureOverlayBackdrop) overlayBackdrop else appBackdrop,
+                        LocalDesktopBackdrop provides if (captureOverlayBackdrop && liquidGlassEnabled) overlayBackdrop else if (baseAppBackdropActive) appBackdrop else null,
                     ) {
                         overlay()
                     }
@@ -9542,7 +9553,7 @@ internal fun DesktopFrame(
             // Menus overlay the entire client area. They must never take space in the Column.
             CompositionLocalProvider(
                 LocalDesktopHaze provides menuHaze,
-                LocalDesktopBackdrop provides menuBackdrop,
+                LocalDesktopBackdrop provides if (liquidGlassEnabled) menuBackdrop else null,
             ) {
                 DesktopMenuPortal(menuPortal)
             }
@@ -12302,16 +12313,17 @@ internal fun DesktopSubPageTopBarHost(
     backdropColor: Color = DesktopBackground,
     content: @Composable () -> Unit,
 ) {
+    val reduceBlur = DesktopAppearanceSettings.isBlurReduced()
     val backdrop = rememberLayerBackdrop {
         drawRect(backdropColor)
         drawContent()
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().then(if (enabled) Modifier.layerBackdrop(backdrop) else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (enabled && !reduceBlur) Modifier.layerBackdrop(backdrop) else Modifier)) {
             content()
         }
         if (enabled) {
-            CompositionLocalProvider(LocalDesktopBackdrop provides backdrop) {
+            CompositionLocalProvider(LocalDesktopBackdrop provides if (!reduceBlur) backdrop else null) {
                 DesktopAlbumAppleTopBar(
                     canGoBack = canGoBack,
                     onBack = onBack,
