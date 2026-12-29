@@ -53,7 +53,10 @@ internal data class DesktopAddonManifest(
     @SerialName("allowDownloads") val allowDownloads: JsonElement? = null,
     /**
      * `bitchordAuth` — `true`/`1` when the addon demands `X-BitChord-Token`/`X-BitChord-Proof`
-     * headers issued only to the official BitChord Android app.
+     * headers issued only to the official BitChord Android app. Desktop never sends those, but
+     * the flag alone disqualifies nothing: a server that accepts other credentials — a
+     * per-user token in the addon's base URL, say — still answers, and its own `401`
+     * challenge is what gates. See [DesktopAddonClient].
      */
     @SerialName("bitchordAuth") val bitchordAuth: JsonElement? = null,
 ) {
@@ -279,6 +282,10 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
     @Volatile
     private var quietUntilMs = 0L
 
+    /** When this addon's BitChord-auth refusal stops counting; the server's answer gates, not the manifest. */
+    @Volatile
+    private var authRefusedUntilMs = 0L
+
     /** What the addon says it is, or a failure explaining why it cannot be used. */
     suspend fun manifest(): Result<DesktopAddonManifest> = manifests.get(baseUrl) {
         fetch<DesktopAddonManifest>(manifestUrl(baseUrl)).mapCatching { manifest ->
@@ -301,11 +308,13 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
     suspend fun probeSearch(): Result<Int> =
         fetch<DesktopAddonSearchResponse>(endpoint(listOf("search"), mapOf("q" to PROBE_QUERY)))
             .map { it.tracks.size }
+            .onSuccess { authRefusedUntilMs = 0L }
 
     /** Tracks the addon holds for [query]. */
     suspend fun search(query: String, tier: String): Result<List<DesktopAddonTrack>> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return Result.success(emptyList())
+        authRefusal()?.let { return Result.failure(it) }
         val params = settingsFor(tier)
         // The parameters are in the key because they are in the request: the same query at a
         // different quality is a different question.
@@ -316,6 +325,7 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
 
     /** A playable URL for one of this addon's own track ids. */
     suspend fun stream(trackId: String, tier: String): Result<DesktopAddonStream> {
+        authRefusal()?.let { return Result.failure(it) }
         val params = settingsFor(tier)
         return streams.get(keyOf(trackId, params.toString())) {
             fetch<DesktopAddonStream>(endpoint(listOf("stream", trackId), params))
@@ -328,6 +338,7 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
         searches.clear()
         streams.clear()
         quietUntilMs = 0L
+        authRefusedUntilMs = 0L
     }
 
     /** Forces a real retry for completed track calls while retaining work already on the wire. */
@@ -335,6 +346,16 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
         searches.clearCompleted()
         streams.clearCompleted()
     }
+
+    /**
+     * Non-null while the addon's own BitChord refusal is still inside its backoff window: the
+     * server said no to these credentials, so asking again before the window ends only burns a
+     * request to hear the same answer. [probeSearch] clears it, so an explicit test re-asks.
+     */
+    private fun authRefusal(): DesktopAddonAuthRequired? =
+        (authRefusedUntilMs - System.currentTimeMillis())
+            .takeIf { it > 0 }
+            ?.let { DesktopAddonAuthRequired(BITCHORD_AUTH_UNSUPPORTED_MESSAGE) }
 
     /** The query parameters that travel with every request. */
     private suspend fun settingsFor(tier: String): Map<String, String> {
@@ -405,9 +426,19 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
                 code in 200..299 -> return@withContext response.bodyAsText().takeIf { it.isNotBlank() }
                     ?: throw DesktopAddonException("Empty response")
                 code == 404 -> throw DesktopAddonNotFound()
-                code == 401 || code == 403 -> throw DesktopAddonAuthRequired(
-                    "HTTP $code — requires authentication (BitChord Android auth is not supported on desktop)",
-                )
+                code == 401 || code == 403 -> {
+                    // The addon's own challenge is the authority on who may ask. A BitChord
+                    // challenge means only the official app can answer, and remembering the
+                    // refusal keeps a resolve from re-asking on every track.
+                    val challenge = response.headers["WWW-Authenticate"]
+                    if (challenge != null && challenge.contains("BitChord", ignoreCase = true)) {
+                        authRefusedUntilMs = System.currentTimeMillis() + AUTH_REFUSED_BACKOFF_MS
+                        throw DesktopAddonAuthRequired(BITCHORD_AUTH_UNSUPPORTED_MESSAGE)
+                    }
+                    throw DesktopAddonAuthRequired(
+                        "HTTP $code — requires authentication (BitChord Android auth is not supported on desktop)",
+                    )
+                }
                 code >= 500 -> throw DesktopAddonUnavailable("HTTP $code")
                 code != 429 -> throw DesktopAddonException("HTTP $code")
                 attempt >= MAX_RETRIES -> throw DesktopAddonUnavailable("This addon is rate limiting BitChord")
@@ -453,6 +484,9 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
         private const val MAX_RETRIES = 2
         private const val BACKOFF_BASE_MS = 500L
         private const val BACKOFF_CAP_MS = 8_000L
+
+        /** How long an addon's own BitChord refusal is honoured before asking again. Same span as Android's. */
+        private const val AUTH_REFUSED_BACKOFF_MS = 15 * 60 * 1000L
         internal val USER_AGENT = "BitChord/v${System.getProperty("bitchord.version") ?: "1.8-beta1"}"
         private const val PROBE_QUERY = "music"
 
@@ -573,9 +607,9 @@ internal object DesktopAddonSource {
         return addon.manifest().fold(
             onSuccess = { manifest ->
                 record(config, manifest)
-                if (manifest.requiresBitChordAuth) {
-                    return@fold Result.failure(DesktopAddonAuthRequired(BITCHORD_AUTH_UNSUPPORTED_MESSAGE))
-                }
+                // The manifest's `bitchordAuth` flag is not a gate of its own: a server that
+                // accepts other credentials answers anyway, and the probe below lets the
+                // server's own 401 challenge decide what this addon is.
                 val label = listOfNotNull(
                     manifest.displayName.takeIf { it.isNotBlank() },
                     manifest.version.takeIf { it.isNotBlank() }?.let { "v$it" },
@@ -630,13 +664,14 @@ internal object DesktopAddonSource {
     ): Result<List<SearchResult>> = runCatching {
         if (query.isBlank()) return@runCatching emptyList()
         refreshPolicy(config)
-        if (client(config).manifest().getOrNull()?.requiresBitChordAuth == true) {
-            DesktopTrackLog.log("${config.displayName}: skipped — $BITCHORD_AUTH_UNSUPPORTED_MESSAGE")
-            return@runCatching emptyList()
-        }
         val tracks = client(config)
             .search(query, DesktopAddonClient.TIER_LOSSLESS)
-            .getOrElse { return@runCatching emptyList() }
+            .getOrElse { failure ->
+                if (failure is DesktopAddonAuthRequired) {
+                    DesktopTrackLog.log("${config.displayName}: skipped — ${failure.message}")
+                }
+                return@runCatching emptyList()
+            }
         tracks.asSequence()
             .filter { it.id.isNotBlank() && it.title.isNotBlank() }
             .take(limit)
@@ -692,10 +727,6 @@ internal object DesktopAddonSource {
         val reference = parseTrack(song.videoId)
             ?: return@runCatching null
         refreshPolicy(config)
-        if (client(config).manifest().getOrNull()?.requiresBitChordAuth == true) {
-            DesktopTrackLog.log("${config.displayName}: skipped — $BITCHORD_AUTH_UNSUPPORTED_MESSAGE")
-            return@runCatching null
-        }
         val tier = tierFor(quality)
         val outcome = client(config).stream(reference.trackId, tier)
         val answer = outcome.getOrNull()
@@ -868,12 +899,7 @@ internal object DesktopSourceFormats {
                 continue
             }
             when (val found = detect(body, attempt)) {
-                is DesktopDetectedFormat.Unsupported -> {
-                    if (found.reason == BITCHORD_AUTH_UNSUPPORTED_MESSAGE) {
-                        return@withContext Result.success(found)
-                    }
-                    firstUnsupported = firstUnsupported ?: found
-                }
+                is DesktopDetectedFormat.Unsupported -> firstUnsupported = firstUnsupported ?: found
                 else -> return@withContext Result.success(found)
             }
         }
@@ -925,8 +951,8 @@ internal object DesktopSourceFormats {
             return when {
                 manifest.id.isBlank() ->
                     DesktopDetectedFormat.Unsupported("That JSON has no addon id, so it is not a manifest")
-                manifest.requiresBitChordAuth ->
-                    DesktopDetectedFormat.Unsupported(BITCHORD_AUTH_UNSUPPORTED_MESSAGE)
+                // `bitchordAuth` is not rejected here: the server's own 401 challenge gates an
+                // addon that demands it, and a server accepting other credentials still answers.
                 !manifest.isPlayable -> DesktopDetectedFormat.Unsupported(
                     "This addon declares ${manifest.resources.joinToString(", ")} — BitChord needs search",
                 )

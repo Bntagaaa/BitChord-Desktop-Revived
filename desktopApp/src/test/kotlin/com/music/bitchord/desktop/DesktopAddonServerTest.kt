@@ -279,38 +279,76 @@ class DesktopAddonServerTest {
     }
 
     @Test
-    fun `an addon requiring bitchordAuth is rejected clearly and skipped during search`() = runBlocking {
+    fun `a flagged addon the server refuses with a BitChord challenge is gated by the server, not the manifest`() =
+        runBlocking {
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.start()
+            try {
+                val base = "http://127.0.0.1:${server.address.port}"
+                val searchHits = AtomicInteger(0)
+                server.json(
+                    "/manifest.json",
+                    """{"id":"confih","name":"Confih Hi-Res","version":"1.0","resources":["search","stream"],"bitchordAuth":true}""",
+                )
+                server.createContext("/search") { exchange ->
+                    searchHits.incrementAndGet()
+                    val bytes = """{"error":"bitchord_auth","code":"missing"}""".toByteArray()
+                    exchange.responseHeaders.add(
+                        "WWW-Authenticate",
+                        "BitChord realm=\"bitchord-addons\", error=\"missing\"",
+                    )
+                    exchange.sendResponseHeaders(401, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
+
+                // The flag no longer disqualifies an addon before it is asked: the URL
+                // identifies as an addon, and the server's own challenge is what refuses it.
+                val detected = DesktopSourceFormats.identify(base).getOrThrow()
+                assertTrue(detected is DesktopDetectedFormat.Addon)
+
+                val config = DesktopSourceConfig("addon-auth", DesktopSourceKind.ADDON, baseUrl = base)
+                val health = DesktopAddonSource.health(config)
+                assertTrue(health.isFailure)
+                assertTrue(health.exceptionOrNull() is DesktopAddonAuthRequired)
+                assertEquals(BITCHORD_AUTH_UNSUPPORTED_MESSAGE, health.exceptionOrNull()?.message)
+
+                // The refusal is remembered: the health probe above was the one and only ask.
+                assertTrue(DesktopAddonSource.search(config, "hello", 10).getOrThrow().isEmpty())
+                assertTrue(DesktopAddonSource.search(config, "hello again", 10).getOrThrow().isEmpty())
+                assertEquals(1, searchHits.get())
+            } finally {
+                DesktopAddonSource.forget("addon-auth")
+                server.stop(0)
+            }
+        }
+
+    @Test
+    fun `a flagged addon whose server answers anyway is used`() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.start()
         try {
             val base = "http://127.0.0.1:${server.address.port}"
-            val searchHits = AtomicInteger(0)
             server.json(
                 "/manifest.json",
-                """{"id":"confih","name":"Confih Hi-Res","version":"1.0","resources":["search","stream"],"bitchordAuth":true}""",
+                """{"id":"jepa","name":"Jepa Addons","version":"1.9","resources":["search","stream"],"bitchordAuth":true}""",
             )
-            server.createContext("/search") { exchange ->
-                searchHits.incrementAndGet()
-                val bytes = """{"error":"unauthorized"}""".toByteArray()
-                exchange.sendResponseHeaders(401, bytes.size.toLong())
-                exchange.responseBody.use { it.write(bytes) }
-            }
+            // A server that accepts per-user token URLs answers even though the manifest
+            // declares `bitchordAuth`; refusing on the flag alone blocked addons that work.
+            server.json(
+                "/search",
+                """{"tracks":[{"id":"1","title":"Hi-Res Track","artist":"A","format":"flac",
+                   "audioQuality":"LOSSLESS"}]}""",
+            )
 
-            val detected = DesktopSourceFormats.identify(base).getOrThrow()
-            assertTrue(detected is DesktopDetectedFormat.Unsupported)
-            assertEquals(BITCHORD_AUTH_UNSUPPORTED_MESSAGE, detected.reason)
-
-            val config = DesktopSourceConfig("addon-auth", DesktopSourceKind.ADDON, baseUrl = base)
-            val health = DesktopAddonSource.health(config)
-            assertTrue(health.isFailure)
-            assertTrue(health.exceptionOrNull() is DesktopAddonAuthRequired)
-            assertEquals(BITCHORD_AUTH_UNSUPPORTED_MESSAGE, health.exceptionOrNull()?.message)
+            val config = DesktopSourceConfig("addon-flagged-ok", DesktopSourceKind.ADDON, baseUrl = base)
+            val health = DesktopAddonSource.health(config).getOrThrow()
+            assertTrue(health.contains("search works"), health)
 
             val rows = DesktopAddonSource.search(config, "hello", 10).getOrThrow()
-            assertTrue(rows.isEmpty())
-            assertEquals(0, searchHits.get())
+            assertEquals(1, rows.size)
+            assertEquals("Hi-Res Track", (rows.single() as SearchResult.Track).song.title)
         } finally {
-            DesktopAddonSource.forget("addon-auth")
+            DesktopAddonSource.forget("addon-flagged-ok")
             server.stop(0)
         }
     }
