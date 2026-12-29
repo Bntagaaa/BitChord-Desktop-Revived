@@ -100,6 +100,33 @@
 
 </div>
 
+
+<div align="center">
+
+<h2 id="features">Screenshots</h2>
+<details open>
+<summary><b>Click to expand / collapse application screenshots</b></summary>
+<br/>
+
+<table width="100%">
+  <tr>
+    <td width="50%" align="center"><b>Home & Player Bar</b><br/><br/><img src="https://github.com/user-attachments/assets/b6da8b99-b636-4c38-ae47-491876789563" alt="Home Screen" width="100%" /></td>
+    <td width="50%" align="center"><b>Artist Page</b><br/><br/><img src="https://github.com/user-attachments/assets/243006de-6176-4a81-91d9-d531761c4074" alt="Home with Synced Lyrics" width="100%" /></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><b>Explore & Recommendations</b><br/><br/><img src="https://github.com/user-attachments/assets/bf8b24ef-75d1-4f01-b6ca-3f2edcade64a" alt="Explore Screen" width="100%" /></td>
+    <td width="50%" align="center"><b>Albums</b><br/><br/><img src="https://github.com/user-attachments/assets/f38d5923-be3e-41be-91fd-459f4e6d13ea" alt="Playlist Screen" width="100%" /></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><b>Now Playing (Spotify Inspired) </b><br/><br/><img src="https://github.com/user-attachments/assets/715a875f-0d7a-47dc-aab1-43db94fd6e6c" alt="Library Screen" width="100%" /></td>
+    <td width="50%" align="center"><b>Full Screen Player & Backdrop</b><br/><br/><img src="https://github.com/user-attachments/assets/920bfff8-7754-47cc-9a69-6be3d455990f" alt="Maximized Player Screen" width="100%" /></td>
+  </tr>
+</table>
+
+</details>
+
+---
+
 <div align="center">
 <h2 id="downloads">Download BitChord Desktop Revived</h2>
 
