@@ -30,6 +30,21 @@ data class DesktopPlaylistDownload(
     val updatedAt: Long,
 )
 
+internal fun List<DesktopPlaylistDownload>.filterAndSortForDownloads(
+    query: String,
+    sort: DesktopLibrarySort,
+): List<DesktopPlaylistDownload> {
+    val term = query.trim()
+    val records = if (term.isEmpty()) this else filter { it.title.contains(term, ignoreCase = true) }
+    val titleOrder = compareBy(String.CASE_INSENSITIVE_ORDER, DesktopPlaylistDownload::title)
+    return when (sort) {
+        DesktopLibrarySort.TITLE_ASC -> records.sortedWith(titleOrder)
+        DesktopLibrarySort.TITLE_DESC -> records.sortedWith(titleOrder.reversed())
+        DesktopLibrarySort.DATE_ADDED -> records.sortedWith(compareByDescending(DesktopPlaylistDownload::createdAt).then(titleOrder))
+        DesktopLibrarySort.DATE_MODIFIED -> records.sortedWith(compareByDescending(DesktopPlaylistDownload::updatedAt).then(titleOrder))
+    }
+}
+
 /**
  * The store behind playlist-level Downloads, over the same Java-Preferences
  * ground every other desktop store stands on — no database, chunked lines,

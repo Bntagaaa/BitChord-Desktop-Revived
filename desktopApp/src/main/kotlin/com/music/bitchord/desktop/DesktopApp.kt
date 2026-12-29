@@ -10919,9 +10919,13 @@ internal fun DesktopDownloadsPage(
         emptyTitle = DesktopStrings["d_no_downloads", "No downloads"],
         emptyDescription = DesktopStrings["d_downloaded_songs_will_appear_here", "Downloaded songs will appear here."],
         persistenceKey = "downloaded",
-        playlistsTab = { view ->
+        playlistsTab = { view, sort, searchQuery ->
+            val visibleRecords = remember(playlistRecords, sort, searchQuery) {
+                playlistRecords.filterAndSortForDownloads(searchQuery, sort)
+            }
             DesktopPlaylistDownloadsContent(
-                records = playlistRecords,
+                records = visibleRecords,
+                hasDownloads = playlistRecords.isNotEmpty(),
                 view = view,
                 downloadedIds = downloadedIds,
                 downloadInProgress = downloadInProgress,
@@ -10940,6 +10944,7 @@ internal fun DesktopDownloadsPage(
 @Composable
 private fun DesktopPlaylistDownloadsContent(
     records: List<DesktopPlaylistDownload>,
+    hasDownloads: Boolean,
     view: DesktopLibraryView,
     downloadedIds: Set<String>,
     downloadInProgress: Set<String>,
@@ -10951,8 +10956,8 @@ private fun DesktopPlaylistDownloadsContent(
     if (records.isEmpty()) {
         DesktopEmptyPage(
             BitChordIcons.Download,
-            "No playlist downloads",
-            "Download a playlist or album from its menu, and it will stand here.",
+            if (hasDownloads) "No matching playlist downloads" else "No playlist downloads",
+            if (hasDownloads) "Try a different search." else "Download a playlist or album from its menu, and it will stand here.",
         )
         return
     }
@@ -11204,7 +11209,7 @@ private fun DesktopLocalMusicPage(
     persistenceKey: String = "local",
     menu: (@Composable (Song, Color) -> Unit)? = null,
     /** A Playlists tab between Songs and Artists — the Downloads page's downloaded collections. */
-    playlistsTab: (@Composable (DesktopLibraryView) -> Unit)? = null,
+    playlistsTab: (@Composable (DesktopLibraryView, DesktopLibrarySort, String) -> Unit)? = null,
     /** Copy for the songs list's own empty state, for a page that has a playlists tab to show instead. */
     songsEmptyTitle: String = "No matching music",
     songsEmptyDescription: String = "Try a different search.",
@@ -11402,7 +11407,7 @@ private fun DesktopLocalMusicPage(
                     emptyDescription = songsEmptyDescription,
                 )
                 DownloadsTab.PLAYLISTS ->
-                    playlistsTab?.invoke(view)
+                    playlistsTab?.invoke(view, sort, searchQuery)
                         ?: DesktopEmptyPage(emptyIcon, emptyTitle, emptyDescription)
                 DownloadsTab.ARTISTS -> DesktopLibraryGroupingContent(artists, view, onGroupClick = { drillDown = it })
                 DownloadsTab.ALBUMS -> DesktopLibraryGroupingContent(albums, view, onGroupClick = { drillDown = it })
