@@ -10,6 +10,7 @@ import org.bytedeco.ffmpeg.avutil.AVChannelLayout
 import org.bytedeco.ffmpeg.avutil.AVDictionary
 import org.bytedeco.ffmpeg.avutil.AVFrame
 import org.bytedeco.ffmpeg.global.avcodec.av_packet_alloc
+import org.bytedeco.ffmpeg.global.avcodec.avcodec_version
 import org.bytedeco.ffmpeg.global.avcodec.av_packet_free
 import org.bytedeco.ffmpeg.global.avcodec.av_packet_unref
 import org.bytedeco.ffmpeg.global.avcodec.avcodec_alloc_context3
@@ -61,6 +62,7 @@ import org.bytedeco.ffmpeg.global.swresample.swr_convert
 import org.bytedeco.ffmpeg.global.swresample.swr_free
 import org.bytedeco.ffmpeg.global.swresample.swr_get_out_samples
 import org.bytedeco.ffmpeg.global.swresample.swr_init
+import org.bytedeco.ffmpeg.global.swresample.swresample_version
 import org.bytedeco.ffmpeg.swresample.SwrContext
 import org.bytedeco.javacpp.BytePointer
 import org.bytedeco.javacpp.PointerPointer
@@ -524,6 +526,16 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
     internal companion object {
         /** Shared with the canvas decoder, which needs the same one-time init. */
         fun ensureNetworkReady() = ensureNetwork()
+
+        private val nativesPreloaded = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Loads FFmpeg native libraries (avformat, avcodec, swresample) off the first-play path. */
+        fun preloadNatives() {
+            if (!nativesPreloaded.compareAndSet(false, true)) return
+            ensureNetwork()
+            avcodec_version()
+            swresample_version()
+        }
 
         // AVERROR(EIO) in FFmpeg's AVIO callback contract.
         private const val AVERROR_IO = -5

@@ -133,6 +133,9 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
 
     /** The source list is the desktop equivalent of Android's encrypted SourceRegistry state. */
     internal fun sourceConfigs(): List<DesktopSourceConfig> {
+        if (preferences === defaultPreferences) {
+            cachedDefaultSourceConfigs?.let { return it }
+        }
         val protected = DesktopPreferenceChunks.read(preferences, KEY_SOURCE_CONFIGS_PROTECTED)
         val legacy = DesktopPreferenceChunks.read(preferences, KEY_SOURCE_CONFIGS)
         val raw = if (protected != null) {
@@ -183,6 +186,9 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
                 DesktopPreferenceChunks.remove(preferences, KEY_MODULE_INDEX_URL)
             }
         }
+        if (preferences === defaultPreferences) {
+            cachedDefaultSourceConfigs = normalized
+        }
         return normalized
     }
 
@@ -206,6 +212,9 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
             DesktopPreferenceChunks.remove(preferences, KEY_SOURCE_CONFIGS)
         } else {
             DesktopPreferenceChunks.write(preferences, KEY_SOURCE_CONFIGS, raw)
+        }
+        if (preferences === defaultPreferences) {
+            cachedDefaultSourceConfigs = normalized
         }
     }
 
@@ -326,6 +335,7 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
         private val defaultPreferences: Preferences by lazy {
             Preferences.userRoot().node("com.music.bitchord.desktop")
         }
+        @Volatile private var cachedDefaultSourceConfigs: List<DesktopSourceConfig>? = null
         private val playbackSnapshotLock = Any()
         @Volatile private var latestQueue: Pair<List<Song>, Int?>? = null
         @Volatile private var latestHistory: List<Song>? = null

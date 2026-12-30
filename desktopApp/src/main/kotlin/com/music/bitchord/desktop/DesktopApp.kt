@@ -1103,12 +1103,19 @@ internal fun BitChordDesktopApp(
     var sourceConfigs by remember { mutableStateOf(persistence.sourceConfigs()) }
     LaunchedEffect(Unit) {
         startup.awaitInteractive()
-        playbackService.awaitRestored()
-        restoreAccount.await()
-        if (sourceConfigs.any { it.enabled && it.kind == DesktopSourceKind.YOUTUBE }) {
-            withContext(Dispatchers.IO) {
-                runCatching { DesktopYouTubePlayback.configure() }
-                    .onFailure { DesktopTrackLog.log("YouTube playback preparation failed: ${it.javaClass.simpleName}") }
+        val hasYouTube = sourceConfigs.any { it.enabled && it.kind == DesktopSourceKind.YOUTUBE }
+        launch(Dispatchers.IO) {
+            runCatching { DesktopAudioDecoder.preloadNatives() }
+                .onFailure { DesktopTrackLog.log("FFmpeg native preload failed: ${it.javaClass.simpleName}") }
+        }
+        if (hasYouTube) {
+            launch(Dispatchers.IO) {
+                runCatching {
+                    DesktopYouTubePlayback.configure()
+                    com.music.bitchord.data.innertube.Innertube.ensureVisitorData()
+                }.onFailure {
+                    DesktopTrackLog.log("YouTube playback preparation failed: ${it.javaClass.simpleName}")
+                }
             }
         }
     }
