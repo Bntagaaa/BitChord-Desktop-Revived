@@ -271,15 +271,10 @@ dependencies {
     implementation("net.java.dev.jna:jna-platform:5.19.1")
 
     // Linux desktop media controls use the standard session-bus MPRIS interfaces.
-    if (targetOs == "linux") {
-        implementation("com.github.hypfvieh:dbus-java-core:5.2.0")
-        implementation("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0")
-    } else {
-        compileOnly("com.github.hypfvieh:dbus-java-core:5.2.0")
-        compileOnly("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0")
-        testImplementation("com.github.hypfvieh:dbus-java-core:5.2.0")
-        testImplementation("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0")
-    }
+    // Keep on runtime classpath until DesktopStatusNotifierController / DesktopMprisController
+    // are split behind a Linux-only boundary; DesktopBackgroundPlaybackHost instantiates them unconditionally.
+    implementation("com.github.hypfvieh:dbus-java-core:5.2.0")
+    implementation("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0")
 
     // Same URL deobfuscation helper used by Android's StreamResolver.
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
